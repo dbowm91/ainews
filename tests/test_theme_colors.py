@@ -142,8 +142,8 @@ class TestLightnessHsl:
         assert abs(lightness_hsl(Color(255, 255, 255)) - 1.0) < 1e-6
 
     def test_mid_gray(self) -> None:
-        l = lightness_hsl(Color(128, 128, 128))
-        assert abs(l - 0.502) < 0.01
+        lightness = lightness_hsl(Color(128, 128, 128))
+        assert abs(lightness - 0.502) < 0.01
 
 
 class TestAdjustLightness:

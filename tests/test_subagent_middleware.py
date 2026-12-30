@@ -2,12 +2,10 @@
 
 import logging
 
-
+import pytest
 
 
 class TestMiddleware:
-    """Test middleware classes."""
-
     def test_tool_middleware_base(self):
         from services.subagent.middleware import ToolMiddleware
 
@@ -50,10 +48,8 @@ class TestMiddleware:
 
         wrapped = middleware.wrap(dummy_func)
         with caplog.at_level(logging.ERROR):
-            try:
+            with pytest.raises(ValueError):
                 wrapped(5)
-            except ValueError:
-                pass
 
         assert "Tool dummy_func failed" in caplog.text
 
@@ -81,10 +77,8 @@ class TestMiddleware:
 
         wrapped = middleware.wrap(dummy_func)
         with caplog.at_level(logging.DEBUG):
-            try:
+            with pytest.raises(ValueError):
                 wrapped(5)
-            except ValueError:
-                pass
 
         assert "failed after" in caplog.text
 
@@ -109,10 +103,8 @@ class TestMiddleware:
 
         wrapped = middleware.wrap(dummy_func)
         with caplog.at_level(logging.ERROR):
-            try:
+            with pytest.raises(ValueError):
                 wrapped(5)
-            except ValueError:
-                pass
 
         assert "error" in caplog.text.lower()
 

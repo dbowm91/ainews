@@ -1,4 +1,4 @@
-"""Comprehensive tests for ainews CLI update and uninstall system."""
+"""Tests for the ainews CLI update and uninstall system."""
 
 from __future__ import annotations
 
@@ -10,11 +10,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from ainews_cli.exit_codes import UNINSTALL_ERROR, UPDATE_ERROR
-
-
-# ---------------------------------------------------------------------------
-# Shared fixtures
-# ---------------------------------------------------------------------------
 
 
 @pytest.fixture()
@@ -121,11 +116,6 @@ def output_fmt() -> MagicMock:
     mock.json_data = MagicMock()
     mock.kv_pairs = MagicMock()
     return mock
-
-
-# ===================================================================
-# 1. Update models (ainews_cli/update/models.py)
-# ===================================================================
 
 
 class TestUpdatePhaseEnum:
@@ -306,7 +296,6 @@ class TestStatePersistence:
     def test_clear_nonexistent_file(self, state_dir: Path) -> None:
         from ainews_cli.update.models import clear_update_state
 
-        # Should not raise
         clear_update_state(state_dir)
 
     def test_save_creates_directory(self, tmp_path: Path) -> None:
@@ -375,11 +364,6 @@ class TestFormatUpdatePhase:
             label = format_update_phase(phase)
             assert isinstance(label, str)
             assert len(label) > 0
-
-
-# ===================================================================
-# 2. GitHub client (ainews_cli/update/github.py)
-# ===================================================================
 
 
 class TestDetectPlatform:
@@ -549,11 +533,6 @@ class TestVerifyChecksum:
         assert result == expected
 
 
-# ===================================================================
-# 3. Update engine (ainews_cli/update/engine.py)
-# ===================================================================
-
-
 class TestCompareVersions:
     def test_equal(self) -> None:
         from ainews_cli.update.engine import _compare_versions
@@ -663,8 +642,8 @@ class TestCheckForUpdate:
         mock_github.detect_platform.return_value = "linux-x86_64"
 
         result = check_for_update(resolved_paths)
-        # Note: update_available and is_reinstall may be None (Python `and` short-circuit)
-        # when current_commit exists but latest_commit is None; falsy is acceptable here.
+        # `and` short-circuit returns None here when latest_commit is None;
+        # falsy is acceptable for update_available and is_reinstall.
         assert not result.update_available
         assert result.is_upgrade is False
         assert result.is_downgrade is False
@@ -868,11 +847,6 @@ class TestRollbackUpdate:
         assert rollback_update(resolved_paths, operation=op) is False
 
 
-# ===================================================================
-# 4. Channel commands (ainews_cli/channel/commands.py)
-# ===================================================================
-
-
 class TestChannelHelpers:
     def test_read_metadata_missing(self, tmp_path: Path) -> None:
         from ainews_cli.channel.commands import _read_metadata
@@ -968,8 +942,7 @@ class TestChannelShowCommand:
         register_commands(app, ctx, out)
 
         runner = __import__("typer.testing").testing.CliRunner()
-        result = runner.invoke(app, ["channel", "show"])
-        # Should call out.error for missing metadata
+        runner.invoke(app, ["channel", "show"])
         out.error.assert_called()
 
 
@@ -993,7 +966,6 @@ class TestChannelSetCommand:
         result = runner.invoke(app, ["channel", "set", "main", "-y"])
         assert result.exit_code == 0
         out.success.assert_called_once()
-        # Verify metadata was updated
         data = json.loads(metadata_path.read_text())
         assert data["install_type"] == "main"
 
@@ -1013,7 +985,7 @@ class TestChannelSetCommand:
         register_commands(app, ctx, out)
 
         runner = __import__("typer.testing").testing.CliRunner()
-        result = runner.invoke(app, ["channel", "set", "invalid"])
+        runner.invoke(app, ["channel", "set", "invalid"])
         out.error.assert_called()
 
     def test_set_same_channel_noop(self, tmp_path: Path, metadata_path: Path) -> None:
@@ -1035,7 +1007,6 @@ class TestChannelSetCommand:
         result = runner.invoke(app, ["channel", "set", "stable", "-y"])
         assert result.exit_code == 0
         out.info.assert_called()
-        # Metadata should not be written
         data = json.loads(metadata_path.read_text())
         assert data["install_type"] == "stable"
 
@@ -1058,7 +1029,7 @@ class TestChannelSetCommand:
         result = runner.invoke(app, ["channel", "set", "main", "--dry-run", "-y"])
         assert result.exit_code == 0
         data = json.loads(metadata_path.read_text())
-        assert data["install_type"] == "stable"  # unchanged
+        assert data["install_type"] == "stable"
 
     def test_set_risky_channel_with_yes(self, tmp_path: Path, metadata_path: Path) -> None:
         from ainews_cli.channel.commands import register_commands
@@ -1096,7 +1067,7 @@ class TestChannelSetCommand:
         register_commands(app, ctx, out)
 
         runner = __import__("typer.testing").testing.CliRunner()
-        result = runner.invoke(app, ["channel", "set", "main", "-y"])
+        runner.invoke(app, ["channel", "set", "main", "-y"])
         out.error.assert_called()
 
     def test_set_json_output(self, tmp_path: Path, metadata_path: Path) -> None:
@@ -1120,11 +1091,6 @@ class TestChannelSetCommand:
         out.json_data.assert_called_once()
 
 
-# ===================================================================
-# 5. Uninstall commands (ainews_cli/uninstall/commands.py)
-# ===================================================================
-
-
 class TestIsUnsafePath:
     def test_rejects_root(self) -> None:
         from ainews_cli.uninstall.commands import _is_unsafe_path
@@ -1139,11 +1105,8 @@ class TestIsUnsafePath:
     def test_rejects_empty_string(self) -> None:
         from ainews_cli.uninstall.commands import _is_unsafe_path
 
-        # Path("") resolves to ".", which is not empty or "/" — verify the function's behavior
-        # The empty-string check fires for str(path) being falsy; Path("") gives "."
-        # so this actually tests the "." case
+        # Path("") becomes ".", which the function neither rejects nor treats as empty.
         result = _is_unsafe_path(Path(""))
-        # "." is not explicitly rejected by the function, so it returns False
         assert result is False
 
     def test_rejects_unresolved_var(self) -> None:
@@ -1345,7 +1308,7 @@ class TestUninstallMissingMetadata:
         # load_install_metadata is imported inside the function body, so patch at source
         with patch("ainews_config.paths.load_install_metadata", return_value=None):
             runner = __import__("typer.testing").testing.CliRunner()
-            result = runner.invoke(app, ["--yes"])
+            runner.invoke(app, ["--yes"])
         out.error.assert_called()
 
 
@@ -1378,11 +1341,6 @@ class TestUninstallDryRun:
         assert result.exit_code == 0
 
 
-# ===================================================================
-# 6. Exit codes
-# ===================================================================
-
-
 class TestExitCodes:
     def test_update_error_exists(self) -> None:
         assert UPDATE_ERROR == 10
@@ -1395,11 +1353,6 @@ class TestExitCodes:
 
     def test_uninstall_error_is_int(self) -> None:
         assert isinstance(UNINSTALL_ERROR, int)
-
-
-# ===================================================================
-# 7. Migration detection and preflight (engine.py)
-# ===================================================================
 
 
 class TestMigrationDetection:
@@ -1470,11 +1423,6 @@ class TestMigrationPreflight:
         assert any("minimum supported" in b.lower() for b in blockers)
 
 
-# ===================================================================
-# 8. Disk space preflight (engine.py)
-# ===================================================================
-
-
 class TestDiskSpacePreflight:
     def test_returns_none_when_sufficient(self, resolved_paths: Any) -> None:
         from ainews_cli.update.engine import _check_disk_space
@@ -1505,15 +1453,9 @@ class TestDiskSpacePreflight:
             transaction_staging=dummy,
         )
 
-        # Requesting an absurd amount should always fail
         result = _check_disk_space(paths, required_bytes=999_999_999_999_999)
         assert result is not None
         assert "Insufficient disk space" in result
-
-
-# ===================================================================
-# 9. Health check failure rollback (engine.py)
-# ===================================================================
 
 
 class TestHealthCheckFailure:
@@ -1543,17 +1485,11 @@ class TestHealthCheckFailure:
             backup_id=None,
         )
 
-        # Mock the lifecycle driver to return None (unavailable)
         with patch("ainews_cli.update.engine._get_lifecycle_driver", return_value=None):
             result = rollback_update(resolved_paths, operation=op)
 
         assert result is True
         assert op.phase == UpdatePhase.ROLLED_BACK
-
-
-# ===================================================================
-# 10. Manual recovery instructions (engine.py)
-# ===================================================================
 
 
 class TestManualRecovery:
@@ -1590,11 +1526,6 @@ class TestManualRecovery:
         assert any("external backup" in m for m in recovery_msgs)
 
 
-# ===================================================================
-# 11. Stale staging cleanup (engine.py)
-# ===================================================================
-
-
 class TestStaleStagingCleanup:
     def test_removes_staging_dirs(self, tmp_path: Path) -> None:
         from ainews_cli.update.engine import _clean_stale_staging
@@ -1618,11 +1549,6 @@ class TestStaleStagingCleanup:
 
         _clean_stale_staging(app_dir)
         assert other.exists()
-
-
-# ===================================================================
-# 12. Artifact size reporting (engine.py)
-# ===================================================================
 
 
 class TestArtifactSizeReporting:
@@ -1663,11 +1589,6 @@ class TestArtifactSizeReporting:
         assert result.artifact_size is None
 
 
-# ===================================================================
-# 13. Channel --apply flag and version pinning
-# ===================================================================
-
-
 class TestChannelApplyFlag:
     def test_channel_set_json_with_apply(self, tmp_path: Path, metadata_path: Path) -> None:
         from ainews_cli.channel.commands import register_commands
@@ -1688,9 +1609,8 @@ class TestChannelApplyFlag:
         # --apply without --yes should still change channel
         with patch("ainews_cli.update.engine.check_for_update") as mock_check:
             mock_check.side_effect = Exception("Network unavailable")
-            result = runner.invoke(app, ["channel", "set", "main", "-y", "--apply"])
+            runner.invoke(app, ["channel", "set", "main", "-y", "--apply"])
 
-        # Verify metadata was updated
         data = json.loads(metadata_path.read_text())
         assert data["install_type"] == "main"
 
@@ -1727,7 +1647,6 @@ class TestChannelVersionPinning:
         from ainews_cli.output import OutputFormatter
         import typer
 
-        # Set initial pin
         meta = json.loads(metadata_path.read_text())
         meta["pinned_version"] = "1.2.0"
         metadata_path.write_text(json.dumps(meta))
@@ -1749,11 +1668,6 @@ class TestChannelVersionPinning:
         assert "pinned_version" not in data
 
 
-# ===================================================================
-# 14. Uninstall purge backup
-# ===================================================================
-
-
 class TestUninstallPurgeBackup:
     @patch("ainews_cli.uninstall.commands.typer.confirm", return_value=True)
     @patch("ainews_cli.uninstall.commands._create_final_backup", return_value="backup-123")
@@ -1764,7 +1678,6 @@ class TestUninstallPurgeBackup:
         from ainews_cli.uninstall.commands import _create_final_backup
         from ainews_cli.output import OutputFormatter
 
-        # Just verify the function can be called
         paths = MagicMock()
         out = MagicMock(spec=OutputFormatter)
         result = _create_final_backup(paths, out, yes=True)
@@ -1788,11 +1701,6 @@ class TestUninstallPurgeBackup:
             result = _create_final_backup(paths, out, yes=True)
 
         assert result is None
-
-
-# ===================================================================
-# 15. Artifact size in UpdatePlan
-# ===================================================================
 
 
 class TestUpdatePlanArtifactSize:
@@ -1863,11 +1771,6 @@ class TestUpdatePlanArtifactSize:
         assert plan.artifact_size is None
 
 
-# ===================================================================
-# 16. Migration failure triggers auto-rollback
-# ===================================================================
-
-
 class TestMigrationFailureRollback:
     @patch("ainews_cli.update.engine._get_lifecycle_driver", return_value=None)
     @patch("ainews_cli.update.engine._run_migrations", side_effect=RuntimeError("migration failed"))
@@ -1886,12 +1789,10 @@ class TestMigrationFailureRollback:
             UpdatePlan,
         )
 
-        # Mock download to return a real temp file
         fake_artifact = tmp_path / "fake-artifact.tar.gz"
         fake_artifact.write_bytes(b"fake")
         mock_dl.return_value = fake_artifact
 
-        # Mock staging to return a staging directory
         staging_dir = tmp_path / ".staging-update"
         staging_dir.mkdir()
         mock_staging.return_value = staging_dir
@@ -1943,12 +1844,10 @@ class TestMigrationFailureRollback:
         from ainews_cli.update.engine import apply_update
         from ainews_cli.update.models import UpdateCheckResult, UpdatePhase, UpdatePlan
 
-        # Mock download to return a real temp file
         fake_artifact = tmp_path / "fake-artifact.tar.gz"
         fake_artifact.write_bytes(b"fake")
         mock_dl.return_value = fake_artifact
 
-        # Mock staging to return a staging directory
         staging_dir = tmp_path / ".staging-update"
         staging_dir.mkdir()
         mock_staging.return_value = staging_dir
@@ -1982,8 +1881,7 @@ class TestMigrationFailureRollback:
             blockers=[],
         )
 
-        # Do NOT set up previous dir or backup — rollback should fail
-        # and emit manual recovery instructions
+        # No previous dir or backup, so rollback fails and emits recovery instructions.
 
         phases: list[tuple[str, str]] = []
         def capture(phase: str, msg: str) -> None:
@@ -1995,14 +1893,8 @@ class TestMigrationFailureRollback:
         assert len(recovery) > 0
 
 
-# ===================================================================
-# 17. Secret-free JSON output
-# ===================================================================
-
-
 class TestSecretFreeJson:
     def test_check_json_no_secrets(self, resolved_paths: Any) -> None:
-        """Verify that update check JSON output contains no secret-looking values."""
         from ainews_cli.update.models import UpdateCheckResult
 
         result = UpdateCheckResult(
@@ -2036,7 +1928,6 @@ class TestSecretFreeJson:
             assert pattern not in serialized.lower()
 
     def test_plan_json_no_secrets(self) -> None:
-        """Verify that update plan JSON output contains no secret-looking values."""
         from ainews_cli.update.models import UpdateCheckResult, UpdatePlan
 
         check = UpdateCheckResult(
@@ -2081,21 +1972,14 @@ class TestSecretFreeJson:
             assert pattern not in serialized.lower()
 
 
-# ===================================================================
-# 18. Version pinning (end-to-end)
-# ===================================================================
-
-
 class TestVersionPinning:
     @patch("ainews_cli.update.engine.github")
     def test_check_for_update_uses_pinned_version(
         self, mock_github: MagicMock, resolved_paths: Any
     ) -> None:
-        """check_for_update must read pinned_version from install metadata."""
         from ainews_cli.update.engine import check_for_update
         import json as json_mod
 
-        # Write install metadata with pinned version
         meta_path = resolved_paths.install_metadata_file.path
         meta_data = {
             "version": "1.3.0",
@@ -2117,7 +2001,6 @@ class TestVersionPinning:
 
         result = check_for_update(resolved_paths)
 
-        # resolve_version should have been called with version="1.5.0"
         mock_github.resolve_version.assert_called_once_with(
             "stable", version="1.5.0"
         )
@@ -2127,11 +2010,9 @@ class TestVersionPinning:
     def test_check_for_update_without_pin(
         self, mock_github: MagicMock, resolved_paths: Any
     ) -> None:
-        """Without pinned_version, check_for_update uses channel resolution."""
         from ainews_cli.update.engine import check_for_update
         import json as json_mod
 
-        # Write install metadata WITHOUT pinned version
         meta_path = resolved_paths.install_metadata_file.path
         meta_data = {
             "version": "1.3.0",
@@ -2151,28 +2032,19 @@ class TestVersionPinning:
 
         result = check_for_update(resolved_paths)
 
-        # resolve_version should have been called without version kwarg
         mock_github.resolve_version.assert_called_once_with("stable")
         assert result.latest_version == "2.0.0"
 
 
-# ===================================================================
-# 19. Malicious metadata path rejection
-# ===================================================================
-
-
 class TestMaliciousMetadataRejection:
     def test_uninstall_rejects_traversal_metadata(self, tmp_path: Path) -> None:
-        """Uninstall should reject metadata pointing outside approved roots."""
         from ainews_cli.uninstall.commands import _is_path_owned
 
-        # A path that escapes the approved root
         evil = Path("/etc/../../etc/passwd")
         approved = [tmp_path / "approved"]
         assert _is_path_owned(evil, approved) is False
 
     def test_uninstall_rejects_relative_path(self, tmp_path: Path) -> None:
-        """Relative paths that resolve outside approved roots are rejected."""
         from ainews_cli.uninstall.commands import _is_path_owned
 
         evil = Path("../secret")
@@ -2180,7 +2052,6 @@ class TestMaliciousMetadataRejection:
         assert _is_path_owned(evil, approved) is False
 
     def test_uninstall_rejects_absolute_path_outside_roots(self, tmp_path: Path) -> None:
-        """Absolute paths outside approved roots are rejected."""
         from ainews_cli.uninstall.commands import _is_path_owned
 
         evil = Path("/var/log/evil")
@@ -2194,7 +2065,6 @@ class TestMaliciousMetadataRejection:
         assert _is_unsafe_path(Path("${HOME}/../../etc")) is True
 
     def test_removal_plan_uses_owned_paths_only(self, tmp_path: Path) -> None:
-        """Removal plan only includes paths under approved roots."""
         from ainews_cli.uninstall.commands import _build_removal_plan
 
         base = tmp_path / "ainews"
@@ -2218,28 +2088,20 @@ class TestMaliciousMetadataRejection:
             assert "evil" not in p
 
 
-# ===================================================================
-# 20. Prior-version migration fixture
-# ===================================================================
-
-
 class TestPriorVersionMigration:
     def test_config_migration_from_v1_to_v2(self) -> None:
-        """Verify that config migrations can be detected between versions."""
         from ainews_cli.update.engine import _detect_config_migrations
 
         result = _detect_config_migrations("1.0.0", "1.1.0")
         assert isinstance(result, list)
 
     def test_migration_preflight_rejects_old_target(self, resolved_paths: Any) -> None:
-        """Migration preflight rejects target versions below minimum supported."""
         from ainews_cli.update.engine import _migration_preflight
 
         blockers = _migration_preflight(resolved_paths, "1.0.0", "0.1.0")
         assert any("minimum" in b.lower() for b in blockers)
 
     def test_plan_includes_migration_details(self) -> None:
-        """Update plan includes config and DB migration details."""
         from ainews_cli.update.engine import plan_update
         from ainews_cli.update.models import UpdateCheckResult
         from ainews_config.paths import PathProvenance, ResolvedPath, ResolvedPaths
@@ -2283,13 +2145,11 @@ class TestPriorVersionMigration:
         """Migration preflight only checks minimum version, not direction."""
         from ainews_cli.update.engine import _migration_preflight
 
-        # Downgrade to 1.0.0 (still above minimum) — no blocker from preflight
+        # 1.0.0 is above the minimum; direction is checked in plan_update, not preflight.
         blockers = _migration_preflight(resolved_paths, "1.1.0", "1.0.0")
-        # Should not have a minimum-version blocker (direction check is in plan_update)
         assert not any("minimum" in b.lower() for b in blockers)
 
     def test_plan_migrations_selects_090_to_100(self) -> None:
-        """plan_migrations selects the 0.9.0->1.0.0 config migration fixture."""
         from ainews_config.backup import plan_migrations
         from ainews_config.migrations import get_all_migrations
 
@@ -2303,7 +2163,6 @@ class TestPriorVersionMigration:
         assert "manifest_0.9.0_to_1.0.0" in ids
 
     def test_execute_migration_plan_applies_090_to_100(self, tmp_path: Path) -> None:
-        """execute_migration_plan successfully applies all 0.9.0->1.0.0 migrations."""
         from ainews_config.backup import execute_migration_plan, plan_migrations
         from ainews_config.migrations import get_all_migrations
 
@@ -2319,18 +2178,12 @@ class TestPriorVersionMigration:
             assert report.success, f"Migration {report.migration_id} failed: {report.message}"
 
     def test_detect_config_migrations_returns_descriptions(self) -> None:
-        """_detect_config_migrations returns human-readable descriptions for 0.9.0->1.0.0."""
         from ainews_cli.update.engine import _detect_config_migrations
 
         result = _detect_config_migrations("0.9.0", "1.0.0")
         assert len(result) >= 1
         assert any("config_0.9.0_to_1.0.0" in desc for desc in result)
         assert any("0.9.0 -> 1.0.0" in desc for desc in result)
-
-
-# ===================================================================
-# 21. Activation-before-migration ordering (WS5 Critical fix)
-# ===================================================================
 
 
 class TestActivationOrdering:
@@ -2346,7 +2199,6 @@ class TestActivationOrdering:
         mock_activate: MagicMock, mock_migrations: MagicMock, mock_health: MagicMock,
         mock_driver: MagicMock, resolved_paths: Any, tmp_path: Path
     ) -> None:
-        """Migrations must run BEFORE activate_staged is called."""
         from ainews_cli.update.engine import apply_update
         from ainews_cli.update.models import UpdateCheckResult, UpdatePlan
 
@@ -2385,14 +2237,8 @@ class TestActivationOrdering:
         assert call_order.index("migrate") < call_order.index("activate")
 
 
-# ===================================================================
-# 22. Uninstall default preserves config (WS8 Critical fix)
-# ===================================================================
-
-
 class TestUninstallDefaultPreservesConfig:
     def test_default_mode_does_not_remove_config(self, tmp_path: Path) -> None:
-        """Default uninstall must NOT include config files."""
         from ainews_cli.uninstall.commands import _build_removal_plan
 
         base = tmp_path / "ainews"
@@ -2417,7 +2263,6 @@ class TestUninstallDefaultPreservesConfig:
         assert len(plan["app_files"]) == 1
 
     def test_purge_mode_removes_config(self, tmp_path: Path) -> None:
-        """Purge mode must include config files."""
         from ainews_cli.uninstall.commands import _build_removal_plan
 
         base = tmp_path / "ainews"
@@ -2439,7 +2284,6 @@ class TestUninstallDefaultPreservesConfig:
         assert len(plan["config_files"]) == 1, "Purge mode must remove config"
 
     def test_app_only_mode_does_not_remove_config(self, tmp_path: Path) -> None:
-        """--remove-app-only must not include config files."""
         from ainews_cli.uninstall.commands import _build_removal_plan
 
         base = tmp_path / "ainews"
@@ -2461,18 +2305,11 @@ class TestUninstallDefaultPreservesConfig:
         assert len(plan["config_files"]) == 0
 
 
-# ===================================================================
-# 23. Concurrent lock in apply_update (WS3 fix)
-# ===================================================================
-
-
 class TestApplyUpdateLocking:
     def test_apply_fails_when_lock_held(self, resolved_paths: Any) -> None:
-        """apply_update must fail if another operation holds the lock."""
         from ainews_cli.update.engine import acquire_update_lock, apply_update, release_update_lock
         from ainews_cli.update.models import UpdateCheckResult, UpdatePhase, UpdatePlan
 
-        # Acquire lock first
         fd = acquire_update_lock(resolved_paths)
         assert fd is not None
 
@@ -2500,22 +2337,14 @@ class TestApplyUpdateLocking:
             release_update_lock(fd)
 
 
-# ===================================================================
-# 24. Tarball path traversal protection (WS3 fix)
-# ===================================================================
-
-
 class TestTarballPathTraversal:
     def test_rejects_traversal_paths(self, tmp_path: Path) -> None:
-        """stage_artifact must reject tarballs with path traversal entries."""
         import tarfile
 
         from ainews_cli.update.engine import stage_artifact
 
-        # Create a tarball with a traversal entry
         evil_tar = tmp_path / "evil.tar.gz"
         with tarfile.open(evil_tar, "w:gz") as tar:
-            # Add a file with path traversal
             info = tarfile.TarInfo(name="../../etc/passwd")
             data = b"evil"
             info.size = len(data)
@@ -2529,7 +2358,6 @@ class TestTarballPathTraversal:
             stage_artifact(evil_tar, app_dir)
 
     def test_accepts_safe_paths(self, tmp_path: Path) -> None:
-        """stage_artifact must accept tarballs with safe paths."""
         import tarfile
 
         from ainews_cli.update.engine import stage_artifact
@@ -2545,13 +2373,7 @@ class TestTarballPathTraversal:
         app_dir = tmp_path / "app"
         app_dir.mkdir()
 
-        # Should not raise
         stage_artifact(safe_tar, app_dir)
-
-
-# ===================================================================
-# 25. Backup failure blocks update (WS10 missing test)
-# ===================================================================
 
 
 class TestBackupFailureBlocksUpdate:
@@ -2563,7 +2385,6 @@ class TestBackupFailureBlocksUpdate:
         self, mock_dl: MagicMock, mock_staging: MagicMock, mock_bu: MagicMock,
         mock_driver: MagicMock, resolved_paths: Any, tmp_path: Path
     ) -> None:
-        """Update must fail when pre-update backup fails."""
         from ainews_cli.update.engine import apply_update
         from ainews_cli.update.models import UpdateCheckResult, UpdatePhase, UpdatePlan
 
@@ -2596,18 +2417,11 @@ class TestBackupFailureBlocksUpdate:
         assert "backup failed" in (op.error_message or "").lower()
 
 
-# ===================================================================
-# 26. SHA-256 checksum verification (WS3 fix)
-# ===================================================================
-
-
 class TestChecksumVerification:
     def test_download_stores_actual_sha256(self, resolved_paths: Any, tmp_path: Path) -> None:
-        """_download_artifact must store the actual SHA-256 hash, not file size."""
         from ainews_cli.update.engine import _download_artifact
         from ainews_cli.update.models import UpdateCheckResult, UpdateOperation, UpdatePlan
 
-        # Create a fake artifact
         fake = tmp_path / "test-artifact.tar.gz"
         fake.write_bytes(b"test content for checksum")
 
@@ -2643,7 +2457,6 @@ class TestChecksumVerification:
         assert result.exists()
 
     def test_checksum_mismatch_raises(self, resolved_paths: Any, tmp_path: Path) -> None:
-        """_download_artifact must raise when checksum doesn't match."""
         from ainews_cli.update.engine import _download_artifact
         from ainews_cli.update.models import UpdateCheckResult, UpdateOperation, UpdatePlan
 
@@ -2677,18 +2490,12 @@ class TestChecksumVerification:
                 _download_artifact(plan, op, resolved_paths, lambda p, m: None)
 
 
-# ===================================================================
-# 27. Retention window check on rollback (WS6 fix)
-# ===================================================================
-
-
 class TestRollbackRetentionCheck:
     def test_rollback_with_old_backup_emits_warning(self, resolved_paths: Any) -> None:
-        """Rollback with an old backup should emit a warning but still proceed."""
+        """An old backup emits a warning but still proceeds."""
         from ainews_cli.update.engine import rollback_update
         from ainews_cli.update.models import UpdateOperation, UpdatePhase
 
-        # Set up a backup that's too old — rollback should warn
         op = UpdateOperation(
             phase=UpdatePhase.STAGED,
             source_version="1.0.0",
@@ -2703,10 +2510,9 @@ class TestRollbackRetentionCheck:
 
         with patch("ainews_cli.update.engine._get_lifecycle_driver", return_value=None):
             with patch("ainews_cli.update.engine._check_backup_retention", return_value=False):
-                with patch("ainews_config.backup.restore_backup") as mock_restore:
-                    result = rollback_update(resolved_paths, operation=op, emit=capture)
+                with patch("ainews_config.backup.restore_backup"):
+                    rollback_update(resolved_paths, operation=op, emit=capture)
 
-        # Should have emitted a warning about old backup
         warnings = [m for p, m in phases if p == "rollback_warning"]
         assert len(warnings) > 0
         assert "older than" in warnings[0].lower()

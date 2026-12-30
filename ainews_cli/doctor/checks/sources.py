@@ -52,12 +52,8 @@ def _extract_primary_url(source: dict) -> str | None:
 def probe_source(url: str, source_type: str) -> dict[str, Any]:
     """Probe a source URL using the production-safe fetch client.
 
-    Returns a dict with keys:
-        outcome: "reachable" | "degraded" | "blocked" | "unreachable"
-        status_code: int | None
-        latency_ms: float
-        reason_code: str | None
-        message: str
+    Returns keys outcome ("reachable"|"degraded"|"blocked"|"unreachable"),
+    status_code, latency_ms, reason_code, and message.
     """
     from services.safe_fetch import (
         SafeFetchContentTypeError,

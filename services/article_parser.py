@@ -1,8 +1,4 @@
-"""Article JSON parsing utilities.
-
-Extracted from services/article.py for single-responsibility.
-Handles parsing of final_article and summary JSON fields on Article objects.
-"""
+"""Parsing helpers for article final_article and summary JSON fields."""
 
 import json
 import logging
@@ -11,10 +7,7 @@ logger = logging.getLogger(__name__)
 
 
 def parse_article_json(article) -> None:
-    """Attach pre-parsed JSON dicts to article objects.
-
-    This modifies the article object in-place by adding _fa and _summary attributes.
-    """
+    """Attach parsed _fa and _summary dicts to article in place."""
     fa_raw = getattr(article, "final_article", None)
     if fa_raw:
         try:

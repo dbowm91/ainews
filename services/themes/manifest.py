@@ -1,18 +1,7 @@
 """Theme manifest schema for packaged Halloy themes.
 
-The manifest is a JSON document stored alongside the bundled ``.toml`` files at
-``resources/themes/manifest.json``. It records, per theme:
-
-- normalized identifier (the registry key);
-- display name;
-- source filename (the bundled ``.toml`` filename);
-- appearance (``"light"`` / ``"dark"``);
-- provenance reference (license / source attribution);
-- bundled flag (always true for the packaged set).
-
-The manifest is intentionally explicit. CI checks ensure every entry maps to a
-real file and every bundled file is listed — preventing silent drift between
-the file system and the documented inventory.
+The manifest JSON at ``resources/themes/manifest.json`` records one entry per
+bundled theme; CI checks it matches the packaged files and inventory.
 """
 
 from __future__ import annotations

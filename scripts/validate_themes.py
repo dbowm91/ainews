@@ -1,25 +1,7 @@
 #!/usr/bin/env python3
-"""CLI validation command for the ainews Halloy theme system.
+"""Validate bundled, directory, or individual Halloy theme files.
 
-Validates bundled, directory, or individual theme files by reusing the
-production parser, translator, and registry helpers.
-
-Usage::
-
-    # Validate all packaged themes
-    python scripts/validate_themes.py --bundled
-
-    # Validate a custom directory
-    python scripts/validate_themes.py --directory /path/to/themes
-
-    # Validate one Halloy file
-    python scripts/validate_themes.py --file /path/to/theme.toml
-
-    # Emit translated CSS for inspection
-    python scripts/validate_themes.py --file theme.toml --print-css
-
-    # Machine-readable diagnostics
-    python scripts/validate_themes.py --bundled --format json
+Reuses the production parser, translator, and registry helpers.
 """
 
 from __future__ import annotations
@@ -30,8 +12,7 @@ import sys
 import time
 from pathlib import Path
 
-# Ensure the project root is on sys.path so that ``services.*`` is importable
-# when the script is invoked directly.
+# Make ``services.*`` importable when the script runs directly.
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
@@ -56,31 +37,7 @@ from services.themes.translate import (  # noqa: E402
     translate_theme,
 )
 
-# ---------------------------------------------------------------------------
-# Diagnostic code mapping
-# ---------------------------------------------------------------------------
-
-_CODE_MAP: dict[str, str] = {
-    "THEME_PARSE_INVALID_TOML": "THEME_PARSE_INVALID_TOML",
-    "THEME_COLOR_INVALID": "THEME_COLOR_INVALID",
-    "THEME_ID_COLLISION": "THEME_ID_COLLISION",
-    "THEME_PATH_OUTSIDE_ROOT": "THEME_PATH_OUTSIDE_ROOT",
-    "THEME_SYMLINK_REJECTED": "THEME_SYMLINK_REJECTED",
-    "THEME_CONTRAST_WARNING": "THEME_CONTRAST_WARNING",
-    "THEME_CONTRAST_CRITICAL": "THEME_CONTRAST_CRITICAL",
-    "THEME_DEFAULT_MISSING": "THEME_DEFAULT_MISSING",
-    "THEME_EXTERNAL_OVERRIDE": "THEME_EXTERNAL_OVERRIDE",
-    "THEME_RESOURCE_MISSING": "THEME_RESOURCE_MISSING",
-    "THEME_EMERGENCY_FALLBACK": "THEME_EMERGENCY_FALLBACK",
-}
-
-# Severity levels that count as errors (nonzero exit).
 _ERROR_SEVERITIES: frozenset[Severity] = frozenset({Severity.ERROR})
-
-
-# ---------------------------------------------------------------------------
-# Diagnostic entry (for JSON / human output)
-# ---------------------------------------------------------------------------
 
 
 class _DiagnosticEntry:
@@ -112,11 +69,6 @@ class _DiagnosticEntry:
         }
 
 
-# ---------------------------------------------------------------------------
-# Validation result accumulator
-# ---------------------------------------------------------------------------
-
-
 class _ValidationResult:
     """Collects diagnostics, metrics, and counters for the run."""
 
@@ -129,7 +81,7 @@ class _ValidationResult:
         self.total_source_bytes: int = 0
         self.total_css_bytes: int = 0
         self.duration_ms: int = 0
-        self._seen_ids: dict[str, str] = {}  # normalized_id -> source_label
+        self._seen_ids: dict[str, str] = {}
 
     def add_error(
         self,
@@ -163,7 +115,6 @@ class _ValidationResult:
         if diag.severity in _ERROR_SEVERITIES:
             self.add_error(theme_id, code, diag.field, diag.message)
         elif self.strict and is_strict_promotable(diag):
-            # Strict-promotable warnings are promoted to errors under --strict.
             entry = _DiagnosticEntry(theme_id, code, "promoted", diag.field, diag.message)
             self.promoted.append(entry)
         else:
@@ -174,7 +125,7 @@ class _ValidationResult:
         if normalized_id in self._seen_ids:
             self.add_error(
                 normalized_id,
-                _CODE_MAP["THEME_ID_COLLISION"],
+                "THEME_ID_COLLISION",
                 "identifier",
                 (f"Duplicate normalized id {normalized_id!r} from {source_label!r} (first seen in {self._seen_ids[normalized_id]!r})"),
             )
@@ -182,16 +133,8 @@ class _ValidationResult:
         self._seen_ids[normalized_id] = source_label
         return True
 
-    def has_errors(self) -> bool:
-        return len(self.errors) > 0
-
     def should_fail(self) -> bool:
-        """Determine whether the script should exit nonzero.
-
-        Exit nonzero when:
-        - any errors are present, OR
-        - strict mode is active and any strict-promotable warnings were promoted.
-        """
+        """Return True when errors exist or strict mode promoted a warning."""
         if self.errors:
             return True
         if self.strict and self.promoted:
@@ -211,11 +154,6 @@ class _ValidationResult:
         }
 
 
-# ---------------------------------------------------------------------------
-# Theme processing helpers
-# ---------------------------------------------------------------------------
-
-
 def _process_theme_bytes(
     result: _ValidationResult,
     theme_id: str,
@@ -233,7 +171,7 @@ def _process_theme_bytes(
     except ThemeParseError as exc:
         result.add_error(
             theme_id,
-            _CODE_MAP["THEME_PARSE_INVALID_TOML"],
+            "THEME_PARSE_INVALID_TOML",
             "toml",
             f"Parse error: {exc}",
         )
@@ -241,7 +179,7 @@ def _process_theme_bytes(
     except ThemeValidationError as exc:
         result.add_error(
             theme_id,
-            _CODE_MAP["THEME_COLOR_INVALID"],
+            "THEME_COLOR_INVALID",
             "validation",
             f"Validation error: {exc}",
         )
@@ -249,7 +187,7 @@ def _process_theme_bytes(
     except Exception as exc:  # noqa: BLE001 — defensive catch
         result.add_error(
             theme_id,
-            _CODE_MAP["THEME_PARSE_INVALID_TOML"],
+            "THEME_PARSE_INVALID_TOML",
             "toml",
             f"Unexpected parse error: {exc}",
         )
@@ -260,7 +198,7 @@ def _process_theme_bytes(
     except ThemeContrastError as exc:
         result.add_error(
             theme_id,
-            _CODE_MAP["THEME_CONTRAST_CRITICAL"],
+            "THEME_CONTRAST_CRITICAL",
             "contrast",
             f"Critical contrast failure: {exc}",
         )
@@ -285,18 +223,16 @@ def _process_theme_bytes(
     css = to_css_variables(translation.theme)
     result.total_css_bytes += len(css.encode("utf-8"))
 
-    # Emit translation warnings (derived fields, defaults).
     for warn in translation.warnings:
         result.add_diagnostic(theme_id, warn)
 
-    # Run contrast classification separately to surface findings with
-    # our own diagnostic codes.
+    # Classify contrast separately so findings carry our diagnostic codes.
     contrast_findings = classify_contrast_findings(translation.theme)
     for finding in contrast_findings:
         if finding.severity == Severity.ERROR:
-            code = _CODE_MAP["THEME_CONTRAST_CRITICAL"]
+            code = "THEME_CONTRAST_CRITICAL"
         else:
-            code = _CODE_MAP["THEME_CONTRAST_WARNING"]
+            code = "THEME_CONTRAST_WARNING"
         result.add_diagnostic(theme_id, finding, override_code=code)
 
     result.themes_validated += 1
@@ -320,7 +256,7 @@ def _validate_single_file(
     except OSError as exc:
         result.add_error(
             source_label,
-            _CODE_MAP["THEME_RESOURCE_MISSING"],
+            "THEME_RESOURCE_MISSING",
             "file",
             f"Could not read {path}: {exc}",
         )
@@ -340,11 +276,6 @@ def _validate_single_file(
     _process_theme_bytes(result, theme_id, source_label, raw, print_css=print_css)
 
 
-# ---------------------------------------------------------------------------
-# Mode: --bundled
-# ---------------------------------------------------------------------------
-
-
 def _validate_bundled(
     result: _ValidationResult,
     *,
@@ -354,26 +285,23 @@ def _validate_bundled(
     theme_dir = _PROJECT_ROOT / "resources" / "themes"
     bundle, bundle_diags = load_bundle_from_resources(theme_dir)
 
-    # Surface bundle-loading diagnostics.
     for diag in bundle_diags:
-        code = _CODE_MAP.get("THEME_RESOURCE_MISSING", "THEME_RESOURCE_MISSING")
+        code = "THEME_RESOURCE_MISSING"
         result.add_diagnostic("__bundle__", diag, override_code=code)
 
     if bundle is None:
         result.add_error(
             "__bundle__",
-            _CODE_MAP["THEME_RESOURCE_MISSING"],
+            "THEME_RESOURCE_MISSING",
             "bundle",
             "Could not load bundled theme bundle; aborting",
         )
         return
 
-    # Load manifest for drift checking.
     manifest, manifest_diags = load_bundled_manifest(theme_dir)
     for diag in manifest_diags:
         result.add_diagnostic("__manifest__", diag)
 
-    # Parse each bundled file.
     for filename, raw in sorted(bundle.files.items()):
         try:
             stem = Path(filename).stem
@@ -389,14 +317,13 @@ def _validate_bundled(
 
         _process_theme_bytes(result, theme_id, filename, raw, print_css=print_css)
 
-    # Check for manifest drift: files on disk not in manifest.
     manifest_filenames = manifest.filenames()
     bundle_filenames = set(bundle.files.keys())
     missing_from_manifest = bundle_filenames - manifest_filenames
     for fname in sorted(missing_from_manifest):
         result.add_error(
             fname,
-            _CODE_MAP["THEME_RESOURCE_MISSING"],
+            "THEME_RESOURCE_MISSING",
             "manifest",
             f"Bundled file {fname!r} not listed in manifest",
         )
@@ -405,27 +332,24 @@ def _validate_bundled(
     for fname in sorted(extra_in_manifest):
         result.add_error(
             fname,
-            _CODE_MAP["THEME_RESOURCE_MISSING"],
+            "THEME_RESOURCE_MISSING",
             "manifest",
             f"Manifest entry {fname!r} has no matching bundled file",
         )
 
-    # Verify default themes exist and match appearance.
     _verify_default_themes(result, manifest)
 
 
 def _verify_default_themes(
     result: _ValidationResult,
     manifest: object,
-    # manifest is ThemeManifest but imported above; avoid re-import.
 ) -> None:
-    """Check that default dark/light theme IDs exist with correct appearance."""
+    """Warn when the manifest has no dark or no light theme."""
     from services.themes.manifest import ThemeManifest
 
     if not isinstance(manifest, ThemeManifest):
         return
 
-    # Determine expected defaults from manifest appearance distribution.
     dark_ids: list[str] = []
     light_ids: list[str] = []
     for entry in manifest.entries:
@@ -437,22 +361,17 @@ def _verify_default_themes(
     if not dark_ids:
         result.add_warning(
             "__defaults__",
-            _CODE_MAP["THEME_DEFAULT_MISSING"],
+            "THEME_DEFAULT_MISSING",
             "defaults",
             "No dark themes found in manifest",
         )
     if not light_ids:
         result.add_warning(
             "__defaults__",
-            _CODE_MAP["THEME_DEFAULT_MISSING"],
+            "THEME_DEFAULT_MISSING",
             "defaults",
             "No light themes found in manifest",
         )
-
-
-# ---------------------------------------------------------------------------
-# Mode: --directory
-# ---------------------------------------------------------------------------
 
 
 def _validate_directory(
@@ -465,7 +384,7 @@ def _validate_directory(
     if not directory.exists():
         result.add_error(
             str(directory),
-            _CODE_MAP["THEME_RESOURCE_MISSING"],
+            "THEME_RESOURCE_MISSING",
             "directory",
             f"Directory does not exist: {directory}",
         )
@@ -493,11 +412,6 @@ def _validate_directory(
         _validate_single_file(result, toml_path, print_css=print_css)
 
 
-# ---------------------------------------------------------------------------
-# Mode: --file
-# ---------------------------------------------------------------------------
-
-
 def _validate_file(
     result: _ValidationResult,
     path: Path,
@@ -508,7 +422,7 @@ def _validate_file(
     if not path.exists():
         result.add_error(
             str(path),
-            _CODE_MAP["THEME_RESOURCE_MISSING"],
+            "THEME_RESOURCE_MISSING",
             "file",
             f"File does not exist: {path}",
         )
@@ -523,11 +437,6 @@ def _validate_file(
         return
 
     _validate_single_file(result, path, print_css=print_css)
-
-
-# ---------------------------------------------------------------------------
-# Output formatting
-# ---------------------------------------------------------------------------
 
 
 def _print_human(result: _ValidationResult) -> None:
@@ -564,11 +473,6 @@ def _print_json(result: _ValidationResult) -> None:
     """Print machine-readable JSON to stdout."""
     json.dump(result.to_json_dict(), sys.stdout, indent=2)
     sys.stdout.write("\n")
-
-
-# ---------------------------------------------------------------------------
-# CLI
-# ---------------------------------------------------------------------------
 
 
 def _build_parser() -> argparse.ArgumentParser:

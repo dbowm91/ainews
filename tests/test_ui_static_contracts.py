@@ -1,11 +1,7 @@
 """Static contracts for the public user interface.
 
-These assertions guard the defects the UI review measured in a real
-browser: the collapsed spacing, the invisible controls, the ARIA role
-misuse, the missing target sizes and the dropped preference handling.
-
-They are static because the defect is in the shipped source. The rendered
-assertions live in ``tests/test_frontend_rendering_browser.py``.
+These assertions guard against regressions in the shipped CSS and templates;
+rendered behavior is covered by ``tests/test_frontend_rendering_browser.py``.
 """
 
 from __future__ import annotations

@@ -1,7 +1,6 @@
 """Theme CSS delivery routes.
 
 Serves pre-generated theme CSS from the startup-built registry.
-Blueprint: themes_bp
 """
 from __future__ import annotations
 
@@ -20,9 +19,8 @@ themes_bp = Blueprint("themes", __name__)
 def serve_theme_css(theme_id: str) -> Response:
     """Serve pre-generated CSS for a registered theme.
 
-    Validates the theme_id against the registry (never the filesystem).
-    Returns 404 for unknown IDs so stale selections are detectable.
-    Sets cache headers appropriate for process-lifetime content.
+    Looks up the ID in the registry (never the filesystem) and returns 404 for
+    unknown IDs so stale selections are detectable.
     """
     registry = get_app_registry()
     if registry is None:
@@ -53,12 +51,10 @@ def serve_theme_css(theme_id: str) -> Response:
 
 
 def _build_safe_metadata() -> dict | None:
-    """Build safe theme metadata dict for browser consumption.
+    """Build safe theme metadata for browsers, or None without a registry.
 
-    Returns None if the theme registry is not available.
-    Excludes emergency themes — they are internal fallbacks.
-    Display names are plain validated strings; Jinja tojson and Flask
-    jsonify handle serialization safely without pre-escaping.
+    Excludes emergency themes; display names are plain validated strings that
+    Jinja tojson and Flask jsonify serialize safely.
     """
     registry = get_app_registry()
     if registry is None:
@@ -83,7 +79,6 @@ def _build_safe_metadata() -> dict | None:
 
 @themes_bp.app_context_processor
 def inject_theme_metadata() -> dict:
-    """Inject safe theme metadata for browser consumption."""
     metadata = _build_safe_metadata()
     if metadata is None:
         return {}
@@ -92,11 +87,7 @@ def inject_theme_metadata() -> dict:
 
 @themes_bp.route("/api/v1/themes/metadata")
 def theme_metadata() -> Response:
-    """Return safe theme metadata as JSON for browser consumption.
-
-    Excludes emergency themes and internal state. Only exposes safe fields
-    (id, name, appearance, css_url, origin).
-    """
+    """Return safe theme metadata as JSON; emergency themes are excluded."""
     metadata = _build_safe_metadata()
     if metadata is None:
         return jsonify({"error": "Theme system not available"}), 503

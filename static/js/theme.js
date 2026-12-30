@@ -147,6 +147,7 @@
     }
 
     storageWrite(PREFERENCE_KEY, resolved);
+    storageRemove(LEGACY_KEY);
     _preferencesFromStorage = true;
 
     return resolved;

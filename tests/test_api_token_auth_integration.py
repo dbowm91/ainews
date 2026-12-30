@@ -210,7 +210,6 @@ class TestTokenLifecycleIntegration:
         from models import ApiToken
 
         create_resp = _create_token_via_api(auth_client, name="no-update")
-        token = create_resp.get_json()["token"]
         token_id = create_resp.get_json()["id"]
 
         api_token = db.session.get(ApiToken, token_id)
@@ -305,7 +304,6 @@ class TestBearerVsSessionAuth:
         assert r.status_code == 200
 
     def test_bearer_get_api_tokens_no_csrf_succeeds(self, auth_client, client):
-        """Bearer auth on GET /api-tokens works without CSRF header."""
         resp = _create_token_via_api(auth_client, name="no-csrf-get")
         token = resp.get_json()["token"]
         r = client.get("/api-tokens", headers=_get_auth_header(token))
@@ -313,9 +311,9 @@ class TestBearerVsSessionAuth:
         assert "error" not in r.get_json()
 
     def test_bearer_post_api_tokens_without_csrf_succeeds(self, auth_client, client):
-        """Bearer auth on POST /api-tokens without CSRF succeeds (CSRF disabled in testing)."""
         resp = _create_token_via_api(auth_client, name="no-csrf-post")
         token = resp.get_json()["token"]
+        # CSRF is disabled in the testing configuration.
         r = client.post(
             "/api-tokens",
             headers=_get_auth_header(token),
@@ -325,7 +323,6 @@ class TestBearerVsSessionAuth:
         assert "error" not in r.get_json()
 
     def test_bearer_post_api_tokens_no_session_fallback(self, auth_client, client):
-        """Bearer auth on POST /api-tokens authenticates via token, not session."""
         resp = _create_token_via_api(auth_client, name="token-only")
         token = resp.get_json()["token"]
         with client.session_transaction() as sess:

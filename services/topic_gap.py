@@ -43,7 +43,7 @@ def _get_article_counts_by_topic(
             db.session.query(func.count(Article.id))
             .join(Source, Article.source_id == Source.id)
             .filter(
-                Source.active == True,
+                Source.active.is_(True),
                 Article.topics.contains(topic),
                 Article.published_at >= cutoff,
             )
@@ -65,7 +65,7 @@ def _get_publication_velocity(topics: list[str], days: int = 30) -> dict[str, fl
             db.session.query(func.count(Article.id))
             .join(Source, Article.source_id == Source.id)
             .filter(
-                Source.active == True,
+                Source.active.is_(True),
                 Article.topics.contains(topic),
                 Article.published_at >= week_ago,
             )
@@ -76,7 +76,7 @@ def _get_publication_velocity(topics: list[str], days: int = 30) -> dict[str, fl
             db.session.query(func.count(Article.id))
             .join(Source, Article.source_id == Source.id)
             .filter(
-                Source.active == True,
+                Source.active.is_(True),
                 Article.topics.contains(topic),
                 Article.published_at >= month_ago,
             )
@@ -98,7 +98,7 @@ def _get_average_impact_by_topic(topics: list[str], days: int = 30) -> dict[str,
             db.session.query(func.avg(Article.impact_score))
             .join(Source, Article.source_id == Source.id)
             .filter(
-                Source.active == True,
+                Source.active.is_(True),
                 Article.topics.contains(topic),
                 Article.published_at >= cutoff,
             )
@@ -132,7 +132,7 @@ def _get_active_source_counts(topics: list[str]) -> dict[str, int]:
             db.session.query(func.count(Source.id))
             .join(Article, Article.source_id == Source.id)
             .filter(
-                Source.active == True,
+                Source.active.is_(True),
                 Article.topics.contains(topic),
             )
             .scalar()
@@ -175,11 +175,6 @@ def _compute_gap_score(
 ) -> float:
     demand_signals = zero_result_count + (trend_memory_count * 0.5)
     supply_signals = article_count_30d + (active_sources * 0.3)
-
-    if supply_signals == 0:
-        supply_score = 1.0
-    else:
-        supply_score = min(article_count_7d / supply_signals, 1.0)
 
     gap_base = demand_signals / (demand_signals + supply_signals + 1)
 

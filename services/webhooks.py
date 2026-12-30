@@ -102,19 +102,12 @@ def _decrypt_secret(ciphertext: str) -> str:
 
 
 def _sign_payload(payload: str, secret: str, timestamp: int | None = None) -> str:
-    """Generate HMAC-SHA256 signature for webhook payload.
+    """Return the hex HMAC-SHA256 signature for a webhook payload.
 
-    Args:
-        payload: Raw JSON string of the payload
-        secret: Webhook secret
-        timestamp: Unix timestamp for replay protection (optional, for signing)
-
-    Returns:
-        Hex-encoded HMAC signature.
-        If timestamp provided, includes it in signature for replay protection.
+    When ``timestamp`` is given, it is prefixed to the signed data for replay
+    protection.
     """
     if timestamp:
-        # Include timestamp in signature for replay protection
         data = f"{timestamp}:{payload}"
     else:
         data = payload
@@ -132,16 +125,9 @@ def _send_webhook_with_retry(
     secret: str,
     event_type: str,
 ) -> tuple[bool, str | None, int | None, str | None, int]:
-    """Send webhook with exponential backoff retry.
+    """Send a webhook with exponential backoff and return the delivery outcome.
 
-    Args:
-        url: Webhook endpoint URL
-        payload: Event payload dict
-        secret: Webhook secret for HMAC signing
-        event_type: Event type string for the payload
-
-    Returns:
-        Tuple of (success, error_message, status_code, response_body, attempt_number)
+    Returns ``(success, error_message, status_code, response_body, attempt_number)``.
     """
     body = json.dumps(payload, default=str)
     timestamp = int(time.time())
@@ -203,19 +189,10 @@ def dispatch_webhook(
     event_data: dict[str, Any],
     idempotency_key: str | None = None,
 ) -> tuple[bool, str | None]:
-    """Dispatch an event to a webhook endpoint.
+    """Dispatch an event to one webhook endpoint, recording the delivery.
 
-    Args:
-        webhook_id: Database ID of the webhook
-        name: Webhook name for logging
-        url: Webhook endpoint URL
-        secret: Secret for HMAC signing
-        event_type: Event type string
-        event_data: Event payload data
-        idempotency_key: Optional key to prevent duplicate deliveries
-
-    Returns:
-        Tuple of (success, error_message)
+    ``idempotency_key`` skips an already-delivered event. Returns
+    ``(success, error_message)``.
     """
     from extensions import db
     from models import Webhook, WebhookEvent
@@ -302,12 +279,9 @@ def trigger_event(
     event_data: dict[str, Any],
     idempotency_key: str | None = None,
 ) -> None:
-    """Trigger an event for all active webhooks listening to that event.
+    """Trigger an event for all active webhooks subscribed to it.
 
-    Args:
-        event_type: Event type string (e.g., "article.published")
-        event_data: Event payload data
-        idempotency_key: Optional key to prevent duplicate deliveries
+    Without an explicit ``idempotency_key``, one is derived per minute.
     """
     from models import Webhook
 

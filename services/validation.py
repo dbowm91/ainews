@@ -1,8 +1,4 @@
-"""Input validation and sanitization utilities.
-
-Provides centralized validation for common input types
-(email, URL, category, pagination parameters, etc.).
-"""
+"""Input validation and sanitization helpers."""
 
 import logging
 import re
@@ -10,7 +6,6 @@ from typing import Optional
 
 logger = logging.getLogger(__name__)
 
-# Common regex patterns
 _SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _CATEGORY_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 _PASSWORD_HASH_RE = re.compile(r"^(scrypt|pbkdf2|argon2):")
@@ -67,14 +62,10 @@ def validate_per_page(value: int, max_per_page: int = 100) -> int:
 
 
 def sanitize_search_query(query: str, max_length: int = 200) -> str:
-    """Sanitize a search query string.
-
-    Strips dangerous characters while preserving useful search syntax.
-    """
+    """Strip control characters and clamp length while preserving search syntax."""
     query = query.strip()
     if len(query) > max_length:
         query = query[:max_length]
-    # Remove null bytes and control characters
     query = _CONTROL_CHAR_RE.sub("", query)
     return query
 
@@ -89,18 +80,7 @@ def validate_article_id(value: int) -> int:
 
 
 def validate_bulk_ids(article_ids: list, max_count: int = 500) -> list[int]:
-    """Validate a list of article IDs for bulk operations.
-
-    Args:
-        article_ids: List of article IDs.
-        max_count: Maximum number of IDs allowed.
-
-    Returns:
-        Validated list of integer IDs.
-
-    Raises:
-        ValidationError: If validation fails.
-    """
+    """Validate a non-empty list of positive article IDs; raise ValidationError on failure."""
     if not isinstance(article_ids, list):
         raise ValidationError("article_ids must be a list", field="article_ids")
     if not article_ids:

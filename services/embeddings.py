@@ -7,7 +7,6 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-# Try to import sentence-transformers
 try:
     from sentence_transformers import SentenceTransformer
 
@@ -25,16 +24,8 @@ except ImportError:
     SENTENCE_TRANSFORMERS_AVAILABLE = False
 
 
-def generate_embedding(text: str, fallback_dim: int = 384) -> list[float] | None:
-    """Generate a vector embedding for the given text.
-
-    Args:
-        text: The text to embed.
-        fallback_dim: Dimension of the fallback zero vector if library unavailable.
-
-    Returns:
-        A list of floats representing the embedding, or None on failure.
-    """
+def generate_embedding(text: str) -> list[float] | None:
+    """Return the embedding vector for text, or None if empty or unavailable."""
     if not text or not text.strip():
         return None
 
@@ -52,12 +43,11 @@ def generate_embedding(text: str, fallback_dim: int = 384) -> list[float] | None
 
 
 def serialize_embedding(embedding: list[float]) -> str:
-    """Serialize embedding to JSON string for database storage."""
     return json.dumps(embedding)
 
 
 def deserialize_embedding(embedding_str: str) -> list[float] | None:
-    """Deserialize embedding from JSON string."""
+    """Return None for empty or malformed JSON."""
     if not embedding_str:
         return None
     try:

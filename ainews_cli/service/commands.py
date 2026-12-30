@@ -38,9 +38,8 @@ def _check_systemctl() -> bool:
 def _run_systemctl(*args: str, scope: str = "system", check: bool = True) -> subprocess.CompletedProcess:  # type: ignore[type-arg]
     """Run a systemctl command.
 
-    Hosts without systemd (macOS, minimal containers) have no ``systemctl``
-    binary. Callers use this for best-effort refreshes, so a missing binary
-    is reported as a failed command rather than raising ``FileNotFoundError``.
+    Returns a failed result when systemctl is absent so best-effort refreshes
+    never raise ``FileNotFoundError`` on hosts without systemd.
     """
     cmd = ["systemctl"]
     if scope == "user":
@@ -56,7 +55,7 @@ def _run_systemctl(*args: str, scope: str = "system", check: bool = True) -> sub
             stderr="systemctl is not available on this host",
         )
         if check:
-            raise subprocess.CalledProcessError(127, cmd, completed.stdout, completed.stderr)
+            raise subprocess.CalledProcessError(127, cmd, completed.stdout, completed.stderr) from None
         return completed
 
 
@@ -123,7 +122,6 @@ def _get_compose_validation_checks() -> list[dict[str, str]]:
     if not _is_docker_deployed():
         return checks
 
-    # Check if docker compose is available
     if not shutil.which("docker"):
         checks.append({
             "name": "docker_compose_available",
@@ -132,7 +130,6 @@ def _get_compose_validation_checks() -> list[dict[str, str]]:
         })
         return checks
 
-    # Try to validate compose config
     config = _ctx.ensure_loaded()
     compose_files = ["compose.yml", "docker-compose.yml", "compose.yaml", "docker-compose.yaml"]
 
@@ -184,11 +181,9 @@ def _validate_unit_spec(spec: object, installed_units: list | None = None, *, ch
 
 def _show_diff_and_impact(specs: list, scope: str) -> None:
     """Show diff and impact analysis before installation."""
-    from ainews_cli.service.state import load_installed_units
     from ainews_cli.service.systemd import render_unit
 
-    config = _ctx.ensure_loaded()
-    existing_units = load_installed_units(config.paths.config_dir.path)
+    _ctx.ensure_loaded()
 
     _out.info("\n=== Impact Analysis ===")
     _out.info(f"Scope: {scope}")
@@ -198,7 +193,6 @@ def _show_diff_and_impact(specs: list, scope: str) -> None:
         unit = render_unit(spec)
         _out.info(f"\n--- {unit.filename} ---")
 
-        # Check if unit already exists
         if unit.install_path.exists():
             existing_content = unit.install_path.read_text(encoding="utf-8")
             if existing_content == unit.content:
@@ -219,14 +213,12 @@ def _show_diff_and_impact(specs: list, scope: str) -> None:
         else:
             _out.info("  Unit will be CREATED")
 
-        # Check for conflicts with system units
         systemd_paths = ["/etc/systemd/system", "/usr/lib/systemd/system"]
         for systemd_path in systemd_paths:
             system_unit = Path(systemd_path) / unit.filename
             if system_unit.exists():
                 _out.warning(f"  WARNING: Unit exists at {system_unit}")
 
-        # Show key hardening directives
         _out.info(f"  Hardening: NoNewPrivileges={spec.no_new_privileges}, "
                   f"ProtectSystem={spec.protect_system}, "
                   f"ProtectHome={spec.protect_home}")
@@ -236,7 +228,6 @@ def _rollback_install(installed_paths: list[Path], state_path: Path) -> None:
     """Rollback a failed installation by removing installed files and restoring state."""
     _out.warning("Rolling back installation...")
 
-    # Remove any files we installed
     for path in installed_paths:
         if path.exists():
             try:
@@ -245,7 +236,6 @@ def _rollback_install(installed_paths: list[Path], state_path: Path) -> None:
             except OSError as e:
                 _out.warning(f"  Could not remove {path}: {e}")
 
-    # Reload systemd to reflect changes
     _run_systemctl("daemon-reload", check=False)
 
 
@@ -275,7 +265,6 @@ def _check_health_after_install(scope: str) -> bool:
             _out.success(f"  {unit.unit_name}: active")
         elif active_state == "activating":
             _out.info(f"  {unit.unit_name}: activating (waiting...)")
-            # Wait a bit for activation
             import time
             for _ in range(5):
                 time.sleep(1)
@@ -295,7 +284,6 @@ def _check_health_after_install(scope: str) -> bool:
             _out.warning(f"  {unit.unit_name}: {active_state}")
             all_healthy = False
 
-            # Get more details
             result = _run_systemctl(
                 "status",
                 f"{unit.unit_name}.service",
@@ -303,7 +291,6 @@ def _check_health_after_install(scope: str) -> bool:
                 check=False,
             )
             if result.returncode != 0:
-                # Show last few lines of journal
                 journal_result = _run_systemctl(
                     "journal",
                     "-u", f"{unit.unit_name}.service",
@@ -319,10 +306,7 @@ def _check_health_after_install(scope: str) -> bool:
 
 
 def _try_lifecycle_fallback(operation: str, service: str | None = None) -> bool:
-    """Try to use the existing lifecycle driver as a fallback.
-
-    Returns True if lifecycle driver was used, False otherwise.
-    """
+    """Fall back to the lifecycle driver; return True when it handled the action."""
     try:
         from ainews_cli.lifecycle.commands import (
             lifecycle_start,
@@ -352,16 +336,13 @@ def _try_lifecycle_fallback(operation: str, service: str | None = None) -> bool:
 
 
 def _acquire_install_lock(lock_path: Path) -> int:
-    """Acquire an exclusive lock on the state file for transactional writes.
-
-    Returns the file descriptor for the lock.
-    """
+    """Acquire an exclusive lock on the state file and return its file descriptor."""
     lock_fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
     try:
         fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         os.close(lock_fd)
-        raise RuntimeError("Could not acquire install lock - another installation may be in progress")
+        raise RuntimeError("Could not acquire install lock - another installation may be in progress") from None
     return lock_fd
 
 
@@ -389,7 +370,6 @@ def _install_units_transactional(specs: list, scope: str, enable: bool, start: b
     try:
         lock_fd = _acquire_install_lock(state_lock_path)
 
-        # Create backup of current state
         state_backup = None
         if state_path.exists():
             state_backup = state_path.read_bytes()
@@ -399,7 +379,6 @@ def _install_units_transactional(specs: list, scope: str, enable: bool, start: b
                 unit = render_unit(spec)
                 unit.install_path.parent.mkdir(parents=True, exist_ok=True)
 
-                # Backup existing file if it exists
                 existing_backup = None
                 if unit.install_path.exists():
                     existing_backup = unit.install_path.read_bytes()
@@ -421,12 +400,10 @@ def _install_units_transactional(specs: list, scope: str, enable: bool, start: b
                     installed.append({"name": unit.filename, "path": str(unit.install_path)})
 
                 except OSError as e:
-                    # Restore from backup if write failed
                     if existing_backup and unit.install_path.exists():
                         unit.install_path.write_bytes(existing_backup)
                     raise RuntimeError(f"Failed to install {unit.filename}: {e}") from e
 
-            # Reload systemd
             _run_systemctl("daemon-reload", scope=scope, check=False)
 
             if enable:
@@ -438,7 +415,6 @@ def _install_units_transactional(specs: list, scope: str, enable: bool, start: b
                     _run_systemctl("start", f"{spec.name}.service", scope=scope, check=False)
 
         except (RuntimeError, OSError):
-            # Rollback on failure
             _rollback_install(installed_paths, state_path)
             if state_backup:
                 state_path.write_bytes(state_backup)
@@ -526,12 +502,10 @@ def install(
 
     specs = _build_unit_specs(scope, profile)
 
-    # Run comprehensive validation
     all_checks: list[dict[str, str]] = []
     for spec in specs:
         all_checks.extend(_validate_unit_spec(spec))
 
-    # Add Compose validation if applicable
     all_checks.extend(_get_compose_validation_checks())
 
     failures = [c for c in all_checks if c["status"] == "FAIL"]
@@ -555,7 +529,6 @@ def install(
         _out.error(f"Installation failed: {e}", exit_codes.SERVICE_ERROR)
         return
 
-    # Run health check after install
     if start:
         healthy = _check_health_after_install(scope)
         if not healthy:
@@ -607,7 +580,6 @@ def validate(
         checks = _validate_unit_spec(spec, check_executables=not skip_executable_checks)
         all_checks.extend(checks)
 
-    # Add Compose validation if applicable
     all_checks.extend(_get_compose_validation_checks())
 
     from ainews_cli.service.systemd import render_unit
@@ -706,7 +678,6 @@ def status(
     units = load_installed_units(config.paths.config_dir.path)
 
     if not units:
-        # Try lifecycle driver fallback
         if _try_lifecycle_fallback("status"):
             return
 
@@ -717,7 +688,6 @@ def status(
         return
 
     if not _check_systemctl():
-        # Try lifecycle driver fallback
         if _try_lifecycle_fallback("status"):
             return
 
@@ -772,7 +742,6 @@ def restart(
     units = load_installed_units(config.paths.config_dir.path)
 
     if not units:
-        # Try lifecycle driver fallback
         if _try_lifecycle_fallback("restart"):
             return
 
@@ -782,7 +751,6 @@ def restart(
         )
 
     if not _check_systemctl():
-        # Try lifecycle driver fallback
         if _try_lifecycle_fallback("restart"):
             return
 

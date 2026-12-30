@@ -1,9 +1,4 @@
-"""Stage cost estimation service for pipeline planning.
-
-Provides read-only cost estimates for pipeline stages based on aggregate
-metrics counters. Used by subagents to estimate approximate cost before
-running a stage.
-"""
+"""Read-only stage cost estimates from aggregate metrics counters."""
 
 from __future__ import annotations
 
@@ -21,15 +16,7 @@ def estimate_stage_cost(
     stage: str,
     model: Optional[str] = None,
 ) -> dict:
-    """Estimate the cost of running a pipeline stage.
-
-    Args:
-        stage: Pipeline stage name (select, research, write, edit, finalize, publish).
-        model: Optional specific model ID (e.g. "openai/gpt-4o").
-
-    Returns:
-        Dict with stage, model, estimated_cost_usd, call_count, token_count.
-    """
+    """Estimate cost for a stage, optionally narrowed to one provider/model."""
     if stage not in STAGE_NAMES:
         return {"error": f"Unknown stage: {stage}. Valid: {sorted(STAGE_NAMES)}"}
 

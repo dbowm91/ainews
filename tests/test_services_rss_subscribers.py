@@ -16,11 +16,6 @@ from services.subscribers import (
 _UNSET = object()
 
 
-# ---------------------------------------------------------------------------
-# Helper: mock article for RSS tests
-# ---------------------------------------------------------------------------
-
-
 def _make_article(
     id=1,
     original_title="Test Article",
@@ -50,11 +45,6 @@ def _make_article(
     art.final_article = final_article or '{"headline": "Parsed Title", "tldr": "Summary text"}'
     art.summary = None
     return art
-
-
-# ===========================================================================
-# services.rss tests
-# ===========================================================================
 
 
 class TestFormatDate:
@@ -234,11 +224,6 @@ class TestGenerateSitemap:
         mock_topics.return_value.topics = {}
         result = generate_sitemap([], site_url="http://s.com")
         assert 'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"' in result
-
-
-# ===========================================================================
-# services.subscribers tests
-# ===========================================================================
 
 
 class TestGetSubscriberStats:

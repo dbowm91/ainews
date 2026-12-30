@@ -57,13 +57,11 @@ def generate_rss_feed(
 def generate_sitemap(articles: list, site_url: str = "") -> str:
     urlset = Element("urlset", xmlns="http://www.sitemaps.org/schemas/sitemap/0.9")
 
-    # Homepage
     url_el = SubElement(urlset, "url")
     SubElement(url_el, "loc").text = site_url
     SubElement(url_el, "changefreq").text = "hourly"
     SubElement(url_el, "priority").text = "1.0"
 
-    # Topic pages
     from schemas.topic import load_topics
 
     topics = load_topics().topics
@@ -73,7 +71,6 @@ def generate_sitemap(articles: list, site_url: str = "") -> str:
         SubElement(url_el, "changefreq").text = "hourly"
         SubElement(url_el, "priority").text = "0.8"
 
-    # Articles
     for article in articles:
         url_el = SubElement(urlset, "url")
         SubElement(url_el, "loc").text = f"{site_url}/article/{article.public_id}"

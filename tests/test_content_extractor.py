@@ -4,8 +4,6 @@ from unittest.mock import MagicMock, patch
 
 
 class TestContentExtractor:
-    """Test content extraction functionality."""
-
     def test_extraction_status_enum(self):
         from services.content_extractor import ExtractionStatus
 
@@ -116,7 +114,6 @@ class TestContentExtractor:
         mock_fetch.return_value = mock_result
         mock_extract.return_value = {"text": "Short"}  # Too short for trafilatura
 
-        # Mock readability to return longer content
         with patch("services.content_extractor.Document") as mock_doc_class:
             mock_doc = MagicMock()
             mock_doc.title.return_value = "Fallback Title"
@@ -152,7 +149,7 @@ class TestContentExtractor:
     @patch("services.content_extractor.trafilatura.fetch_url", side_effect=AssertionError("trafilatura.fetch_url must not be called"))
     @patch("services.safe_fetch.safe_fetch_url")
     def test_extract_article_never_calls_trafilatura_fetch_url(self, mock_safe_fetch, mock_traf_fetch, mock_bare_extract):
-        """Regression: extract_article must use safe_fetch_url, never trafilatura.fetch_url."""
+        """extract_article must use safe_fetch_url, never trafilatura.fetch_url."""
         from services.content_extractor import ExtractionResult, extract_article
 
         html = "<html><body>Article content for testing purposes</body></html>"
@@ -175,7 +172,7 @@ class TestContentExtractor:
     @patch("services.content_extractor.trafilatura.fetch_url", side_effect=AssertionError("trafilatura.fetch_url must not be called"))
     @patch("services.safe_fetch.safe_fetch_url", return_value=None)
     def test_extract_article_from_html_no_network(self, mock_safe_fetch, mock_traf_fetch):
-        """Regression: when safe_fetch returns no content, must not fall back to trafilatura.fetch_url."""
+        """When safe_fetch returns no content, must not fall back to trafilatura.fetch_url."""
         from services.content_extractor import ExtractionResult, ExtractionStatus, extract_article
 
         result = extract_article("https://example.com/article")

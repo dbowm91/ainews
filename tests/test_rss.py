@@ -6,8 +6,6 @@ from unittest.mock import MagicMock, patch
 
 
 class TestGenerateRSSFeed:
-    """Test RSS feed generation."""
-
     def _mock_article(
         self,
         title="Test Article",
@@ -163,8 +161,6 @@ class TestGenerateRSSFeed:
 
 
 class TestGenerateSitemap:
-    """Test sitemap generation."""
-
     def _mock_article(self, created_at=None):
         class MockArticle:
             pass
@@ -223,8 +219,6 @@ class TestGenerateSitemap:
 
 
 class TestFormatDate:
-    """Test date formatting for RSS."""
-
     def test_naive_datetime_converted_to_utc(self):
         from services.rss import _format_date
 
@@ -253,8 +247,6 @@ class TestFormatDate:
 
 
 class TestParseFinalArticle:
-    """Test article parsing for RSS."""
-
     def test_extracts_headline_and_tldr(self):
         from services.rss import _parse_final_article
 

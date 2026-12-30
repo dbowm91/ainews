@@ -21,7 +21,7 @@ from services.task_security import get_signed_kwargs
 
 logger = logging.getLogger(__name__)
 
-# Allowed HTML tags and attributes for newsletter content.
+# Allowlist for newsletter HTML sanitization.
 _NEWSLETTER_TAGS = {
     "a",
     "p",
@@ -263,7 +263,6 @@ def newsletter_preview():
     if not site_url:
         site_url = request.host_url.rstrip("/")
 
-    # Get recent articles
     cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
     articles = (
         Article.query.filter(

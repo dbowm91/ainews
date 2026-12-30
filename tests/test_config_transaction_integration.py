@@ -54,7 +54,6 @@ def _make_paths(tmp_path: Path) -> ResolvedPaths:
 
 class TestTransactionMultiFileUpdate:
     def test_valid_multi_file_update(self, tmp_path):
-        """Load config, change values, commit atomically, verify all files updated."""
         paths = _make_paths(tmp_path)
 
         env_file = tmp_path / ".env"
@@ -98,16 +97,14 @@ class TestTransactionMultiFileUpdate:
                 b"  timeout: 240\n",
             )
 
-        # Verify all files updated
         assert env_file.read_text() == "AINEWS_LOG_LEVEL=DEBUG\n"
         assert "enabled: false" in providers_file.read_text()
         assert "max_retries: 5" in pipeline_file.read_text()
 
-        # Verify unrelated fields in .env are removed (env file is replaced wholesale)
+        # .env is replaced wholesale, so unrelated keys disappear.
         env_content = env_file.read_text()
         assert "SECRET_KEY=" not in env_content
 
-        # Verify YAML comments preserved where supported
         providers_content = providers_file.read_text()
         assert providers_content.startswith("# Provider configuration")
 
@@ -115,7 +112,6 @@ class TestTransactionMultiFileUpdate:
         assert pipeline_content.startswith("# Pipeline settings")
 
     def test_multi_file_update_preserves_unrelated_files(self, tmp_path):
-        """Modifying some files does not touch unrelated files."""
         paths = _make_paths(tmp_path)
 
         providers_file = tmp_path / "providers.yaml"
@@ -137,7 +133,6 @@ class TestTransactionMultiFileUpdate:
         assert topics_file.read_text() == original_topics
 
     def test_create_new_file_in_transaction(self, tmp_path):
-        """Creating a new file in a multi-file transaction."""
         paths = _make_paths(tmp_path)
 
         env_file = tmp_path / ".env"
@@ -155,7 +150,6 @@ class TestTransactionMultiFileUpdate:
 
 class TestTransactionInvalidUpdate:
     def test_invalid_cross_file_no_changes(self, tmp_path):
-        """Validation failure prevents any file changes."""
         paths = _make_paths(tmp_path)
 
         providers_file = tmp_path / "providers.yaml"
@@ -176,12 +170,10 @@ class TestTransactionInvalidUpdate:
                 txn.modify_file(providers_file, b"{{{{invalid yaml::\n")
                 txn.modify_file(env_file, b"KEY=value\n")
 
-        # Byte-for-byte preservation of original files
         assert providers_file.read_bytes() == original_providers
         assert env_file.read_bytes() == original_env
 
     def test_invalid_yaml_prevents_all_changes(self, tmp_path):
-        """Even valid files are not written when one file has invalid YAML."""
         paths = _make_paths(tmp_path)
 
         good_file = tmp_path / "sources.yaml"
@@ -202,7 +194,7 @@ class TestTransactionInvalidUpdate:
         assert bad_file.read_bytes() == original_bad
 
     def test_empty_yaml_rejected(self, tmp_path):
-        """Empty YAML file content is rejected (YAML parse error on bare colon etc)."""
+        """Bare-colon content is rejected as invalid YAML."""
         paths = _make_paths(tmp_path)
 
         target = tmp_path / "providers.yaml"
@@ -220,7 +212,6 @@ class TestTransactionInvalidUpdate:
 
 class TestTransactionMidCommitFailure:
     def test_mid_commit_failure_restores_original(self, tmp_path):
-        """Failure during replacement restores original state."""
         paths = _make_paths(tmp_path)
 
         file_a = tmp_path / "providers.yaml"
@@ -248,12 +239,10 @@ class TestTransactionMidCommitFailure:
                     txn.modify_file(file_a, b"a: new_a\n")
                     txn.modify_file(file_b, b"b: new_b\n")
 
-        # Original state restored for all files
         assert file_a.read_bytes() == original_a
         assert file_b.read_bytes() == original_b
 
     def test_no_temporary_files_remain_after_failure(self, tmp_path):
-        """No staging or temp files remain after a mid-commit failure."""
         paths = _make_paths(tmp_path)
 
         target = tmp_path / "providers.yaml"
@@ -278,13 +267,11 @@ class TestTransactionMidCommitFailure:
             assert staging_files == []
 
     def test_subsequent_transaction_succeeds_after_failure(self, tmp_path):
-        """A new transaction can succeed after a previous one failed."""
         paths = _make_paths(tmp_path)
 
         target = tmp_path / "providers.yaml"
         target.write_text("key: v1\n")
 
-        # First transaction fails
         with patch.object(
             ConfigTransaction,
             "_atomic_replace",
@@ -296,14 +283,12 @@ class TestTransactionMidCommitFailure:
 
         assert target.read_text() == "key: v1\n"
 
-        # Second transaction succeeds
         with transaction(paths) as txn:
             txn.modify_file(target, b"key: v3\n")
 
         assert target.read_text() == "key: v3\n"
 
     def test_failure_restores_already_replaced_files(self, tmp_path):
-        """When the second file fails, the first replaced file is rolled back."""
         paths = _make_paths(tmp_path)
 
         file_a = tmp_path / "a.yaml"
@@ -337,17 +322,15 @@ class TestTransactionMidCommitFailure:
 
 class TestTransactionStaleLock:
     def test_stale_lock_detected(self, tmp_path):
-        """Stale lock is detected and recovered."""
         paths = _make_paths(tmp_path)
         lock_path = paths.transaction_lock.path
         lock_path.parent.mkdir(parents=True, exist_ok=True)
 
-        # Create a stale lock file with old timestamp (>10 minutes)
+        # Stale lock: older than the 10-minute threshold.
         lock_path.write_text("stale lock content")
         old_time = time.time() - 700  # ~12 minutes ago
         os.utime(lock_path, (old_time, old_time))
 
-        # Transaction should succeed despite stale lock
         target = tmp_path / "providers.yaml"
         target.write_text("key: original\n")
 
@@ -357,7 +340,6 @@ class TestTransactionStaleLock:
         assert target.read_text() == "key: updated\n"
 
     def test_active_lock_respected(self, tmp_path):
-        """Active lock prevents concurrent writes."""
         paths = _make_paths(tmp_path)
         lock_path = paths.transaction_lock.path
         lock_path.parent.mkdir(parents=True, exist_ok=True)
@@ -367,7 +349,6 @@ class TestTransactionStaleLock:
         second_failed = threading.Event()
 
         def first_txn():
-            # Hold the lock open
             fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -383,9 +364,8 @@ class TestTransactionStaleLock:
             barrier.wait(timeout=5)
             time.sleep(0.1)  # Let first txn hold the lock
             try:
-                with transaction(paths) as txn:
+                with transaction(paths):
                     pass
-                # Should not reach here
             except TransactionError as e:
                 assert e.code == "LOCK_BUSY"
                 second_failed.set()
@@ -402,15 +382,13 @@ class TestTransactionStaleLock:
         assert second_failed.is_set(), "Second transaction should have failed with LOCK_BUSY"
 
     def test_lock_released_on_exception(self, tmp_path):
-        """Lock is properly released when transaction raises an exception."""
         paths = _make_paths(tmp_path)
         lock_path = paths.transaction_lock.path
 
         with pytest.raises(RuntimeError):
-            with transaction(paths) as txn:
+            with transaction(paths):
                 raise RuntimeError("boom")
 
-        # Verify lock is released
         fd = os.open(str(lock_path), os.O_RDONLY)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -423,14 +401,12 @@ class TestTransactionStaleLock:
 
 class TestTransactionRollbackRetention:
     def test_retention_limit_enforced(self, tmp_path):
-        """Creating more than retention limit prunes old snapshots."""
         from ainews_config.transaction import MAX_ROLLBACKS
 
         paths = _make_paths(tmp_path)
         target = tmp_path / "providers.yaml"
         target.write_text("key: initial\n")
 
-        # Create more transactions than the retention limit
         for i in range(MAX_ROLLBACKS + 5):
             with transaction(paths) as txn:
                 txn.modify_file(target, f"key: value_{i}\n".encode())
@@ -439,7 +415,6 @@ class TestTransactionRollbackRetention:
         assert len(manifests) == MAX_ROLLBACKS
 
     def test_newest_snapshot_preserved_after_pruning(self, tmp_path):
-        """After pruning, the newest rollback is still available."""
         from ainews_config.transaction import MAX_ROLLBACKS
 
         paths = _make_paths(tmp_path)
@@ -458,13 +433,11 @@ class TestTransactionRollbackRetention:
         assert latest.transaction_id.startswith("txn-")
         restore_rollback(paths.backup_dir.path, latest.transaction_id, paths)
 
-        # The restored content should be a valid previous state (not the current state)
         restored = target.read_text()
         assert restored.startswith("key: value_")
         assert restored != "key: initial\n"  # Should not be the very first state
 
     def test_rollback_created_per_transaction(self, tmp_path):
-        """Each committed transaction creates exactly one rollback."""
         paths = _make_paths(tmp_path)
         target = tmp_path / "providers.yaml"
         target.write_text("key: v0\n")
@@ -476,12 +449,10 @@ class TestTransactionRollbackRetention:
         manifests = list_rollbacks(paths.backup_dir.path)
         assert len(manifests) == 3
 
-        # Each rollback has unique transaction ID
         ids = [m.transaction_id for m in manifests]
         assert len(set(ids)) == 3
 
     def test_prune_preserves_rollback_content(self, tmp_path):
-        """Pruning old rollbacks does not corrupt the remaining ones."""
         from ainews_config.transaction import MAX_ROLLBACKS
 
         paths = _make_paths(tmp_path)
@@ -494,14 +465,12 @@ class TestTransactionRollbackRetention:
 
         manifests = list_rollbacks(paths.backup_dir.path)
 
-        # Each remaining rollback directory should contain a valid manifest
         for manifest in manifests:
             rollback_dir = Path(manifest.rollback_path)
             assert rollback_dir.exists()
             assert (rollback_dir / "manifest.json").exists()
 
     def test_rollback_manifest_content(self, tmp_path):
-        """Rollback manifest contains correct metadata."""
         paths = _make_paths(tmp_path)
         target = tmp_path / "providers.yaml"
         target.write_text("key: original\n")
@@ -518,7 +487,6 @@ class TestTransactionRollbackRetention:
         assert manifest.rollback_path != ""
         assert manifest.created_at != ""
 
-        # Verify rollback directory contains the original content
         rollback_dir = Path(manifest.rollback_path)
         assert rollback_dir.exists()
 

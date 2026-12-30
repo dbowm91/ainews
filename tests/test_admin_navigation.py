@@ -1,8 +1,7 @@
 """Tests for the admin navigation.
 
-The admin area lost its navigation for two reasons: a link built with the
-wrong endpoint namespace raised a ``BuildError`` and answered HTTP 500, and
-an anchor pointing at a POST-only route answered HTTP 405.
+Covers nav links resolving to routes, valid endpoints in admin templates,
+and admin pages rendering without BuildError or 405 responses.
 """
 
 from __future__ import annotations
@@ -31,7 +30,6 @@ class TestAdminNavLinksResolve:
         )
 
     def test_every_admin_section_is_reachable_from_the_nav(self, app):
-        """The sections that exist as routes must be navigable."""
         from app import create_app  # noqa: F401 - ensure the app is importable
 
         sections = {
@@ -71,7 +69,6 @@ class TestAdminTemplatesUseValidEndpoints:
         )
 
     def test_no_anchor_to_a_post_only_route(self, app):
-        """An anchor to a POST-only route answers HTTP 405."""
         post_only = {
             rule.rule
             for rule in app.url_map.iter_rules()
@@ -152,11 +149,7 @@ class TestAdminPagesRender:
 
 
 class TestAdminDeadLetters:
-    """The stuck-articles table renders an age computed against ``now()``.
-
-    The template only reaches that expression when there is a stuck article
-    to show, so the page has to be requested with one.
-    """
+    """The stuck-articles table computes age against ``now()`` only when a stuck article exists."""
 
     def test_dead_letters_page_renders_with_a_stuck_article(
         self, app, auth_client, create_article
@@ -202,14 +195,9 @@ class TestAdminHtmxBootstrap:
 
 
 class TestAdminDashboardRecentArticles:
-    """The dashboard's recent-articles table rendered empty columns.
+    """The recent-articles table needs every column its template reads.
 
-    The route selected a different set of columns from the one the template
-    rendered -- the template reads ``original_title``, ``category``,
-    ``selector_result``, ``impact_score`` and ``created_at`` off the row,
-    and every one of them was missing from the SELECT list. A column that is
-    not selected renders as an empty cell rather than raising, so the table
-    looked broken without erroring.
+    A column missing from the SELECT list renders as an empty cell rather than raising.
     """
 
     @staticmethod
@@ -232,7 +220,7 @@ class TestAdminDashboardRecentArticles:
     def test_the_table_renders_populated_cells(self, auth_client, create_article):
         from extensions import db
 
-        article = create_article(
+        create_article(
             original_title="A Dashboard Article",
             pipeline_status="done",
             category="ai",
@@ -255,11 +243,7 @@ class TestAdminDashboardRecentArticles:
         assert cells[6], f"the created cell is empty: {cells}"
 
     def test_the_route_selects_every_column_the_template_renders(self):
-        """A source-level guard on the SELECT list.
-
-        The template reads the attributes off the row, so a column that is
-        missing from the query renders blank instead of failing loudly.
-        """
+        """A column missing from the query renders blank instead of failing loudly."""
         source = (REPO_ROOT / "routes" / "admin" / "dashboard.py").read_text(
             encoding="utf-8"
         )

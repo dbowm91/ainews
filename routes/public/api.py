@@ -209,11 +209,22 @@ def agents_landing():
 def llms_txt():
     if not get_policy()["api_enabled"]:
         return "", 404
-    return "AInews publishes provenance-bearing articles. Read via /api/public/v1. Respect quotas and cite canonical article URLs.\n/agents\n/api/public/openapi.json\n", 200, {"Content-Type": "text/plain; charset=utf-8"}
+    body = (
+        "AInews publishes provenance-bearing articles. Read via /api/public/v1. "
+        "Respect quotas and cite canonical article URLs.\n/agents\n/api/public/openapi.json\n"
+    )
+    return body, 200, {"Content-Type": "text/plain; charset=utf-8"}
 
 
 @public_bp.route("/SKILL.md")
 def consumer_skill():
     if not get_policy()["api_enabled"]:
         return "", 404
-    return """# AInews consumer skill\n\nUse GET /api/public/v1/articles with limit <= 50 and follow next_cursor. Search uses bounded FTS and returns only published articles. Cite each item's canonical_url. Reader credentials are read-only; never probe private/admin routes. REST responses are private, no-store. Respect HTTP 429 and Retry-After.\n""", 200, {"Content-Type": "text/markdown; charset=utf-8"}
+    body = (
+        "# AInews consumer skill\n\n"
+        "Use GET /api/public/v1/articles with limit <= 50 and follow next_cursor. "
+        "Search uses bounded FTS and returns only published articles. "
+        "Cite each item's canonical_url. Reader credentials are read-only; never probe private/admin routes. "
+        "REST responses are private, no-store. Respect HTTP 429 and Retry-After.\n"
+    )
+    return body, 200, {"Content-Type": "text/markdown; charset=utf-8"}

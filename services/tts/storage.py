@@ -76,7 +76,8 @@ def store_upload(stream) -> tuple[str, Path, dict]:
                 if total > int(current_app.config.get("TTS_MAX_UPLOAD_BYTES", 24 * 1024 * 1024)):
                     raise ValueError("audio_size_invalid")
                 output.write(chunk)
-            output.flush(); os.fsync(output.fileno())
+            output.flush()
+            os.fsync(output.fileno())
         temp_path = Path(temp_name)
         metadata = validate_opus(temp_path)
         key = secrets.token_urlsafe(24)

@@ -136,7 +136,6 @@ def search_web_detailed(
                 failure_details.append(ProviderFailure(candidate_id, "provider_not_enabled"))
                 last_status = SearchStatus.FAILED
                 continue
-            remaining = deadline - time.monotonic()
             current = _run_provider_attempt(
                 candidate_id, query, max_results, deadline - time.monotonic(),
             )
@@ -191,7 +190,6 @@ def search_web(query: str, max_results: int = 5) -> list[SearchResult]:
     return search_web_detailed(query, max_results).results
 
 
-# Database search provider (FTS5)
 def get_article_search_provider() -> SearchProvider:
     """Get the configured database search provider (e.g., SQLite FTS5)."""
     return get_db_search_provider()

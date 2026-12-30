@@ -14,13 +14,10 @@ SSRF_MAX_REDIRECTS = 30
 
 
 class SSRFSafeRedirectHandler:
-    """Custom redirect handler that validates target URLs against SSRF protection.
+    """Redirect handler that validates target URLs against SSRF rules.
 
-    .. deprecated::
-        ``requests.Session`` ignores arbitrary attributes, so setting
-        ``session.redirect_handler = SSRFSafeRedirectHandler()`` was dead code.
-        Use :class:`SSRFSafeSession` instead, which validates redirect URLs
-        inside an overridden ``send()`` method.
+    Deprecated: kept for compatibility; :class:`SSRFSafeSession` validates
+    redirects inside an overridden ``send()`` method.
     """
 
     def __init__(self) -> None:
@@ -51,11 +48,10 @@ class SSRFSafeRedirectHandler:
 
 
 class SSRFSafeSession(requests.Session):
-    """requests.Session subclass that validates redirect targets against SSRF rules.
+    """Session that validates every redirect target against SSRF rules.
 
-    Overrides ``send()`` to intercept redirect responses, validate the target
-    URL via :func:`validate_url_safe`, and only then follow the redirect.
-    This prevents following redirects to private/reserved IPs.
+    Overrides ``send()`` to validate the target URL with
+    :func:`validate_url_safe` before following the redirect.
     """
 
     def send(self, request: requests.Request, **kwargs):

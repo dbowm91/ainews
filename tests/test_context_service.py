@@ -7,10 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 
 class TestTopicNoteCrud:
-    """Test topic note CRUD operations."""
-
     def test_create_topic_note(self, app):
-        """Creating a topic note should persist it."""
         with app.app_context():
             from services.context_service import create_topic_note
 
@@ -26,7 +23,6 @@ class TestTopicNoteCrud:
             assert note.source == "test-source"
 
     def test_get_topic_note(self, app):
-        """Getting a topic note by topic and source."""
         with app.app_context():
             from services.context_service import create_topic_note, get_topic_note
 
@@ -40,7 +36,6 @@ class TestTopicNoteCrud:
             assert retrieved.note == "ML note"
 
     def test_get_topic_note_not_found(self, app):
-        """Getting a non-existent topic note returns None."""
         with app.app_context():
             from services.context_service import get_topic_note
 
@@ -48,7 +43,6 @@ class TestTopicNoteCrud:
             assert result is None
 
     def test_get_all_topic_notes(self, app):
-        """Getting all notes for a topic."""
         with app.app_context():
             from services.context_service import create_topic_note, get_all_topic_notes
 
@@ -59,7 +53,6 @@ class TestTopicNoteCrud:
             assert len(notes) == 2
 
     def test_update_topic_note(self, app):
-        """Updating an existing topic note."""
         with app.app_context():
             from services.context_service import create_topic_note, update_topic_note
 
@@ -70,7 +63,6 @@ class TestTopicNoteCrud:
             assert updated.note == "Updated note"
 
     def test_delete_topic_note(self, app):
-        """Deleting a topic note."""
         with app.app_context():
             from services.context_service import (
                 create_topic_note,
@@ -85,7 +77,6 @@ class TestTopicNoteCrud:
             assert get_topic_note("go", "src") is None
 
     def test_delete_topic_note_not_found(self, app):
-        """Deleting a non-existent topic note returns False."""
         with app.app_context():
             from services.context_service import delete_topic_note
 
@@ -93,7 +84,6 @@ class TestTopicNoteCrud:
             assert result is False
 
     def test_create_topic_note_rollback_on_commit_failure(self, app):
-        """Creating a topic note should rollback on commit failure."""
         with app.app_context():
             from extensions import db
             from services.context_service import create_topic_note
@@ -109,7 +99,6 @@ class TestTopicNoteCrud:
                     mock_rollback.assert_called_once()
 
     def test_update_topic_note_rollback_on_commit_failure(self, app):
-        """Updating a topic note should rollback on commit failure."""
         with app.app_context():
             from extensions import db
             from services.context_service import create_topic_note, update_topic_note
@@ -132,7 +121,6 @@ class TestTopicNoteCrud:
             assert retrieved.note == "original"
 
     def test_delete_topic_note_rollback_on_commit_failure(self, app):
-        """Deleting a topic note should rollback on commit failure."""
         with app.app_context():
             from extensions import db
             from services.context_service import create_topic_note, delete_topic_note
@@ -157,10 +145,7 @@ class TestTopicNoteCrud:
 
 
 class TestGetTopicNotesForTopics:
-    """Test get_topic_notes_for_topics function."""
-
     def test_empty_topics(self, app):
-        """Empty topics list returns empty dict."""
         with app.app_context():
             from services.context_service import get_topic_notes_for_topics
 
@@ -168,7 +153,6 @@ class TestGetTopicNotesForTopics:
             assert result == {}
 
     def test_get_notes_for_multiple_topics(self, app):
-        """Getting notes for multiple topics."""
         with app.app_context():
             from services.context_service import (
                 create_topic_note,
@@ -188,10 +172,7 @@ class TestGetTopicNotesForTopics:
 
 
 class TestGetRelatedArticlesForEdit:
-    """Test get_related_articles_for_edit function."""
-
     def test_empty_topics(self, app):
-        """Empty topics returns empty list."""
         with app.app_context():
             from services.context_service import get_related_articles_for_edit
 
@@ -199,7 +180,6 @@ class TestGetRelatedArticlesForEdit:
             assert result == []
 
     def test_get_related_articles(self, app, create_article, create_source):
-        """Getting related articles for topics."""
         with app.app_context():
             source1 = create_source(source_key="test-source-ai", name="AI Source")
             source2 = create_source(source_key="test-source-ml", name="ML Source")

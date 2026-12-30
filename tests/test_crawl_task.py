@@ -13,7 +13,6 @@ def _pipeline_run_not_cancelled(monkeypatch):
 
 
 def _make_task_self(task_id="task-123"):
-    """Create a mock Celery task self."""
     task = MagicMock()
     task.request.id = task_id
     task.retry = MagicMock(side_effect=Exception("retry called"))
@@ -21,7 +20,6 @@ def _make_task_self(task_id="task-123"):
 
 
 def _call_crawl(cfg, run_id=1):
-    """Call crawl_source.__wrapped__ with correct args."""
     from tasks.crawl import crawl_source
 
     return crawl_source.__wrapped__(cfg, run_id)
@@ -29,8 +27,6 @@ def _call_crawl(cfg, run_id=1):
 
 @pytest.mark.timeout(30)
 class TestCrawlSource:
-    """Tests for crawl_source task."""
-
     @patch("extensions.get_redis")
     def test_skipped_when_locked(self, mock_get_redis, app):
         mock_redis = MagicMock()
@@ -156,7 +152,6 @@ class TestCrawlSource:
     def test_lock_held_by_different_task_skips(
         self, mock_get_redis, app, create_source
     ):
-        """Lock held by different task should skip."""
         mock_redis = MagicMock()
         mock_script = MagicMock(return_value=0)
         mock_redis.register_script.return_value = mock_script
@@ -186,8 +181,6 @@ class TestCrawlSource:
 
 
 class TestRunAllSources:
-    """Tests for run_all_sources task."""
-
     @patch.dict("os.environ", {"CELERY_TASK_SECRET": "test-secret-key-at-least-32-chars-long"})
     @patch("services.crawling.create_pipeline_run")
     @patch("schemas.source.load_sources")

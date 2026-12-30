@@ -30,12 +30,9 @@ _TITLE_WORDS_RE = re.compile(r"[a-z0-9]+")
 
 
 def sanitize_final_article(content: str) -> str:
-    """Sanitize the HTML content in the final_article body field using bleach.
+    """Sanitize the final_article body HTML with the render-time allowlist.
 
-    Block level elements are preserved so that paragraph structure survives,
-    and the allowlist matches the one applied at render time. Dangerous
-    elements are removed together with their content, so a script body never
-    reaches the reader as visible text.
+    Dangerous elements are removed together with their content.
     """
     parsed = json.loads(content) if isinstance(content, str) else content
     if "body" in parsed and parsed["body"]:
@@ -65,13 +62,11 @@ def _log_search_query(query: str, results_count: int) -> None:
     _search_logger.submit(_async_log)
 
 
-# Threshold for Jaccard similarity on title word sets (0–1).
-# Pairs with similarity >= this value are considered duplicates.
+# Jaccard threshold for near-duplicate title pairs.
 TITLE_SIMILARITY_THRESHOLD = float(os.environ.get("TITLE_SIMILARITY_THRESHOLD", "0.5"))
 
 DUPLICATE_DETECTION_LIMIT = int(os.environ.get("DUPLICATE_DETECTION_LIMIT", "200"))
 
-# Default number of days to look back for duplicate titles.
 _DEFAULT_DUPLICATE_DETECTION_DAYS = 7
 
 _BATCH_SIZE = 500
@@ -79,8 +74,6 @@ _BATCH_SIZE = 500
 
 def _get_duplicate_detection_days() -> int:
     """Get the duplicate detection window from environment or default."""
-    import os
-
     try:
         return int(
             os.environ.get(
@@ -94,12 +87,7 @@ def _get_duplicate_detection_days() -> int:
 def track_metric(article_id: int, column: Column) -> None:
     """Atomically increment a metric column, creating the row if needed.
 
-    Uses upsert approach with a single INSERT + ON CONFLICT DO UPDATE
-    to avoid race conditions between concurrent increments.
-
-    Args:
-        article_id: The ID of the article to track metrics for
-        column: The SQLAlchemy column to increment (e.g., ArticleMetric.page_loads)
+    Uses a single INSERT + ON CONFLICT DO UPDATE to avoid increment races.
     """
     from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
@@ -128,7 +116,7 @@ def _get_sort_order(sort: str) -> ColumnElement[Any]:
     elif sort == "published":
         result = desc(Article.original_published_at)
         return result
-    else:  # "recent" or default
+    else:
         result = Article.created_at.desc()
         return result
 
@@ -142,25 +130,12 @@ def get_articles_paginated(
     sort: str = "recent",
     search_mode: str = "fts",
 ) -> tuple[list[Article], bool, int]:
-    """Get paginated articles with optional filtering.
+    """Get paginated articles with optional filtering and FTS/ILIKE search.
 
-    Uses FTS5 for search queries when available, falls back to ILIKE.
-
-    Args:
-        page: Page number (1-indexed)
-        per_page: Number of items per page
-        category: Filter by category
-        query: Search query for title/content
-        status_filter: Filter by pipeline status
-        sort: Sort order - "recent" (default), "impact", or "published"
-        search_mode: Search mode - "fts" for FTS-only, "hybrid" for FTS+vector.
-
-    Returns:
-        Tuple of (articles, has_next, next_page)
+    Returns ``(articles, has_next, next_page)``.
     """
     from services.publication import published_article_filters
 
-    # Use search for text search when query is provided
     if query:
         try:
             from services.search.hybrid import search_articles
@@ -200,7 +175,6 @@ def get_articles_paginated(
             # FTS5 table may not exist yet (e.g., tests, fresh install)
             logger.debug("Search failed, falling back to ILIKE", exc_info=True)
 
-    # Standard SQL query (no search, or ILIKE fallback)
     q = (
         select(Article)
         .options(
@@ -247,15 +221,8 @@ def create_article_version(
 ) -> None:
     """Create a version snapshot of an article before changes.
 
-    Handles concurrent calls by catching IntegrityError on the unique
-    constraint (article_id, version_number) and retrying with a fresh
-    version number query.
-
-    Args:
-        article: Article model instance
-        change_reason: Reason for the version (e.g., "admin_edit", "pipeline_edit", "rollback")
-        changed_by: Who made the change (e.g., "admin", "pipeline:writer")
-        source_fields: Optional dict of source-specific fields to capture
+    Retries with a fresh version number when a concurrent writer wins the
+    unique ``(article_id, version_number)`` constraint.
     """
     from sqlalchemy.exc import IntegrityError
 
@@ -319,10 +286,7 @@ def get_article_versions(article_id: int, limit: int = 20) -> list[Any]:
 
 
 def _title_word_set(title: str | None) -> set[str]:
-    """Normalize a title into a set of lowercase words for comparison.
-
-    Strips punctuation, lowercases, and splits on whitespace.
-    """
+    """Normalize a title into lowercase words longer than two characters."""
     if not title:
         return set()
     words = _TITLE_WORDS_RE.findall(title.lower())
@@ -330,12 +294,7 @@ def _title_word_set(title: str | None) -> set[str]:
 
 
 def jaccard_similarity(set_a: set[str], set_b: set[str]) -> float:
-    """Compute Jaccard similarity between two sets.
-
-    Returns:
-        Float between 0.0 (no overlap) and 1.0 (identical).
-        Returns 0.0 if both sets are empty.
-    """
+    """Compute Jaccard similarity between two sets, returning 0.0 if both are empty."""
     if not set_a and not set_b:
         return 0.0
     intersection = len(set_a & set_b)
@@ -348,20 +307,10 @@ def find_duplicate_titles(
     source_id: int,
     threshold: float = TITLE_SIMILARITY_THRESHOLD,
 ) -> list[Article]:
-    """Find existing articles with similar titles from *other* sources.
+    """Find recent articles from other sources with similar titles.
 
-    Uses Jaccard similarity on the word sets of titles to detect near-duplicate
-    articles that may have been published by different sources with slightly
-    different wording.
-
-    Args:
-        title: The candidate article title.
-        source_id: Source ID of the candidate (duplicates from the same source
-            are excluded — those are handled by the ``external_id`` check).
-        threshold: Minimum Jaccard similarity to flag as duplicate (0–1).
-
-    Returns:
-        List of Article objects whose titles are similar to *title*.
+    Uses Jaccard similarity over title word sets; same-source duplicates are
+    handled by the ``external_id`` check.
     """
     candidate_words = _title_word_set(title)
     if not candidate_words:

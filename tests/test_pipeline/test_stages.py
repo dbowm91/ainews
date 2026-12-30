@@ -3,8 +3,6 @@ from unittest.mock import MagicMock, patch
 
 
 class TestDegradeAndAdvance:
-    """Test the _degrade_and_advance function behavior."""
-
     def test_select_degrades_to_research(self, app):
         from models import Article
         from services.pipeline_degradation import degrade_stage as _degrade_and_advance
@@ -158,8 +156,6 @@ class TestDegradeAndAdvance:
 
 
 class TestFinalize:
-    """Test the _finalize function error handling."""
-
     def test_finalize_handles_commit_failure(self):
         from sqlalchemy.exc import SQLAlchemyError
 

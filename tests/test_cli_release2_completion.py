@@ -1,4 +1,4 @@
-"""Tests for Release 2 completion: rotation, lifecycle edge cases, doctor checks, and security."""
+"""Tests for CLI rotation, lifecycle edge cases, doctor checks, and security."""
 
 from __future__ import annotations
 
@@ -18,11 +18,6 @@ from ainews_cli.doctor import (
     _check_provider_model_availability,
     _check_source_connectivity,
 )
-
-
-# ---------------------------------------------------------------------------
-# Phase 2.3: Rotation tests
-# ---------------------------------------------------------------------------
 
 
 class TestSecretRotation:
@@ -46,19 +41,11 @@ class TestSecretRotation:
 
     def test_rotate_admin_password_produces_verifiable_hash(self) -> None:
         from werkzeug.security import check_password_hash
-        # Non-interactive rotation generates a random password and returns its hash
-        # We verify the hash format is valid (starts with scrypt:)
         h = rotate_admin_password(interactive=False)
         assert h.startswith("scrypt:")
         assert len(h) > 50
-        # Verify the hash is a valid werkzeug hash
         test_hash = hash_admin_password("test-password-123")
         assert check_password_hash(test_hash, "test-password-123")
-
-
-# ---------------------------------------------------------------------------
-# Phase 2.1: StageInfo fields
-# ---------------------------------------------------------------------------
 
 
 class TestStageInfoFields:
@@ -79,11 +66,6 @@ class TestStageInfoFields:
         assert info.resume_marker == "SELECT_DEPLOYMENT_PROFILE"
 
 
-# ---------------------------------------------------------------------------
-# Phase 2.1: OnboardingState without generated_secrets
-# ---------------------------------------------------------------------------
-
-
 class TestOnboardingStateSecurity:
     def test_no_generated_secrets_field(self) -> None:
         state = OnboardingState()
@@ -100,11 +82,6 @@ class TestOnboardingStateSecurity:
         restored = OnboardingState.from_dict(d)
         assert restored.admin_username == "admin"
         assert restored.provider_id == "test"
-
-
-# ---------------------------------------------------------------------------
-# Phase 2.12: Doctor checks
-# ---------------------------------------------------------------------------
 
 
 class TestDoctorNewChecks:
@@ -168,7 +145,7 @@ class TestDoctorNewChecks:
             mock_pma = started[0]
             mock_sc = started[1]
             mock_ddr = started[2]
-            report = run_doctor(network=True)
+            run_doctor(network=True)
             mock_pma.assert_called_once()
             mock_sc.assert_called_once()
             mock_ddr.assert_called_once()
@@ -177,15 +154,9 @@ class TestDoctorNewChecks:
                 p.stop()
 
 
-# ---------------------------------------------------------------------------
-# Phase 2.9: Onboarding summary and failure output
-# ---------------------------------------------------------------------------
-
-
 class TestOnboardingFailureOutput:
     def test_resume_command_printed_on_failure(self, capsys: pytest.CaptureFixture[str]) -> None:
         from ainews_cli.main import _print_stage_results
-        from unittest.mock import MagicMock, patch
 
         failed = MagicMock()
         failed.stage = "configure_provider"
@@ -195,7 +166,6 @@ class TestOnboardingFailureOutput:
 
         with patch("ainews_cli.main._out") as mock_out:
             _print_stage_results([failed], json_mode=False)
-            # Verify error was called with the failure info
             mock_out.error.assert_called_once()
 
 
@@ -220,11 +190,6 @@ class TestOnboardingSummaryOutput:
         assert "status" in captured.out
         assert "logs" in captured.out
         assert "providers-test" in captured.out
-
-
-# ---------------------------------------------------------------------------
-# Phase 2.8: Provider command tests
-# ---------------------------------------------------------------------------
 
 
 class TestProviderCommandsEdgeCases:
@@ -269,11 +234,6 @@ class TestProviderCommandsEdgeCases:
         assert pipeline["selector"]["provider"] == "backup"
 
 
-# ---------------------------------------------------------------------------
-# Phase 2.11: Lifecycle driver protocol tests
-# ---------------------------------------------------------------------------
-
-
 class TestLifecycleDriverProtocol:
     def test_driver_start_accepts_no_wait(self) -> None:
         from ainews_cli.lifecycle.docker_compose import DockerComposeDriver
@@ -299,14 +259,8 @@ class TestLifecycleDriverProtocol:
         assert result.providers_summary == summary
 
 
-# ---------------------------------------------------------------------------
-# Phase 2.8: Provider test command model discovery
-# ---------------------------------------------------------------------------
-
-
 class TestProviderTestModelDiscovery:
     def test_probe_single_returns_model_discovery_key(self) -> None:
-        from unittest.mock import MagicMock, patch
         from ainews_cli.providers.commands import _probe_single
         mock_adapter = MagicMock()
         mock_probe = MagicMock()

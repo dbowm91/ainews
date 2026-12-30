@@ -17,8 +17,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    # Create FTS5 virtual table for admin search on original_title, original_author, original_url
-    # Using external content mode to avoid data duplication
+    # External-content FTS5 table for admin search over original_* fields.
     op.execute("""
         CREATE VIRTUAL TABLE articles_admin_fts USING fts5(
             original_title,
@@ -30,13 +29,11 @@ def upgrade() -> None:
         )
     """)
 
-    # Populate with existing data
     op.execute("""
         INSERT INTO articles_admin_fts(rowid, original_title, original_author, original_url)
         SELECT id, original_title, original_author, original_url FROM articles
     """)
 
-    # Trigger: insert into FTS when new article is created
     op.execute("""
         CREATE TRIGGER articles_admin_fts_ai AFTER INSERT ON articles BEGIN
             INSERT INTO articles_admin_fts(rowid, original_title, original_author, original_url)
@@ -44,7 +41,6 @@ def upgrade() -> None:
         END
     """)
 
-    # Trigger: update FTS when article changes
     op.execute("""
         CREATE TRIGGER articles_admin_fts_au AFTER UPDATE ON articles BEGIN
             INSERT INTO articles_admin_fts(articles_admin_fts, rowid, original_title, original_author, original_url)
@@ -54,7 +50,6 @@ def upgrade() -> None:
         END
     """)
 
-    # Trigger: remove from FTS when article is deleted
     op.execute("""
         CREATE TRIGGER articles_admin_fts_ad AFTER DELETE ON articles BEGIN
             INSERT INTO articles_admin_fts(articles_admin_fts, rowid, original_title, original_author, original_url)

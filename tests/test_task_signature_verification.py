@@ -1,17 +1,7 @@
-"""The task signature has to cover what the caller actually signed.
+"""Task signature verification covers what the caller actually signed.
 
-A Celery task that is dispatched from an admin route arrives with an HMAC
-signature over the arguments the route passed. The task then has to verify
-*that* signature.
-
-The bug this file locks in: the task rebuilt the payload from its own
-parameters, which include defaults the caller never passed (``run_id=None``
-and friends). The rebuilt payload was a different string, so every signed
-dispatch failed its own signature check and the task raised "Invalid task
-signature" -- the pipeline silently stopped, and the admin's reprocess
-action did nothing.
-
-These tests drive the real sign -> dispatch -> verify path.
+A task dispatched from an admin route carries an HMAC signature over the
+arguments the route passed; the task must verify those same arguments.
 """
 
 from __future__ import annotations
@@ -22,16 +12,12 @@ import pytest
 
 
 class _Request:
-    """A stand-in for the Celery task request."""
-
     def __init__(self, args=(), kwargs=None):
         self.args = list(args)
         self.kwargs = dict(kwargs or {})
 
 
 class TestVerifyInvocation:
-    """``verify_invocation`` checks the signature the caller produced."""
-
     def test_accepts_a_signature_made_from_the_same_arguments(self, app, monkeypatch):
         from services.task_security import get_signed_kwargs, verify_invocation
 
@@ -95,8 +81,6 @@ class TestVerifyInvocation:
 
 
 class TestTheSignedTasksUseTheInvocation:
-    """The tasks that are dispatched with a signature must verify it."""
-
     @pytest.mark.parametrize(
         "module_path,task_name",
         [
@@ -112,8 +96,6 @@ class TestTheSignedTasksUseTheInvocation:
         module = importlib.import_module(module_path)
         source = inspect.getsource(module)
         assert "verify_invocation" in source, module_path
-        # The old hand-built dict is gone: it carried the task's defaults,
-        # which the caller never signed.
         assert "verify_kwargs" not in source, module_path
 
     def test_the_selection_task_verifies_the_invocation(self, app, monkeypatch):

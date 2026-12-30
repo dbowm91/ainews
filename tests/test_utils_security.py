@@ -7,12 +7,12 @@ class TestGenerateToken:
     def test_default_length(self):
         token = generate_token()
         assert isinstance(token, str)
-        assert len(token) > 0
+        assert len(token) >= 32
 
     def test_custom_length(self):
         token = generate_token(length=16)
         assert isinstance(token, str)
-        assert len(token) > 0
+        assert len(token) >= 16
 
     def test_url_safe(self):
         token = generate_token()
@@ -25,8 +25,9 @@ class TestGenerateToken:
     def test_different_lengths(self):
         t1 = generate_token(length=8)
         t2 = generate_token(length=64)
-        assert len(t1) > 0
-        assert len(t2) > 0
+        assert len(t1) >= 8
+        assert len(t2) >= 64
+        assert len(t2) > len(t1)
 
 
 class TestConstantTimeCompare:

@@ -171,7 +171,6 @@ def register_commands(  # noqa: C901
         except KeyError as exc:
             out.error(str(exc), exit_codes.NOT_FOUND)
 
-        # Interactive field collection
         values: dict[str, Any] = {}
         for fld in adapter.fields():
             if fld.field_type == "password":
@@ -208,6 +207,7 @@ def register_commands(  # noqa: C901
                 out.info(f"  Endpoint: {definition.endpoint_summary}")
             return
 
+        config = ctx.ensure_loaded()
         sources = _load_sources_list(config)
         existing_idx = _find_source(sources, definition.id)
         if existing_idx is not None:
@@ -257,13 +257,13 @@ def register_commands(  # noqa: C901
             changed = True
         if url is not None:
             src_type = src.get("type", "")
-            config = src.setdefault("config", {})
+            source_config = src.setdefault("config", {})
             if src_type == "rss":
-                config["feed_url"] = url
+                source_config["feed_url"] = url
             elif src_type == "api":
-                config["list_url"] = url
+                source_config["list_url"] = url
             elif src_type == "web":
-                config["listing_url"] = url
+                source_config["listing_url"] = url
             changed = True
 
         if not changed:

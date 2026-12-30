@@ -1,23 +1,7 @@
 """Pydantic schemas for Celery task input validation.
 
-These schemas validate external arguments passed to Celery tasks, catching
-type errors and invalid ranges early before task logic runs. Tasks that
-accept external arguments (not just internal IDs) benefit most from
-validation here.
-
-Usage pattern (inside task body):
-    from schemas.tasks import SelectArticleTask
-
-    def select_article(self, article_id: int, run_id=None):
-        try:
-            validated = SelectArticleTask(article_id=article_id, run_id=run_id)
-        except Exception as e:  # noqa: BLE001
-            logger.warning("Invalid task input: %s", e)
-            raise TypeError(f"Invalid select_article input: {e}")
-
-        article_id = validated.article_id
-        run_id = validated.run_id
-        # ... rest of task logic
+Validates external task arguments before task logic runs so malformed or
+out-of-range values fail early.
 """
 
 from __future__ import annotations

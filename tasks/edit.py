@@ -10,10 +10,8 @@ from services.llm.errors import ProviderServerError
 
 logger = get_task_logger(__name__)
 
-# Error response convention:
-# - Leaf tasks: re-raise for Celery retry
-# - Pipeline stages (select, research, write, edit): re-raise for Celery retry
-# - Orchestration tasks: return error dict with aggregated results
+# Error convention: leaf tasks and pipeline stages re-raise for Celery retry;
+# orchestration tasks return an error dict with aggregated results.
 
 
 _TAG_CACHE: list[str] | None = None
@@ -67,11 +65,8 @@ def clear_tag_cache() -> None:
         _TAG_CACHE_TIME = 0
 
 
-def _gather_editor_context(article, existing_tags: list[str]) -> str:
-    """Gather contextualization for the editor from subagent.
-
-    Returns contextualization string or empty string if not available.
-    """
+def _gather_editor_context(article, _existing_tags: list[str]) -> str:
+    """Gather editor contextualization; return an empty string when none applies."""
     from schemas.pipeline import resolve_subagent_config
     from services.context_service import (
         get_related_articles_for_edit,
@@ -148,7 +143,6 @@ def _gather_editor_context(article, existing_tags: list[str]) -> str:
         get_metrics().counter_inc("pipeline.optional_subagent", labels={"stage": "edit", "decision": "skipped", "reason": "no_detected_gap"})
         return direct_evidence_pack()
 
-    # Check for tool-calling config
     stage_config = resolve_subagent_config("edit", default_role="editor")
     from services.memory.repository import normalize_category
 
@@ -211,17 +205,21 @@ def _gather_editor_context(article, existing_tags: list[str]) -> str:
         )
     from services.metrics import get_metrics
 
-    get_metrics().counter_inc("pipeline.optional_subagent", labels={"stage": "edit", "decision": "called", "reason": "detected_gap" if optimization_config.conditional_edit_contextualization_enabled else "legacy_policy"})
+    get_metrics().counter_inc(
+        "pipeline.optional_subagent",
+        labels={
+            "stage": "edit",
+            "decision": "called",
+            "reason": "detected_gap" if optimization_config.conditional_edit_contextualization_enabled else "legacy_policy",
+        },
+    )
     return context_result.synthesis
 
 
 def _handle_validation_and_routing(
     article, db, run_id: int | None = None,
 ) -> dict | None:
-    """Validate article quality and determine routing.
-
-    Returns dict with status if routing changed, None if continuing to DONE.
-    """
+    """Return a routing status dict when validation reroutes, else None."""
     from sqlalchemy.exc import SQLAlchemyError
 
     from constants import PipelineStatus, truncate_for_log
@@ -327,10 +325,7 @@ def _final_claim_repair_context(
 
 
 def _execute_editor_work(article, provider, model, max_tokens, article_id: int, run_id: int | None = None):  # noqa: C901
-    """Execute the editor LLM work.
-
-    Returns dict with article_id and status.
-    """
+    """Run the editor LLM work and return an article_id/status dict."""
     from sqlalchemy.exc import SQLAlchemyError
 
     from extensions import db
@@ -349,7 +344,6 @@ def _execute_editor_work(article, provider, model, max_tokens, article_id: int, 
     # corroborating evidence for this article's factual claims.
     contextualization = ""
 
-    # Truncate draft to prevent token overflow
     from services.prompts import sliding_window_truncate
     draft_truncated = sliding_window_truncate(
         article.draft_article or "", max_chars=8000, model=model,
@@ -461,7 +455,6 @@ def _execute_editor_work(article, provider, model, max_tokens, article_id: int, 
              for finding in audit.get("findings", [])[:5]],
         )
 
-    # Shadow mode quality assessment (non-blocking)
     try:
         from services.quality import lightweight_quality_signals
 

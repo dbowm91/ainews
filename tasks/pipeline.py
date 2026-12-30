@@ -370,7 +370,7 @@ def _run_stage_core(stage, article_id, work_fn, rc, t0, run_id):
     if not article:
         logger.warning("TraceID=%s: Article %s not found", generate_trace_id(), article_id)
         return {"article_id": article_id, "error": "not found"}, None, None
-    
+
     activity_at = article.updated_at
     if not isinstance(activity_at, datetime):
         activity_at = article.pipeline_started_at
@@ -408,14 +408,14 @@ def _run_stage_core(stage, article_id, work_fn, rc, t0, run_id):
             record_stage_result(stage, success=False, run_id=run_id)
             get_metrics().counter_inc("pipeline.timeout_exceeded", labels={"stage": stage})
             return {"article_id": article_id, "error": "pipeline_timeout"}, None, None
-    
+
     provider, model, max_tokens, provider_id = _get_provider_for_stage(stage)
     logger.info("TraceID=%s: Starting %s stage for article %s with provider %s", generate_trace_id(), stage, article_id, provider_id)
-    
+
     with TraceContext(generate_trace_id()):
         with traced_stage(stage, "work"):
             result, provider_id, model = _try_stage_work(stage, work_fn, article)
-    
+
     article.retry_count = 0
     if article.pipeline_status not in (PipelineStatus.REVIEW, PipelineStatus.FAILED):
         article.last_error = None
@@ -449,20 +449,17 @@ def run_stage(  # noqa: C901 - cancellation and long-running lease handling shar
 
     if is_pipeline_run_cancelled(run_id):
         return {"article_id": article_id, "cancelled": True}
-    
+
     if _handle_disabled(rc, skip_next, run_id, stage, article_id):
         logger.info("TraceID=%s: Stage %s disabled for article %s, skipping", trace_id, stage, article_id)
         return {"article_id": article_id, "decision": f"skip_{stage}"}
-    
+
     lock_key = f"ainews:stage_lock:{article_id}:{stage}"
     task_id = task_self.request.id or "manual"
     t0 = time.monotonic()
 
-    # Resolving the provider chain can fail on its own -- no provider at all,
-    # or a provider that cannot be constructed. It used to happen outside the
-    # try block below, so the failure escaped the stage untouched: no
-    # pipeline log, no error on the article, no metric. The article simply
-    # sat in `pending` with nothing to show for it.
+    # Provider-chain resolution can fail before the try block; handle it here so
+    # the failure is recorded like any other stage failure.
     try:
         provider_info = _get_provider_for_stage(stage)
     except CircuitOpenError as ce:
@@ -488,7 +485,7 @@ def run_stage(  # noqa: C901 - cancellation and long-running lease handling shar
         return {"article_id": article_id, "cancelled": True}
 
     lock_heartbeat = _start_stage_lock_heartbeat(redis_client, lock_key, task_id)
-    
+
     model = None
     provider_id = None
     try:

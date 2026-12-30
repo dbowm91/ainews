@@ -7,11 +7,6 @@ from dataclasses import dataclass, field
 from typing import Any
 
 
-# ---------------------------------------------------------------------------
-# Deployment profiles
-# ---------------------------------------------------------------------------
-
-
 class DeploymentProfile(str, enum.Enum):
     DOCKER_LOCAL = "docker-local"
     DOCKER_LAN = "docker-lan"
@@ -158,11 +153,6 @@ def get_deployment_profile(name: str) -> DeploymentProfileConfig:
 def list_deployment_profiles() -> list[DeploymentProfileConfig]:
     """List all available deployment profiles."""
     return [_DEPLOYMENT_PROFILES[k] for k in sorted(_DEPLOYMENT_PROFILES.keys())]
-
-
-# ---------------------------------------------------------------------------
-# Pipeline profiles
-# ---------------------------------------------------------------------------
 
 
 class PipelineProfile(str, enum.Enum):
@@ -333,11 +323,6 @@ def pipeline_profile_to_env(profile: PipelineProfileConfig) -> dict[str, Any]:
     if profile.subagent_overrides:
         pipeline_section["subagent"] = dict(profile.subagent_overrides)
     return pipeline_section
-
-
-# ---------------------------------------------------------------------------
-# Source profiles
-# ---------------------------------------------------------------------------
 
 
 class SourceProfile(str, enum.Enum):

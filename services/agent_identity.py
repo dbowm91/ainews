@@ -1,12 +1,8 @@
 """The name the site attributes its summaries to.
 
-An operator can set a site-wide agent name and a per-topic override from the
-admin panel. When neither is set, the site keeps naming the model that
-wrote the article, which is what it has always shown.
-
-The names live in ``topics.yaml`` next to the topic definitions, because
-that is the file the admin panel already edits and the file the topic
-routes already read.
+A configured site-wide or per-topic agent name wins over the writer model.
+Names live in ``topics.yaml`` next to topic definitions, which the admin panel
+already edits and the topic routes already read.
 """
 
 from __future__ import annotations
@@ -21,10 +17,9 @@ FALLBACK_AGENT_NAME = "ai agent"
 
 
 def configured_agent_name(topic: Optional[str] = None) -> str:
-    """Return the configured agent name for a topic, or the site-wide one.
+    """Return the topic or site-wide agent name, or "" when unset.
 
-    A topic-specific name wins over the site-wide one. An empty string
-    means the caller should fall back to the model that wrote the article.
+    An empty string tells the caller to fall back to the writer model.
     """
     try:
         from schemas.topic import load_topics
@@ -44,11 +39,7 @@ def configured_agent_name(topic: Optional[str] = None) -> str:
 
 
 def agent_display_name(article: Any) -> str:
-    """Return the name to show as the author of an article's summary.
-
-    The configured name wins. Without one, the article names the model
-    that wrote it, which is the behaviour the site has always had.
-    """
+    """Return the configured author name, falling back to the article's writer model."""
     configured = configured_agent_name(getattr(article, "category", None))
     if configured:
         return configured

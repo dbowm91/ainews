@@ -26,7 +26,6 @@ def _reset_singletons():
         clear_task_fn_cache()
     except (ImportError, AttributeError):
         pass
-    # Clear Redis metrics keys
     try:
         from extensions import get_redis
         import redis.exceptions
@@ -37,7 +36,6 @@ def _reset_singletons():
                 redis_client.delete(*keys)
     except (ImportError, AttributeError, redis.exceptions.RedisError):
         pass
-    # Clear circuit breaker state
     try:
         from services.circuit_breaker import _breakers
         _breakers.clear()
@@ -61,16 +59,10 @@ def _set_celery_task_secret(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _pin_auto_review_off(monkeypatch):
-    """Keep the review path deterministic, whatever the live configuration says.
+    """Keep auto-review off so the review path stays deterministic.
 
-    The test suite reads the repository's own ``pipeline.yaml``. An operator
-    who turns auto-review mode on for their site would otherwise change what
-    these tests do, and a test that only passes when the switch is off is not
-    a test.
-
-    The patch is on the module attribute rather than on the configuration
-    loader, so a test that wants to exercise the real decision can still
-    reach it through a reference it captured before the patch.
+    Patches the module attribute so tests can still reach the real decision
+    through a captured reference.
     """
     from services import auto_review
 
@@ -183,13 +175,11 @@ def app(monkeypatch):
 
 @pytest.fixture
 def client(app):
-    """Flask test client."""
     return app.test_client()
 
 
 @pytest.fixture
 def hashed_password():
-    """Generate a hashed password for testing."""
     from werkzeug.security import generate_password_hash
 
     return generate_password_hash("testpass123")
@@ -207,7 +197,6 @@ def auth_client(app, client, hashed_password):
 # Test data factory fixtures
 @pytest.fixture
 def create_source(app):
-    """Factory fixture for creating test sources."""
     from tests.factories import create_source
 
     return create_source
@@ -215,7 +204,6 @@ def create_source(app):
 
 @pytest.fixture
 def create_article(app):
-    """Factory fixture for creating test articles."""
     from tests.factories import create_article
 
     return create_article
@@ -223,7 +211,6 @@ def create_article(app):
 
 @pytest.fixture
 def create_tag(app):
-    """Factory fixture for creating test tags."""
     from tests.factories import create_tag
 
     return create_tag
@@ -231,7 +218,6 @@ def create_tag(app):
 
 @pytest.fixture
 def create_subscriber(app):
-    """Factory fixture for creating test subscribers."""
     from tests.factories import create_subscriber
 
     return create_subscriber
@@ -239,7 +225,6 @@ def create_subscriber(app):
 
 @pytest.fixture
 def seed_articles(app):
-    """Factory fixture for seeding multiple test articles."""
     from tests.factories import seed_articles
 
     return seed_articles
@@ -247,7 +232,6 @@ def seed_articles(app):
 
 @pytest.fixture
 def create_pipeline_run(app):
-    """Factory fixture for creating test pipeline runs."""
     from tests.factories import create_pipeline_run
 
     return create_pipeline_run
@@ -255,7 +239,6 @@ def create_pipeline_run(app):
 
 @pytest.fixture
 def create_newsletter(app):
-    """Factory fixture for creating test newsletters."""
     from tests.factories import create_newsletter
 
     return create_newsletter
@@ -263,10 +246,9 @@ def create_newsletter(app):
 
 @pytest.fixture
 def setup_pipeline_mocks():
-    """Shared mock setup for pipeline stage tests with automatic cleanup.
+    """Shared mock setup for pipeline stage tests.
 
-    Yields:
-        Dictionary of mock objects. Patches are automatically stopped on cleanup.
+    Yields the mock objects; patches are stopped on cleanup.
     """
     from tests.helpers.pipeline_mocks import setup_pipeline_mocks as _setup
 
@@ -274,11 +256,6 @@ def setup_pipeline_mocks():
     yield mocks
     for p in patches.values():
         p.stop()
-
-
-# ---------------------------------------------------------------------------
-# Browser test availability
-# ---------------------------------------------------------------------------
 
 
 def _playwright_browser_available() -> bool:
@@ -300,9 +277,8 @@ def _playwright_browser_available() -> bool:
 def pytest_collection_modifyitems(config, items):
     """Skip browser-marked tests when no browser binary is installed.
 
-    The browser suites run in their own CI job, which installs Chromium.
-    The default test job does not, and without this guard every browser
-    test would error there rather than skip.
+    The default CI job has no Chromium, so those tests would error rather
+    than skip.
     """
     browser_items = [item for item in items if "browser" in item.keywords]
     if not browser_items:

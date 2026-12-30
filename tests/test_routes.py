@@ -4,8 +4,6 @@ import json
 
 
 class TestPasswordVerification:
-    """Test password hash detection and verification."""
-
     def test_is_password_hash_scrypt(self):
         from routes.admin import _is_password_hash
 
@@ -44,7 +42,6 @@ class TestPasswordVerification:
     def test_verify_password_plaintext_rejected(self):
         from routes.admin import _verify_password
 
-        # Plaintext passwords are no longer accepted
         assert _verify_password("myplainpassword", "myplainpassword") is False
         assert _verify_password("myplainpassword", "wrongpassword") is False
 
@@ -63,8 +60,6 @@ class TestPasswordVerification:
 
 
 class TestPublicRoutes:
-    """Test public-facing routes."""
-
     def test_index_returns_200(self, client):
         resp = client.get("/")
         assert resp.status_code == 200
@@ -210,7 +205,6 @@ class TestPublicRoutes:
         assert b"Check your email" in resp.data
 
     def test_verify_valid_token(self, client, app, create_subscriber):
-        """Following a valid verification link should confirm the subscriber."""
         import secrets
 
         from extensions import db
@@ -238,13 +232,11 @@ class TestPublicRoutes:
             assert sub.verification_token is None
 
     def test_verify_invalid_token(self, client):
-        """An invalid verification token should show an error page."""
         resp = client.get("/verify/nonexistent-token")
         assert resp.status_code == 200
         assert b"Invalid" in resp.data
 
     def test_verify_expired_token(self, client, app, create_subscriber):
-        """An expired verification link should show an expired page."""
         import secrets
         from datetime import datetime, timedelta, timezone
 
@@ -270,8 +262,6 @@ class TestPublicRoutes:
 
 
 class TestAdminRoutes:
-    """Test admin authentication and routes."""
-
     def test_login_page_renders(self, client):
         resp = client.get("/admin/login")
         assert resp.status_code == 200
@@ -291,7 +281,6 @@ class TestAdminRoutes:
         assert "/admin" in resp.location
 
     def test_login_rejects_plaintext_password(self, client, app):
-        # Plaintext passwords are no longer accepted
         app.config["ADMIN_PASSWORD"] = "myplainpassword"
         resp = client.post("/admin/login", data={"password": "myplainpassword"})
         assert resp.status_code == 200
@@ -313,14 +302,11 @@ class TestAdminRoutes:
         client.post("/admin/login", data={"password": "testpass123"})
         resp = client.post("/admin/logout", follow_redirects=False)
         assert resp.status_code == 302
-        # Verify dashboard is no longer accessible
         resp = client.get("/admin/")
         assert resp.status_code == 302
 
 
 class TestAdminArticles:
-    """Test admin article management routes."""
-
     def test_articles_page_requires_auth(self, client):
         resp = client.get("/admin/articles")
         assert resp.status_code == 302
@@ -339,8 +325,6 @@ class TestAdminArticles:
 
 
 class TestAdminHealth:
-    """Test admin health endpoint."""
-
     def test_health_requires_auth(self, client):
         resp = client.get("/api/v1/health")
         assert resp.status_code == 401
@@ -361,10 +345,7 @@ class TestAdminHealth:
 
 
 class TestRequestSizeLimit:
-    """Test MAX_CONTENT_LENGTH enforcement."""
-
     def test_413_handler_returns_text(self, client, app):
-        """Oversized requests should get a 413 before reaching the handler."""
         app.config["MAX_CONTENT_LENGTH"] = 100
         resp = client.post(
             "/subscribe",

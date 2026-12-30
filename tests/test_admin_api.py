@@ -238,7 +238,6 @@ class TestSourceRefresh:
         assert "requires sources.yaml" in resp.json["error"]
 
     def test_refresh_rss_without_feed_url_rejected(self, auth_client, create_source, app):
-        """RSS refresh without feed_url should be rejected with a 400."""
         from extensions import db
 
         with app.app_context():

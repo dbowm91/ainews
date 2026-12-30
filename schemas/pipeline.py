@@ -143,14 +143,7 @@ class SubagentChainConfig(BaseModel):
 
 
 class SubagentConfig(BaseModel):
-    """Configuration for subagent pipeline stages.
-
-    All fields are optional with sensible defaults:
-    - default: Fallback config for any stage not explicitly configured.
-    - research: Config for the research stage.
-    - edit: Config for the edit stage.
-    - chains: Named subagent chains for multi-step workflows.
-    """
+    """Configuration for subagent pipeline stages; every field has a default."""
 
     default: SubagentStageConfig = Field(default_factory=SubagentStageConfig)
     research: SubagentStageConfig = Field(default_factory=SubagentStageConfig)
@@ -216,11 +209,7 @@ class RuntimeConfig(BaseModel):
 
 
 class StageConfig(BaseModel):
-    """Pipeline stage configuration stub.
-
-    Currently only defines tools list. The actual stage configuration is handled
-    by SubagentStageConfig and RoleConfig. This stub exists for future extensibility.
-    """
+    """Placeholder stage configuration; only the tool list is used."""
     tools: list[str] = Field(default_factory=list)
 
 

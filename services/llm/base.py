@@ -138,24 +138,7 @@ class BaseLLMProvider(BaseProvider, abc.ABC):
             *args: Any,
             **kwargs: Any,
         ) -> T:
-        """Execute a function with exponential backoff retry on transient errors.
-
-        Args:
-            func: The function to call (e.g. self._do_chat)
-            model: Model name for failure recording
-            *args: Positional arguments for func
-            **kwargs: Keyword arguments for func
-
-        Returns:
-            Result from func
-
-        Raises:
-            RateLimitError: If rate limited after all retries
-            ProviderTimeoutError: If timing out after all retries
-            ProviderServerError: If server error after all retries
-            AuthError: On first attempt (no retry)
-            CircuitOpenError: On first attempt (no retry)
-        """
+        """Run ``func`` through the dispatcher's retry and backoff policy."""
         return self.dispatcher.call(func, model, *args, **kwargs)
 
     def _dispatch_stream(self, operation: Callable[[], Iterator[str]], model: str | None) -> Iterator[str]:
@@ -251,43 +234,13 @@ class BaseLLMProvider(BaseProvider, abc.ABC):
         stage: str = "",
         reasoning_effort: Optional[str] = None,
     ) -> T:
-        """Chat with structured output, returns validated Pydantic model.
+        """Return the response validated against ``response_model``.
 
-        Calls the LLM with a JSON schema derived from ``response_model`` and
-        validates the response against that Pydantic model. On validation
-        failure the method retries once by appending an error-message to the
-        conversation (if ``max_validation_retries > 0``).
-
-        Args:
-            messages: Conversation history (list of ``{"role": ..., "content": ...}`` dicts).
-            response_model: Pydantic model class (``BaseModel`` subclass) that defines
-                the expected output schema. A ``TypeVar`` bound to ``BaseModel`` so the
-                return type matches the input model.
-            model: Model name override; uses ``self.default_model`` when *None*.
-            system: System prompt prepended to the conversation.
-            temperature: Sampling temperature (default 0.0).
-            reasoning_effort: Optional OpenAI-compatible reasoning setting. Providers
-                that do not support it ignore the setting at their adapter boundary.
-            max_tokens: Maximum tokens for the LLM response.
-            max_validation_retries: How many times to retry after a Pydantic
-                ``ValidationError`` / ``json.JSONDecodeError`` / ``ValueError`` /
-                ``AttributeError`` / ``ImportError``. Each retry sends the
-                validation error and expected schema back to the LLM as a new
-                user message. Default ``2`` (first attempt + up to 2 retries).
-                Set to ``0`` to disable retries (raise on first failure).
-            stage: Tracing stage name used in metrics and logs (e.g. ``"select"``,
-                ``"research"``, ``"write"``, ``"edit"``).
-
-        Returns:
-            A validated instance of ``response_model``.
-
-        Raises:
-            ValidationError: If the LLM response cannot be validated after all
-                retries are exhausted.
-            json.JSONDecodeError: If the response is not valid JSON after retries.
-            ValueError: If JSON extraction fails for structural reasons.
-            AttributeError: If the response lacks required attributes.
-            ImportError: If a required dependency is missing for extraction.
+        Sends the JSON schema derived from ``response_model``. On validation
+        failure it retries once with the error and expected schema when
+        ``max_validation_retries > 0``, otherwise it raises. ``stage`` labels
+        tracing metrics and ``reasoning_effort`` is passed only to providers
+        that support it.
         """
         from services.metrics import get_metrics
 
@@ -381,24 +334,11 @@ class BaseLLMProvider(BaseProvider, abc.ABC):
         max_workers: int = 4,
         timeout: float = DEFAULT_LLM_TIMEOUT_SECONDS,
     ) -> list[T]:
-        """Batch chat with structured output using ThreadPoolExecutor.
+        """Run structured chat requests on a bounded thread pool.
 
-        Args:
-            requests: List of dicts with 'messages' key and optionally 'system'
-            response_model: Pydantic model class for structured output
-            model: Model name override
-            system: Default system prompt
-            temperature: Sampling temperature
-            max_tokens: Max tokens per call
-            max_validation_retries: Validation retries per call
-            stage: Tracing stage name
-            max_workers: ThreadPoolExecutor max workers (bounded pool)
-            timeout: Deprecated compatibility argument. HTTP provider timeout is
-                authoritative because a Python future cannot cancel a running
-                synchronous model request.
-
-        Returns:
-            List of validated Pydantic model instances
+        ``timeout`` is retained for compatibility; the configured HTTP provider
+        timeout is authoritative because a future cannot cancel a running
+        synchronous request. Raises ``BatchError`` if any call fails.
         """
         results: list[Optional[T]] = [None] * len(requests)
         errors: list[Optional[Exception]] = [None] * len(requests)
@@ -469,11 +409,9 @@ class BaseLLMProvider(BaseProvider, abc.ABC):
         temperature: float,
         max_tokens: int,
     ) -> tuple[Any, Any]:
-        """Make the provider-specific API call for chat with tools.
+        """Make the provider-specific tool-calling call.
 
-        Returns:
-            Tuple of (response, raw_response) where response is provider-specific
-            and raw_response can be used for token counting.
+        Returns ``(response, raw_response)``; the raw response supplies usage.
         """
         ...
 
@@ -481,29 +419,14 @@ class BaseLLMProvider(BaseProvider, abc.ABC):
     def _extract_text_and_tool_calls(
         self, response: Any,
     ) -> tuple[str, list[ToolCall]]:
-        """Extract text content and tool calls from provider response.
-
-        Args:
-            response: Provider-specific response object from _call_api_with_tools
-
-        Returns:
-            Tuple of (text_content, list_of_tool_calls)
-        """
+        """Return (text_content, tool_calls) from the provider response."""
         ...
 
     @abc.abstractmethod
     def _format_tool_result(
         self, tool_call: ToolCall, result_content: str,
     ) -> dict:
-        """Format a tool result as a message dict for the provider's message format.
-
-        Args:
-            tool_call: The ToolCall that was executed
-            result_content: The string result of the function execution
-
-        Returns:
-            Provider-specific message dict representing the tool result
-        """
+        """Return the provider-specific message dict for a tool result."""
         ...
 
     def chat_with_tools(
@@ -517,11 +440,7 @@ class BaseLLMProvider(BaseProvider, abc.ABC):
         max_tokens: int,
         max_iterations: int = 5,
     ) -> ToolCallingResponse:
-        """Chat with tool/function calling support.
-
-        Uses provider-specific _call_api_with_tools, _extract_text_and_tool_calls,
-        and _format_tool_result hooks.
-        """
+        """Run the tool-calling loop up to ``max_iterations`` rounds."""
         model = model or self.default_model
         all_messages = self._build_messages(messages, system)
 

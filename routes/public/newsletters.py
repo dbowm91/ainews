@@ -13,29 +13,46 @@ def _enabled():
         abort(404)
 
 
+def _render_archive(category: str | None):
+    page = max(request.args.get("page", 1, type=int), 1)
+    profile = category if category is not None else request.args.get("profile", "").strip()
+    query = select(NewsletterEdition).where(
+        NewsletterEdition.status == "published",
+        NewsletterEdition.published_at.is_not(None),
+    )
+    if profile:
+        query = query.where(NewsletterEdition.profile_key == profile)
+    rows = db.session.scalars(
+        query.order_by(
+            NewsletterEdition.published_at.desc(),
+            NewsletterEdition.id.desc(),
+        )
+        .offset((page - 1) * 20)
+        .limit(21)
+    ).all()
+    return render_template(
+        "newsletters/archive.html",
+        editions=rows[:20],
+        has_more=len(rows) > 20,
+        page=page,
+        profile=profile,
+    )
+
+
 @public_bp.route("/newsletters")
 def newsletter_archive():
     _enabled()
-    page = max(request.args.get("page", 1, type=int), 1)
-    profile = request.args.get("profile", "").strip()
-    q = select(NewsletterEdition).where(NewsletterEdition.status == "published", NewsletterEdition.published_at.is_not(None))
-    if profile:
-        q = q.where(NewsletterEdition.profile_key == profile)
-    rows = db.session.scalars(q.order_by(NewsletterEdition.published_at.desc(), NewsletterEdition.id.desc()).offset((page - 1) * 20).limit(21)).all()
-    return render_template("newsletters/archive.html", editions=rows[:20], has_more=len(rows) > 20, page=page, profile=profile)
+    return _render_archive(None)
 
 
 @public_bp.route("/newsletters/category/<category>")
 def newsletter_category_archive(category: str):
     _enabled()
-    return newsletter_archive_filtered(category)
+    return _render_archive(category)
 
 
 def newsletter_archive_filtered(category: str):
-    page = max(request.args.get("page", 1, type=int), 1)
-    rows = db.session.scalars(select(NewsletterEdition).where(NewsletterEdition.status == "published", NewsletterEdition.published_at.is_not(None), NewsletterEdition.profile_key == category)
-        .order_by(NewsletterEdition.published_at.desc(), NewsletterEdition.id.desc()).offset((page - 1) * 20).limit(21)).all()
-    return render_template("newsletters/archive.html", editions=rows[:20], has_more=len(rows) > 20, page=page, profile=category)
+    return _render_archive(category)
 
 
 @public_bp.route("/newsletters/<public_id>")

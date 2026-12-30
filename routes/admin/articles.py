@@ -28,7 +28,6 @@ MAX_TAGS_LENGTH = 500
 
 
 def _sanitize_field(value: str, max_length: int) -> str:
-    """Truncate a string to max_length characters."""
     if not isinstance(value, str):
         return ""
     return value[:max_length]
@@ -72,7 +71,6 @@ _RETRY_RESET_FIELDS = {
 
 
 def _query_looks_like_url(query: str) -> bool:
-    """Check if the query string looks like a URL."""
     if not query:
         return False
     if query.startswith("http://") or query.startswith("https://"):
@@ -82,14 +80,13 @@ def _query_looks_like_url(query: str) -> bool:
 
 
 def _apply_numeric_filter(q, field, value_str, operator=">="):
-    """Apply a numeric filter to the query if value_str is valid."""
     if not value_str:
         return q
     try:
         value = int(value_str)
         if operator == ">=":
             return q.filter(field >= value)
-        elif operator == "<=":
+        if operator == "<=":
             return q.filter(field <= value)
     except ValueError:
         pass
@@ -97,8 +94,7 @@ def _apply_numeric_filter(q, field, value_str, operator=">="):
 
 
 def _apply_tag_filter(q, tag_slug):
-    """Apply tag filter to query if tag exists."""
-    from models import Tag
+    from models import Article, Tag
 
     if not tag_slug:
         return q
@@ -109,7 +105,7 @@ def _apply_tag_filter(q, tag_slug):
 
 
 def _build_articles_query(query, status, category, source_id, date_from, date_to, impact_min, impact_max, tag_slug):
-    """Build the SQLAlchemy query for articles with all filters applied."""
+    """Return the filtered query and any date validation errors."""
     from models import Article
 
     q = Article.query.options(
@@ -156,10 +152,7 @@ def _build_articles_query(query, status, category, source_id, date_from, date_to
 
 
 def _parse_date_filter(date_str, field_name):
-    """Parse a date string and return datetime with UTC timezone.
-
-    Returns tuple of (datetime or None, error_message or None).
-    """
+    """Parse an ISO date string into UTC; return ``(datetime, None)`` or ``(None, error)``."""
     from datetime import datetime, timezone
 
     try:
@@ -214,7 +207,6 @@ def _retry_resume_status(article):
 def _render_articles_response(articles, has_next, next_page, page, total_count,
                                query, status, category, source_id, date_from, date_to,
                                impact_min, impact_max, tag_slug, sources, is_htmx=False):
-    """Render the appropriate template for the articles page."""
     from models import Tag
 
     categories = _admin_categories()
@@ -289,15 +281,13 @@ def articles():
     total_count = q.count()
     articles, has_next, next_page = paginate_query(q, page, per_page)
 
-    # The quality score is pipeline internals. It is not shown on the public
-    # index; it is shown here, in the admin articles table.
+    # Quality scores are pipeline internals shown only in the admin table.
     from services.feed_stats import annotate_quality_scores
 
     annotate_quality_scores(articles)
     for article in articles:
         article.manual_retry_available = _manual_retry_available(article)
 
-    # Get sources for filter dropdown
     sources = Source.query.order_by(Source.name).all()
 
     for err in date_errors:
@@ -312,10 +302,7 @@ def articles():
 
 
 def _parse_final_article(article):
-    """Parse the final_article JSON from an article.
-
-    Returns tuple of (parsed_dict, original_dict_or_none).
-    """
+    """Return ``(parsed, parsed)`` on success, or ``({}, None)``."""
     if not article.final_article:
         return {}, None
     try:
@@ -326,10 +313,7 @@ def _parse_final_article(article):
 
 
 def _process_edit_form(article, form_data, original_fa):
-    """Process the edit form data and update the article's final_article.
-
-    Returns the updated final_article dict.
-    """
+    """Apply the edit form to the article and return ``(final_article, category, status)``."""
     from constants import (
         IMPACT_SCORE_MAX,
         IMPACT_SCORE_MIN,
@@ -358,18 +342,16 @@ def _process_edit_form(article, form_data, original_fa):
     else:
         fa["tags"] = []
 
-    # Preserve structured fields not editable in the form
+    # Preserve structured fields the form does not edit.
     for preserve_key in ("citations", "original_attribution"):
         if original_fa.get(preserve_key):
             fa[preserve_key] = original_fa[preserve_key]
 
-    # Validate category
     new_category = form_data.get("category", article.category).strip()
     valid_categories = set(_admin_categories())
     if new_category in valid_categories:
         article.category = new_category
 
-    # Validate pipeline_status
     new_status = form_data.get(
         "pipeline_status", article.pipeline_status,
     ).strip()
@@ -378,7 +360,6 @@ def _process_edit_form(article, form_data, original_fa):
         if new_status != "done":
             article.publicly_visible = False
 
-    # Validate impact_score
     impact_raw = form_data.get("impact_score", "")
     if impact_raw.strip():
         try:
@@ -392,7 +373,6 @@ def _process_edit_form(article, form_data, original_fa):
 
 
 def _invalidate_article_caches(article_id):
-    """Invalidate response caches for an article."""
     try:
         from services.cache import get_response_cache
 
@@ -406,10 +386,7 @@ def _invalidate_article_caches(article_id):
 
 
 def _save_article_edit(article, fa, new_category, new_status):
-    """Save the edited article and log the action.
-
-    Returns (success, error_response).
-    """
+    """Commit the edit and log it; return ``(success, error_response)``."""
     from extensions import db
 
     try:
@@ -447,10 +424,9 @@ def edit_article(article_id):
     article = db.get_or_404(Article, article_id)
 
     if request.method == "POST":
-        # Parse final_article JSON and update fields
         fa, original_fa = _parse_final_article(article)
 
-        # Create version snapshot of OLD content before overwriting
+        # Snapshot the old content before overwriting it.
         from services.article import create_article_version
 
         create_article_version(article, change_reason="admin_edit", changed_by="admin")
@@ -476,7 +452,6 @@ def edit_article(article_id):
 
         return redirect(url_for("admin.articles"))
 
-    # Parse current final_article for form
     fa, _ = _parse_final_article(article)
 
     return render_template(
@@ -534,14 +509,12 @@ def rollback_article(article_id, version_id):
     if version.article_id != article_id:
         return jsonify({"error": "Version does not belong to this article"}), 400
 
-    # Create a version snapshot of current state before rollback
+    # Snapshot the current state before rollback.
     create_article_version(article, change_reason="pre_rollback", changed_by="admin")
 
-    # Restore from version
     article.final_article = version.final_article
     article.original_ai_article = version.original_ai_article
 
-    # Create version record for the rollback itself
     create_article_version(article, change_reason="rollback", changed_by="admin")
 
     try:

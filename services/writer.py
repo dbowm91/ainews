@@ -1,6 +1,6 @@
 import logging
 
-# Backward-compat re-exports (canonical definitions in schemas.llm_responses)
+# Backward-compat re-export (canonical definition lives in utils.text).
 from utils.text import esc_xml_text
 
 logger = logging.getLogger(__name__)
@@ -25,19 +25,13 @@ def _enforce_editorial_policy(prompt: str) -> str:
 
 
 def get_writer_system_prompt(article=None) -> str:
-    """Get writer system prompt, optionally using experiment variant.
-
-    Args:
-        article: Optional article object with experiment_group attribute.
-                 If provided and experiment_group is set, uses the variant prompt.
-    """
+    """Return the writer system prompt, using an experiment variant when enabled."""
     from schemas.pipeline import load_pipeline_config, get_role_config
     from services.prompts import get_system_prompt
 
     rc = get_role_config("writer")
     config = load_pipeline_config()
 
-    # Check for experiment variant
     if article and hasattr(article, 'experiment_group') and article.experiment_group:
         experiments = config.experiments
         if experiments.get("enabled", False):
@@ -81,7 +75,7 @@ def build_writer_prompt(
     max_key_points: int = 5,
     trend_memory: str = "",
 ) -> str:
-    # User-controlled content wrapped in XML tags to separate from instructions
+    # User-controlled content is wrapped in XML tags to separate it from instructions.
     parts = [
         "<input_data>\n",
         f"  <topics>{esc_xml_text(', '.join(topics))}</topics>\n",

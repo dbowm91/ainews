@@ -1,13 +1,8 @@
-"""add query performance indexes on frequently filtered datetime columns
+"""Add query performance indexes on frequently filtered datetime columns.
 
 Revision ID: 023_query_performance_indexes
 Revises: 022_articles_created_at_index
 Create Date: 2026-04-23
-
-These indexes improve performance for common query patterns:
-- PipelineRun.started_at: order_by on dashboard/pipeline pages
-- Subscriber.subscribed_at: order_by on subscribers page
-- AuditLog.created_at: order_by on audit log page
 """
 
 from typing import Sequence, Union

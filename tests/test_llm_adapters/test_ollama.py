@@ -1,5 +1,3 @@
-"""Tests for OllamaProvider."""
-
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -14,8 +12,6 @@ def _patch_validate_url_safe():
 
 
 class TestOllamaProvider:
-    """Tests for OllamaProvider with mocked ollama SDK."""
-
     def _make_provider(self, **config):
         from services.llm.ollama import OllamaProvider
 
@@ -27,7 +23,6 @@ class TestOllamaProvider:
         assert provider._client is None
 
     def test_client_property_creates_client(self):
-        """Test that the client property initializes a client on first access."""
         import sys
 
         provider = self._make_provider()
@@ -54,7 +49,6 @@ class TestOllamaProvider:
                 sys.modules["ollama"] = saved
 
     def test_client_caching(self):
-        """Test that the client property returns the cached instance."""
         provider = self._make_provider()
         mock_client = MagicMock()
         provider._client = mock_client
@@ -178,8 +172,6 @@ class TestOllamaProvider:
 
 
 class TestOllamaErrorHandling:
-    """Tests for Ollama-specific error classification."""
-
     def test_response_error_500_maps_to_server_error(self):
         """Server failures should be retried as transient provider errors."""
         from services.llm.errors import ProviderServerError
@@ -192,7 +184,6 @@ class TestOllamaErrorHandling:
         assert isinstance(_handle_ollama_error(err), ProviderServerError)
 
     def test_response_error_429_maps_to_rate_limit(self):
-        """Ollama ResponseError with 429 status should be RateLimitError."""
         from services.llm.errors import RateLimitError
         from services.llm.ollama import _handle_ollama_error
 
@@ -204,8 +195,6 @@ class TestOllamaErrorHandling:
 
 
 class TestOllamaConfig:
-    """Tests for OllamaConfig schema validation."""
-
     def test_ollama_config_valid(self):
         from schemas.llm import OllamaConfig
 
@@ -216,8 +205,6 @@ class TestOllamaConfig:
 
 
 class TestOllamaRegistry:
-    """Tests for Ollama provider registry."""
-
     def test_ollama_registered(self):
         from services.llm.base import get_provider_class
         from services.llm.ollama import OllamaProvider

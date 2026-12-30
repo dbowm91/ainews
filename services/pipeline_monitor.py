@@ -1,9 +1,4 @@
-"""Pipeline monitoring and failure rate tracking.
-
-Provides Redis minute-bucket counters for each pipeline stage
-(crawl, select, research, write, edit) to track success/failure counts
-and throughput (items processed per minute).
-"""
+"""Redis minute-bucket counters for pipeline stage success, failure and throughput."""
 
 import logging
 import time
@@ -15,13 +10,11 @@ from constants import PIPELINE_STAGES
 
 logger = logging.getLogger(__name__)
 
-# Redis key prefix for pipeline counters
 _PIPELINE_COUNTER_PREFIX = "ainews:pipeline:counters:"
 _PIPELINE_WINDOW_SECONDS = 60  # 1 minute buckets
 
 
 def _get_redis():
-    """Get Redis client for pipeline monitoring."""
     from extensions import get_redis
 
     return get_redis()
@@ -30,14 +23,7 @@ def _get_redis():
 def record_stage_result(
     stage: str, success: bool, run_id: Optional[int] = None, reason: Optional[str] = None,
 ) -> None:
-    """Record a pipeline stage result (success or failure).
-
-    Args:
-        stage: Pipeline stage name (crawl, select, research, write, edit)
-        success: True if stage succeeded, False if failed
-        run_id: Optional pipeline run ID for additional context
-        reason: Optional failure reason (rate_limit, timeout, server_error, etc.)
-    """
+    """Record a stage success or failure in the current minute bucket."""
     try:
         redis_client = _get_redis()
         current_minute = int(time.time() // _PIPELINE_WINDOW_SECONDS)
@@ -67,20 +53,9 @@ def record_stage_result(
 
 
 def get_stage_stats(stage: str, minutes: int = 15) -> dict:
-    """Get pipeline stage statistics for recent minutes.
+    """Return success_count, failure_count and success_rate for the window.
 
-    Uses a single mget call instead of 2*N individual gets.
-
-    Args:
-        stage: Pipeline stage name (crawl, select, research, write, edit)
-        minutes: Number of recent minutes to aggregate (default 15)
-
-    Returns:
-        dict with keys:
-            - success_count: Total successes in window
-            - failure_count: Total failures in window
-            - success_rate: Success rate as percentage (0-100)
-            - window_minutes: Actual window size in minutes
+    Uses one mget for all minute buckets.
     """
     try:
         redis_client = _get_redis()
@@ -128,25 +103,13 @@ def get_stage_stats(stage: str, minutes: int = 15) -> dict:
 
 
 def get_all_stages_stats(minutes: int = 15) -> dict:
-    """Get statistics for all pipeline stages.
-
-    Args:
-        minutes: Number of recent minutes to aggregate (default 15)
-
-    Returns:
-        dict mapping stage names to their stats
-    """
+    """Return recent statistics for every pipeline stage."""
     stages = list(PIPELINE_STAGES)
     return {stage: get_stage_stats(stage, minutes) for stage in stages}
 
 
 def record_throughput(stage: str, count: int = 1) -> None:
-    """Record pipeline throughput (items processed).
-
-    Args:
-        stage: Pipeline stage name (crawl, select, research, write, edit)
-        count: Number of items processed (default 1)
-    """
+    """Record items processed for a stage in the current minute bucket."""
     try:
         redis_client = _get_redis()
         current_minute = int(time.time() // _PIPELINE_WINDOW_SECONDS)
@@ -164,18 +127,7 @@ def record_throughput(stage: str, count: int = 1) -> None:
 
 
 def get_throughput_stats(stage: str, minutes: int = 15) -> dict:
-    """Get pipeline throughput statistics for recent minutes.
-
-    Args:
-        stage: Pipeline stage name (crawl, select, research, write, edit)
-        minutes: Number of recent minutes to aggregate (default 15)
-
-    Returns:
-        dict with keys:
-            - total_items: Total items processed in window
-            - items_per_minute: Average items per minute
-            - window_minutes: Actual window size in minutes
-    """
+    """Return total_items and items_per_minute for the recent window."""
     try:
         redis_client = _get_redis()
         current_minute = int(time.time() // _PIPELINE_WINDOW_SECONDS)
@@ -210,28 +162,13 @@ def get_throughput_stats(stage: str, minutes: int = 15) -> dict:
 
 
 def get_all_throughput_stats(minutes: int = 15) -> dict:
-    """Get throughput statistics for all pipeline stages.
-
-    Args:
-        minutes: Number of recent minutes to aggregate (default 15)
-
-    Returns:
-        dict mapping stage names to their throughput stats
-    """
+    """Return recent throughput statistics for every pipeline stage."""
     stages = list(PIPELINE_STAGES)
     return {stage: get_throughput_stats(stage, minutes) for stage in stages}
 
 
 def get_stage_failure_reasons(stage: str, minutes: int = 15) -> dict[str, int]:
-    """Get failure reason breakdown for a pipeline stage.
-
-    Args:
-        stage: Pipeline stage name (crawl, select, research, write, edit)
-        minutes: Number of recent minutes to aggregate (default 15)
-
-    Returns:
-        dict mapping reason names to failure counts, e.g. {rate_limit: 5, timeout: 3}
-    """
+    """Return {reason: count} for a stage over the recent window."""
     try:
         redis_client = _get_redis()
         current_minute = int(time.time() // _PIPELINE_WINDOW_SECONDS)
@@ -253,25 +190,13 @@ def get_stage_failure_reasons(stage: str, minutes: int = 15) -> dict[str, int]:
 
 
 def get_all_stages_failure_reasons(minutes: int = 15) -> dict[str, dict[str, int]]:
-    """Get failure reason breakdown for all pipeline stages.
-
-    Args:
-        minutes: Number of recent minutes to aggregate (default 15)
-
-    Returns:
-        dict mapping stage names to their failure reason breakdowns
-    """
+    """Return failure-reason counts for every pipeline stage."""
     stages = list(PIPELINE_STAGES)
     return {stage: get_stage_failure_reasons(stage, minutes) for stage in stages}
 
 
 def clear_stage_stats(stage: Optional[str] = None) -> None:
-    """Clear pipeline stage statistics.
-
-    Args:
-        stage: If provided, clear only this stage's stats.
-               If None, clear all stages.
-    """
+    """Delete counter keys for one stage, or all stages when stage is None."""
     try:
         redis_client = _get_redis()
 

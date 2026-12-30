@@ -13,10 +13,8 @@ class TestClearAppCache:
     def test_clear_empties_the_cache_in_place(self):
         """The cache must be emptied, not rebound.
 
-        ``celery_app`` imports the dictionary by name. Rebinding it in
-        ``celery_support`` leaves that module holding the old dictionary, so
-        the Celery workers keep serving the stale application after the cache
-        was cleared.
+        ``celery_app`` imports the dictionary by name, so rebinding leaves it
+        holding the stale application after the cache was cleared.
         """
         import celery_app
         from celery_support import _app_cache, clear_app_cache

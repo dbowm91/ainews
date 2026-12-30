@@ -74,8 +74,7 @@ def approve_article(article_id):
         return jsonify({"error": "Article is not in review"}), 400
 
     try:
-        # The same primitive the auto-approver uses, so a human-approved
-        # article and an auto-approved one end up in the same state.
+        # Use the auto-approver's primitive so manual and auto approval converge.
         approved = publish(article, reason="admin")
         db.session.commit()
     except SQLAlchemyError:

@@ -328,7 +328,7 @@ class TestDoctorNetworkFlag:
              patch("ainews_cli.doctor.runner._check_smtp_connectivity") as mock_smtp, \
              patch("ainews_cli.doctor.runner._check_compose_service_health") as mock_compose, \
              patch("ainews_cli.doctor.runner._check_port_conflicts") as mock_ports:
-            report = run_doctor(paths=paths, network=True)
+            run_doctor(paths=paths, network=True)
             mock_liveness.assert_called_once()
             mock_ready.assert_called_once()
             mock_celery.assert_called_once()
@@ -362,15 +362,12 @@ class TestDoctorJsonOutput:
         assert isinstance(serialized, str)
         deserialized = json.loads(serialized)
         assert deserialized["outcome"] == ("passed" if report.all_passed else "failed")
-        # Verify counts field is present
         assert "counts" in deserialized
         assert "pass" in deserialized["counts"]
         assert "skip" in deserialized["counts"]
 
 
 class TestSourceConnectivitySchema:
-    """Test source connectivity with different adapter type schemas."""
-
     def test_extract_primary_url_rss(self):
         from ainews_cli.doctor import _extract_primary_url
         source = {"type": "rss", "config": {"feed_url": "https://example.com/feed.xml"}}
@@ -400,12 +397,11 @@ class TestSourceConnectivitySchema:
 class TestDockerDnsNonInvasive:
     """Test that Docker DNS check doesn't create containers."""
 
-    def test_docker_not_found_returns_skip(self):
+    def test_docker_not_found_returns_skip(self, tmp_path):
         from ainews_cli.doctor import _check_docker_dns_resolution
         from ainews_config.paths import PathProvenance, ResolvedPath, ResolvedPaths
-        from pathlib import Path as _Path
 
-        tmp = _Path("/tmp/test_doctor_docker")
+        tmp = tmp_path
         paths = ResolvedPaths(
             app_dir=ResolvedPath(path=tmp, provenance=PathProvenance.EXPLICIT, exists=True, is_writable=True),
             config_dir=ResolvedPath(path=tmp, provenance=PathProvenance.EXPLICIT, exists=True, is_writable=True),
@@ -429,12 +425,11 @@ class TestDockerDnsNonInvasive:
         assert checks[0].status == CheckStatus.SKIP
         assert "Docker not found" in checks[0].message
 
-    def test_no_running_containers_returns_skip(self):
+    def test_no_running_containers_returns_skip(self, tmp_path):
         from ainews_cli.doctor import _check_docker_dns_resolution
         from ainews_config.paths import PathProvenance, ResolvedPath, ResolvedPaths
-        from pathlib import Path as _Path
 
-        tmp = _Path("/tmp/test_doctor_docker2")
+        tmp = tmp_path
         paths = ResolvedPaths(
             app_dir=ResolvedPath(path=tmp, provenance=PathProvenance.EXPLICIT, exists=True, is_writable=True),
             config_dir=ResolvedPath(path=tmp, provenance=PathProvenance.EXPLICIT, exists=True, is_writable=True),
@@ -462,8 +457,6 @@ class TestDockerDnsNonInvasive:
 
 
 class TestDoctorReportStatusCounts:
-    """Test DoctorReport status counting with all four statuses."""
-
     def test_mixed_statuses(self):
         from ainews_cli.doctor import DoctorReport, check_pass, check_warn, check_fail, check_skip
 

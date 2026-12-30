@@ -19,7 +19,6 @@ from services.llm.errors import ProviderServerError, ProviderTimeoutError
 logger = logging.getLogger(__name__)
 atexit.register(_manager.close_all)
 
-# Circuit breaker defaults for LLM providers
 _LLM_FAILURE_THRESHOLD = int(os.environ.get("CIRCUIT_BREAKER_FAILURE_THRESHOLD", "5"))
 _LLM_RECOVERY_TIMEOUT = 60.0
 
@@ -71,16 +70,11 @@ def get_provider_for_role(role: str) -> Tuple[BaseLLMProvider, str, int, str]:
 
 
 def get_provider_chain(role: str):
-    """Generator yielding (provider, model, max_tokens, provider_id) tuples.
+    """Yield (provider, model, max_tokens, provider_id) tuples.
 
-    Yields primary provider first, then enabled fallback providers in order.
-    Filters out providers with open circuits.
-
-    A provider that cannot even be constructed -- a missing credential, a
-    malformed block -- is skipped rather than fatal. It used to take the
-    whole chain down with it, including the primary that had already been
-    yielded, which left the pipeline with no provider at all and no visible
-    error.
+    Yields the primary provider first, then enabled fallbacks in configuration
+    order, skipping providers whose circuit is open. A provider that cannot be
+    constructed is skipped rather than fatal.
     """
     rc = get_role_config(role)
     breaker = get_breaker(

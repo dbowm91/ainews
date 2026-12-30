@@ -24,11 +24,10 @@ return 1
 
 
 def reserve_optional_llm_call(article_id: int, stage: str) -> bool:
-    """Reserve one optional invocation, including retries, before dispatch.
+    """Reserve one optional LLM invocation, including retries, before dispatch.
 
-    If Redis is unavailable, preserve the pre-optimization pipeline behavior
-    and allow the call. A configured cap must never turn a storage outage into
-    a failed article.
+    When Redis is unavailable the call is allowed: a storage outage must not
+    turn a configured cap into a failed article.
     """
     from schemas.pipeline import load_pipeline_config
 

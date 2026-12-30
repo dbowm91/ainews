@@ -12,6 +12,7 @@ This document provides instructions and context for agents working on the AI New
 3.  **Test-Driven Correctness:** Every bug fix MUST include a reproduction test case. Every new feature MUST have unit tests targeting 80% coverage.
 4.  **Type Safety:** Aim for 0 Mypy errors. Use explicit typing and avoid `Any` where possible.
 5.  **Performance:** Be mindful of LLM latency. Use caching, batching, and async patterns where appropriate.
+6.  **Minimal Comments:** Follow `docs/code-style.md` (skill: `code-style`). Comments explain why, stay within 3 consecutive lines, and never reference planning documents or history. Docstrings stay concise. Run `scripts/check_comment_style.py` before committing.
 
 ## Milestone G Closure Status
 

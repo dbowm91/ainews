@@ -12,7 +12,7 @@ runner = CliRunner()
 
 
 def _parse_json_output(output: str) -> dict:
-    """Parse JSON from CLI output."""
+    """Parse a JSON object from CLI output, tolerating surrounding log lines."""
     try:
         return json.loads(output.strip())
     except json.JSONDecodeError:

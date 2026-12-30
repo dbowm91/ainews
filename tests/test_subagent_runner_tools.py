@@ -5,10 +5,8 @@ from unittest.mock import MagicMock, patch
 
 
 class TestRunSubagentWithTools:
-    """Test run_subagent_with_tools function."""
 
     def test_runs_with_tools_success(self, app):
-        """When subagent succeeds with tools, returns synthesis."""
         with app.app_context():
             mock_tc_resp = MagicMock()
             mock_tc_resp.text = "tool use result"
@@ -53,7 +51,6 @@ class TestRunSubagentWithTools:
                         assert call_kwargs["max_iterations"] == 5
 
     def test_disabled_returns_fallback(self, app):
-        """When subagent is disabled, returns fallback response."""
         with app.app_context():
             with patch("services.subagent.resolve_subagent_config") as mock_resolve:
                 from schemas.llm_responses import SubagentResponse
@@ -76,7 +73,6 @@ class TestRunSubagentWithTools:
                 assert result.used_fallback is True
 
     def test_failure_returns_fallback(self, app):
-        """When provider fails, returns fallback response."""
         with app.app_context():
             from services.llm.errors import ProviderServerError
 
@@ -116,7 +112,6 @@ class TestRunSubagentWithTools:
                         assert "research" in result.fallback_stages
 
     def test_timeout_returns_fallback(self, app):
-        """When timeout occurs, returns fallback response."""
         with app.app_context():
             mock_provider = MagicMock()
             mock_tc_resp = MagicMock()
@@ -161,7 +156,6 @@ class TestRunSubagentWithTools:
                         assert mock_provider.chat_with_tools.call_count == 3
 
     def test_run_subagent_with_tools_template_missing_key(self, app):
-        """When template has missing key, returns fallback."""
         with app.app_context():
             with patch("services.subagent.resolve_subagent_config") as mock_resolve:
                 from schemas.llm_responses import SubagentResponse

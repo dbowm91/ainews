@@ -22,7 +22,6 @@ REQUIRED_VARS = {
 
 
 def _read_env_example():
-    """Extract variable names from .env.example."""
     content = (ROOT / ".env.example").read_text()
     vars_found = set()
     for line in content.splitlines():
@@ -37,21 +36,18 @@ def _read_env_example():
 
 
 def test_env_example_documents_required_vars():
-    """All required env vars are documented in .env.example."""
     env_vars = _read_env_example()
     for var in REQUIRED_VARS:
         assert var in env_vars, f"{var} not found in .env.example"
 
 
 def test_readme_mentions_required_vars():
-    """README mentions all required env vars."""
     readme = (ROOT / "README.md").read_text()
     for var in REQUIRED_VARS:
         assert var in readme, f"{var} not mentioned in README.md"
 
 
 def test_docs_configuration_mentions_required_vars():
-    """docs/configuration.md mentions all required env vars."""
     config_doc = ROOT / "docs" / "configuration.md"
     if not config_doc.exists():
         pytest.skip("docs/configuration.md not found")

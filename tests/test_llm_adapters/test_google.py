@@ -147,8 +147,6 @@ class TestGeminiProvider:
 
 
 class TestGeminiConfig:
-    """Tests for GeminiConfig schema validation."""
-
     def test_gemini_config_valid(self):
         from schemas.llm import GeminiConfig
 
@@ -179,8 +177,6 @@ class TestGeminiErrorHandling:
 
 
 class TestGeminiRegistry:
-    """Tests for Gemini provider registry."""
-
     def test_gemini_registered(self):
         from services.llm.base import get_provider_class
         from services.llm.gemini import GeminiProvider

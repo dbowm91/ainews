@@ -4,8 +4,6 @@
 
 
 class TestSubagentTemplates:
-    """Test subagent task templates."""
-
     def test_research_synthesis_template(self):
         from services.subagent import _SUBAGENT_TASK_TEMPLATES
 
@@ -23,7 +21,6 @@ class TestSubagentTemplates:
         assert "topic_notes" in template
 
     def test_get_task_template_falls_back_to_hardcoded(self, app):
-        """When no task_template is set, falls back to hardcoded templates."""
         with app.app_context():
             from schemas.pipeline import SubagentStageConfig
             from services.subagent import _get_task_template
@@ -34,7 +31,6 @@ class TestSubagentTemplates:
             assert "web_results" in template
 
     def test_get_task_template_loads_from_file(self, app, tmp_path):
-        """When task_template is set and file exists, loads from file."""
         with app.app_context():
             from schemas.pipeline import BASE_DIR, SubagentStageConfig
             from services.subagent import _get_task_template
@@ -54,7 +50,6 @@ class TestSubagentTemplates:
                 prompt_file.unlink(missing_ok=True)
 
     def test_get_task_template_falls_back_when_file_missing(self, app):
-        """When task_template is set but file doesn't exist, falls back to hardcoded."""
         with app.app_context():
             from schemas.pipeline import SubagentStageConfig
             from services.subagent import _get_task_template
@@ -68,8 +63,6 @@ class TestSubagentTemplates:
 
 
 class TestEscapePromptData:
-    """Tests for _escape_prompt_data function."""
-
     def test_escapes_simple_strings(self):
         from services.subagent import _escape_prompt_data
 
@@ -129,8 +122,6 @@ class TestEscapePromptData:
 
 
 class TestLoadPromptTemplate:
-    """Test _load_prompt_template function."""
-
     def test_load_existing_file(self, tmp_path):
         from services.subagent import _load_prompt_template, BASE_DIR
         import os

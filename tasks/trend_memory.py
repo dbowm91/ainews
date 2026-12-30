@@ -1,15 +1,10 @@
 """Trend memory tasks.
 
-The proposal is an LLM request. A local model can take several minutes to
-answer one, so the work runs in its own task with a generous time limit
-rather than inside the publication that triggered it.
-
-The task never holds a database lock while it waits. It reads what it needs
-out of the database and ends the transaction before the request goes out, and
-the answer is buffered in memory and written in one short transaction once it
-is complete. A task killed by its time limit therefore leaves nothing behind
-but a missing memory: the article is already published and the database is
-not held.
+The proposal is an LLM request that can take minutes on a local model, so it
+runs in its own task with a generous time limit. The task reads what it needs
+and ends its transaction before the request goes out, then buffers the answer
+and writes it in one short transaction. A task killed by its time limit
+therefore leaves a missing memory rather than a held database lock.
 """
 
 from celery import shared_task
@@ -19,9 +14,8 @@ from services.task_security import verify_task
 
 logger = get_task_logger(__name__)
 
-# A local model reasoning over a whole article is not fast. The budget here
-# is generous on purpose: it is better to wait for the answer than to lose
-# the memory because the model took its time.
+# A local model reasoning over a whole article is slow; the generous budget
+# prefers waiting for the answer over losing the memory.
 TREND_MEMORY_SOFT_TIME_LIMIT = 21600
 TREND_MEMORY_TIME_LIMIT = 21660
 
@@ -67,7 +61,7 @@ def propose_trend_memory_for_article(self, article_id: int, engagement_data: dic
     # The proposal reads the article itself and ends its own transaction
     # before the model call, so the read does not outlive the request.
     try:
-        result = propose_trend_memory(article, engagement_data=engagement_data or {})
+        propose_trend_memory(article, engagement_data=engagement_data or {})
     except Exception as e:  # noqa: BLE001 - a missing memory is not a failure
         logger.warning(
             "Failed to propose trend memory for article %s: %s", article_id, e

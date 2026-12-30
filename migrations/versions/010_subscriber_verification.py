@@ -34,7 +34,6 @@ def upgrade() -> None:
         "subscribers",
         sa.Column("confirmed_at", sa.DateTime(), nullable=True),
     )
-    # Backfill existing subscribers as already confirmed
     op.execute(
         "UPDATE subscribers SET confirmed_at = subscribed_at WHERE confirmed_at IS NULL"
     )

@@ -5,29 +5,23 @@ import pytest
 
 
 class TestWebhooks:
-    """Tests for webhook dispatch and event handling."""
-
     def test_dispatch_webhook_importable(self, app):
-        """dispatch_webhook should be importable."""
         from services.webhooks import dispatch_webhook
 
         assert callable(dispatch_webhook)
 
     def test_trigger_event_importable(self, app):
-        """trigger_event should be importable."""
         from services.webhooks import trigger_event
 
         assert callable(trigger_event)
 
     def test_webhook_model_importable(self, app):
-        """Webhook and WebhookEvent models should be importable."""
         from models import Webhook, WebhookEvent
 
         assert Webhook is not None
         assert WebhookEvent is not None
 
     def test_dispatch_creates_event_record(self, app, create_source):
-        """dispatch_webhook should create a WebhookEvent record in the database."""
         from extensions import db
         from models import Webhook, WebhookEvent
         from services.webhooks import dispatch_webhook
@@ -66,7 +60,6 @@ class TestWebhooks:
             assert event.webhook_id == webhook_id
 
     def test_trigger_event_only_calls_subscribed_webhooks(self, app):
-        """trigger_event should only dispatch to webhooks subscribed to that event."""
         from extensions import db
         from models import Webhook
         from services.webhooks import trigger_event
@@ -103,7 +96,6 @@ class TestWebhooks:
             assert "https://example.com/b" not in called_urls, "Webhook B should NOT be called for article.published"
 
     def test_webhook_idempotency_prevents_duplicate_events(self, app):
-        """dispatch_webhook should skip delivery if idempotency_key was already delivered."""
         from extensions import db
         from models import Webhook, WebhookEvent
         from services.webhooks import dispatch_webhook
@@ -153,7 +145,6 @@ class TestWebhooks:
             assert len(events) == 1, "Should not create duplicate event for same idempotency_key"
 
     def test_webhook_retry_on_failure(self, app):
-        """_send_webhook_with_retry should retry on 5xx errors with exponential backoff."""
         from services.webhooks import _send_webhook_with_retry
 
         with patch("requests.post") as mock_post, patch("time.sleep"):
@@ -174,7 +165,6 @@ class TestWebhooks:
             assert "Max retries exceeded" in error
 
     def test_webhook_no_retry_on_4xx(self, app):
-        """_send_webhook_with_retry should not retry on 4xx client errors."""
         from services.webhooks import _send_webhook_with_retry
 
         with patch("requests.post") as mock_post, patch("time.sleep"):
@@ -195,7 +185,6 @@ class TestWebhooks:
             assert "HTTP 400" in error
 
     def test_sign_payload_includes_timestamp(self, app):
-        """_sign_payload should include timestamp in signature when provided."""
         from services.webhooks import _sign_payload
 
         payload = '{"event":"test"}'
@@ -217,7 +206,6 @@ class TestWebhooks:
         assert signature_with_ts == expected
 
     def test_dispatch_webhook_returns_false_on_db_error(self, app):
-        """dispatch_webhook should return False when database commit fails."""
         from sqlalchemy.exc import SQLAlchemyError
 
         from extensions import db
@@ -257,7 +245,6 @@ class TestWebhooks:
             assert "Database error:" in error
 
     def test_decryption_failure_raises_error(self, app):
-        """Failed decryption of webhook secret should raise WebhookSecretDecryptionError."""
         from services.webhooks import _get_webhook_secret_from_db, WebhookSecretDecryptionError
 
         with app.app_context():

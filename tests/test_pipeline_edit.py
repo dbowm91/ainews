@@ -5,10 +5,7 @@ from unittest.mock import MagicMock, patch
 
 
 class TestEditStage:
-    """Test edit stage execution with mocked LLM."""
-
     def _make_edited_article_json(self):
-        """Create a valid edited article JSON string."""
         return json.dumps(
             {
                 "headline": "Edited Headline",
@@ -29,7 +26,6 @@ class TestEditStage:
     def test_edit_populates_final_article(
         self, app, create_article, setup_pipeline_mocks
     ):
-        """Edit stage should populate final_article and original_ai_article."""
         with app.app_context():
             article = create_article(pipeline_status="editing")
             article.draft_article = json.dumps(
@@ -68,7 +64,6 @@ class TestEditStage:
             assert article.original_ai_article == draft
 
     def test_edit_resets_retry_state_on_degrade(self, app, create_article):
-        """Degradation should reset retry_count and last_error."""
         with app.app_context():
             article = create_article(pipeline_status="editing")
             article.draft_article = '{"headline": "Test"}'
@@ -84,7 +79,6 @@ class TestEditStage:
             assert article.last_error is None
 
     def test_edit_degrade_accepts_status_name(self, app, create_article):
-        """Degrade should accept 'editing' as well as 'edit'."""
         with app.app_context():
             article = create_article(pipeline_status="editing")
             article.draft_article = '{"headline": "Test"}'
@@ -98,7 +92,6 @@ class TestEditStage:
             assert article.publicly_visible is False
 
     def test_edit_routes_to_review_below_threshold(self, app, create_article):
-        """Articles below auto_publish_threshold should route to review."""
         with app.app_context():
             article = create_article(pipeline_status="editing", impact_score=10)
             article.draft_article = '{"headline": "Test"}'

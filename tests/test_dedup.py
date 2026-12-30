@@ -7,7 +7,6 @@ import pytest
 
 @pytest.fixture
 def seeded_articles(app):
-    """Create test articles for dedup testing."""
     from extensions import db
     from models import Article, Source
 
@@ -36,8 +35,6 @@ def seeded_articles(app):
 
 
 class TestDuplicateFinder:
-    """Test _find_duplicate_article function."""
-
     def test_finds_url_duplicate(self, app, seeded_articles):
         from tasks.extract import _find_duplicate_article
 
@@ -92,8 +89,6 @@ class TestDuplicateFinder:
 
 
 class TestAdapterUrlNormalization:
-    """Test that adapters use normalized URLs for external_id."""
-
     def test_rss_adapter_normalizes_url(self):
         """RSS adapter should produce the same external_id for URLs
         that differ only in tracking params."""

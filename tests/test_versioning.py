@@ -7,7 +7,6 @@ class TestArticleVersioning:
     """Test original_ai_article preservation."""
 
     def test_edit_preserves_original_ai(self, app):
-        """When the editor finalizes, original_ai_article should be set."""
         from extensions import db
         from models import Article, Source
 
@@ -30,13 +29,11 @@ class TestArticleVersioning:
         db.session.add(article)
         db.session.commit()
 
-        # Simulate admin edit: modify final_article but not original_ai_article
         updated = json.loads(article.final_article)
         updated["headline"] = "Human Edited"
         article.final_article = json.dumps(updated)
         db.session.commit()
 
-        # Reload from DB
         fresh = db.session.get(Article, article.id)
         final = json.loads(fresh.final_article)
         original = json.loads(fresh.original_ai_article)
@@ -45,7 +42,6 @@ class TestArticleVersioning:
         assert original["headline"] == "AI Generated"
 
     def test_finalize_sets_original_ai(self, app):
-        """_finalize should set original_ai_article from draft."""
         from extensions import db
         from models import Article, Source
         from tasks.pipeline import _finalize
@@ -76,8 +72,6 @@ class TestArticleVersioning:
 
 
 class TestFindRelatedArticles:
-    """Test the unified find_related_articles_dicts function."""
-
     def test_returns_empty_for_no_topics(self, app):
         from services.related import find_related_articles_dicts
 

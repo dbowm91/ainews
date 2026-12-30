@@ -162,7 +162,7 @@ def sanitize_html(html: str) -> str:
         return html
     result = "".join(parser.result)
     for pat in _JAVASCRIPT_PATTERNS:
-        result = re.sub(rf'href\s*=\s*["\']?{re.escape(pat)}[^"\']*["\']?', f'href="#"', result, flags=re.IGNORECASE)
+        result = re.sub(rf'href\s*=\s*["\']?{re.escape(pat)}[^"\']*["\']?', 'href="#"', result, flags=re.IGNORECASE)
     return result
 
 

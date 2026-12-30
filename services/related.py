@@ -13,11 +13,7 @@ _RELATED_CANDIDATE_LIMIT = int(os.environ.get("RELATED_CANDIDATE_LIMIT", "50"))
 
 
 def find_related_articles_cached(article, limit: int = 5) -> list:
-    """Cached wrapper for find_related_articles with 600s TTL.
-
-    Uses cache key pub:related:{article_id}.
-    Returns Article ORM objects.
-    """
+    """Return related Article objects via the response cache with a 600s TTL."""
     from sqlalchemy.orm import joinedload
 
     from extensions import db
@@ -52,10 +48,7 @@ def find_related_articles_cached(article, limit: int = 5) -> list:
 
 
 def find_related_articles(article, limit: int = 5):
-    """Find related articles using scored matching (used by public article pages).
-
-    Returns Article ORM objects.
-    """
+    """Return related published Article objects using scored matching."""
     from sqlalchemy import func
     from sqlalchemy.orm import joinedload
 
@@ -126,22 +119,19 @@ def find_related_articles(article, limit: int = 5):
     for cand in candidates:
         score = 0.0
 
-        # Topic match (heaviest weight)
         if cand.category and article.category and cand.category == article.category:
             score += 3.0
 
-        # Tag overlap (already pushed to SQL, but need count for scoring)
+        # Tag overlap is prefiltered in SQL; count shared tags for scoring.
         if article_tag_ids:
             cand_tag_ids = {t.id for t in cand.tags} if cand.tags else set()  # type: ignore[attr-defined]
             shared_tags = len(article_tag_ids & cand_tag_ids)
             score += shared_tags * 2.0
 
-        # Keyword overlap in titles
         cand_words = _extract_keywords(cand.original_title or "")
         overlap = len(article_words & cand_words)
         score += overlap * 0.5
 
-        # Impact boost — high-impact articles are more relevant
         if cand.impact_score and cand.impact_score >= 75:
             score += 1.0
 
@@ -155,12 +145,7 @@ def find_related_articles(article, limit: int = 5):
 def find_related_articles_dicts(
     topics: list[str], exclude_id: int, limit: int = 5,
 ) -> list[dict]:
-    """Find related articles using scored matching (used by pipeline researcher).
-
-    Returns list of dicts compatible with the research prompt builder.
-    Uses the same scoring algorithm as find_related_articles but takes
-    topics list instead of an Article object.
-    """
+    """Return related article dicts for the pipeline researcher, scored by topic and keywords."""
     from sqlalchemy.orm import joinedload
 
     from extensions import db
@@ -192,15 +177,12 @@ def find_related_articles_dicts(
     for cand in candidates:
         score = 0.0
 
-        # Topic match
         if cand.category and cand.category.lower() in topic_set:
             score += 3.0
 
-        # Impact boost
         if cand.impact_score and cand.impact_score >= 75:
             score += 1.0
 
-        # Keyword overlap with topics
         cand_words = _extract_keywords(cand.original_title or "")
         topic_words = _extract_keywords(" ".join(topics))
         overlap = len(cand_words & topic_words)

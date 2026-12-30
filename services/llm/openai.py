@@ -109,11 +109,8 @@ class OpenAIProvider(BaseLLMProvider):
         self.reasoning_effort = cfg.reasoning_effort
         self.timeout_seconds = cfg.timeout_seconds
         self.retry_attempts = cfg.retry_attempts
-        # A provider declared local may live on loopback or a private
-        # network -- a local inference server, for instance. The SSRF guard
-        # blocks those addresses by design, so it is relaxed for a provider
-        # the operator has explicitly marked local. Everything else about
-        # the URL is still checked.
+        # A local provider may live on loopback or a private network, which the
+        # SSRF guard blocks by design; relax it only for operator-marked local URLs.
         validate_url_safe(cfg.base_url, allow_private=cfg.local)
         self._client_kwargs = {
             # The OpenAI SDK refuses to start without a credential. A local
@@ -305,10 +302,8 @@ class OpenAIProvider(BaseLLMProvider):
                 f"OpenAI-compatible provider {self.provider_id} reached the structured output limit",
                 finish_reason=finish_reason,
             )
-        # Some OpenAI-compatible reasoning models put their completed JSON in
-        # reasoning_content. Only accept that fallback after a normal stop;
-        # length-terminated responses were rejected above, and the JSON is
-        # still parsed and validated by chat_structured before use.
+        # Some reasoning models return completed JSON in reasoning_content; only
+        # accept it after a normal stop and let chat_structured validate it.
         content = _message_text(choice.message)
         if not content.strip():
             raise ProviderResponseIncompleteError(

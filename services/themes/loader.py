@@ -1,18 +1,9 @@
 """Runtime theme registry loading.
 
-This module is the single bridge between the pure :mod:`services.themes`
-package and Flask's application factory. It exposes three entry points:
-
-- :func:`load_bundle_from_resources` — read packaged themes from
-  ``resources/themes/``;
-- :func:`build_settings_from_config` — translate Flask / env config into a
-  :class:`~services.themes.registry.RegistryBuildSettings`;
-- :func:`build_app_registry` — build a registry for a running Flask app and
-  attach it via ``app.extensions['theme_registry']``.
-
-The loader is intentionally thin. Anything that imports from ``flask`` should
-live here rather than inside ``registry.py`` so the package remains
-independently testable.
+Single bridge between the pure ``services.themes`` package and Flask's
+application factory: read packaged themes, translate app config, and attach
+the registry at ``app.extensions['theme_registry']``. Keep Flask imports here
+so the package remains independently testable.
 """
 
 from __future__ import annotations
@@ -48,12 +39,7 @@ _MANIFEST_NAME: str = "manifest.json"
 def _bundled_files_via_importlib(
     manifest_entries: list[BundledThemeEntry],
 ) -> dict[str, bytes]:
-    """Read bundled theme files via ``importlib.resources``.
-
-    The returned mapping is keyed by ``source_filename`` exactly as it appears
-    in the manifest, so the loader doesn't care whether the filesystem layout
-    matches the manifest's filenames byte-for-byte.
-    """
+    """Read bundled theme files via ``importlib.resources``, keyed by manifest filename."""
     files: dict[str, bytes] = {}
     try:
         traversable = importlib.resources.files(_BUNDLED_PACKAGE)
@@ -111,14 +97,9 @@ def load_bundled_manifest(
 ) -> tuple[ThemeManifest, list[ThemeDiagnostic]]:
     """Load the bundled theme manifest from the installed package.
 
-    Tries ``importlib.resources`` first (works in wheel installs and Docker
-    release artifacts), then falls back to a filesystem path for editable
-    installs.
-
-    Returns:
-        Tuple ``(manifest, diagnostics)``. ``diagnostics`` is empty when the
-        manifest is found; an empty manifest with a diagnostic is returned
-        when the manifest itself is missing.
+    Tries ``importlib.resources`` first, then a filesystem fallback for
+    editable installs. Returns ``(manifest, diagnostics)``; a missing or
+    invalid manifest yields an empty manifest plus a diagnostic.
     """
     diagnostics: list[ThemeDiagnostic] = []
 
@@ -238,12 +219,10 @@ def load_bundled_manifest(
 def load_bundle_from_resources(
     theme_dir: Path | None = None,
 ) -> tuple[BundleLocation | None, list[ThemeDiagnostic]]:
-    """Read bundled themes + manifest from the installed package.
+    """Read bundled themes and manifest from the installed package.
 
-    Returns a :class:`BundleLocation` suitable for :func:`build_registry`, or
-    ``None`` when the manifest is unusable. Diagnostics capture per-file
-    problems; missing files are silently logged because the manifest lists
-    the canonical set and CI validates it.
+    Returns a ``BundleLocation`` for ``build_registry``, or ``None`` when the
+    manifest is unusable; per-file problems are recorded as diagnostics.
     """
     manifest, manifest_diags = load_bundled_manifest(theme_dir)
     if not manifest.entries:
@@ -281,12 +260,7 @@ def load_bundle_from_resources(
 
 
 def build_settings_from_config(config: Mapping[str, object]) -> RegistryBuildSettings:
-    """Translate Flask / environment config into registry settings.
-
-    Args:
-        config: Mapping-like object providing ``cfg.get("KEY", default)``.
-            Typically a Flask ``app.config`` or a plain dict.
-    """
+    """Translate Flask or environment config into ``RegistryBuildSettings``."""
     enabled = bool(config.get("THEMES_ENABLED", True))
     custom_dir_raw = str(config.get("THEMES_CUSTOM_DIR", "") or "").strip()
     custom_dir = Path(custom_dir_raw).expanduser() if custom_dir_raw else None
@@ -304,12 +278,7 @@ def _log_diagnostics(
     name: str,
     diagnostics: RegistryDiagnostics,
 ) -> None:
-    """Log registry diagnostics in a structured way.
-
-    Errors are logged at ``warning`` because the registry remains usable
-    via the emergency fallback even when individual themes or the manifest
-    fail. We never abort startup from the theme subsystem.
-    """
+    """Log registry diagnostics; errors warn because the emergency fallback keeps startup usable."""
     for diag in diagnostics.diagnostics:
         message = f"[themes] {diag.code}: {diag.message}"
         if diag.severity == Severity.ERROR:
@@ -336,18 +305,15 @@ def build_app_registry(
     app: "Flask",
     theme_dir: Path | None = None,
 ) -> ThemeRegistry:
-    """Build and attach a :class:`ThemeRegistry` to ``app``.
+    """Build the theme registry and attach it to ``app.extensions``.
 
-    The registry is accessible at ``app.extensions['theme_registry']`` and
-    also via :func:`get_app_registry`. Bundled themes are loaded from the
-    installed package; operators may configure a custom directory via
-    ``THEMES_CUSTOM_DIR`` in the Flask config.
+    Bundled themes come from the installed package; ``THEMES_CUSTOM_DIR`` may
+    add an operator-provided directory.
     """
     bundle, bundle_diags = load_bundle_from_resources(theme_dir)
     settings = build_settings_from_config(app.config)
     registry, build_diags = build_registry(bundled=bundle, settings=settings)
 
-    # Surface bundle-loading diagnostics so operators see them.
     for diag in bundle_diags:
         if diag.severity == Severity.ERROR:
             logger.warning("[themes] %s: %s", diag.code, diag.message)
@@ -356,7 +322,6 @@ def build_app_registry(
 
     _log_diagnostics("registry", build_diags)
 
-    # Filter to non-emergency themes for the summary.
     themes_total = len([t for t in registry.themes.values() if t.origin.kind != "emergency"])
     logger.info(
         "Theme registry built: %d bundled/external themes, default dark=%s, default light=%s",

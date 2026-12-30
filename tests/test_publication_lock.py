@@ -1,20 +1,8 @@
 """Regression tests for the publication lock.
 
-Publication used to do three things in one transaction: it marked the article
-as done, it asked the model for the trend memory, and it wrote the answer
-away. The middle step is an LLM request, and a local model can take minutes
-to answer one.
-
-The write lock was therefore taken before the request went out and held for
-the whole of it. A local model that took longer than the task's time limit
-killed the task mid-request, and the killed worker left the lock held
-behind it. Every other writer then blocked on the database — including the
-beat task that would have drained the queue.
-
-The rule these tests pin down: **the publication is committed before the
-model is asked anything, and the model call never runs with a transaction
-open.** The response is buffered in memory and written in one short
-transaction once it is complete.
+Publication commits before the model is asked anything, and the model call
+never runs with a transaction open. The trend-memory proposal runs out of
+band so a slow local model cannot hold the database write lock.
 """
 
 from __future__ import annotations
@@ -66,8 +54,30 @@ def published_article(app, create_article):
         status="verified",
         content_digest="e" * 64,
         payload={
-            "sources": [{"evidence_source_id": "ev_1", "retrieval_status": "retrieved", "url": "https://source.example/release", "excerpt": "The release notes state the version is 3.2."}],
-            "claims": [{"claim_id": "c1", "claim": "Version 3.2 is stated in the release notes.", "status": "primary_supported", "publish_allowed": True, "independent_origin_count": 0, "supports": [{"evidence_source_id": "ev_1", "span": "The release notes state the version is 3.2."}], "contradicts": []}],
+            "sources": [
+                {
+                    "evidence_source_id": "ev_1",
+                    "retrieval_status": "retrieved",
+                    "url": "https://source.example/release",
+                    "excerpt": "The release notes state the version is 3.2.",
+                }
+            ],
+            "claims": [
+                {
+                    "claim_id": "c1",
+                    "claim": "Version 3.2 is stated in the release notes.",
+                    "status": "primary_supported",
+                    "publish_allowed": True,
+                    "independent_origin_count": 0,
+                    "supports": [
+                        {
+                            "evidence_source_id": "ev_1",
+                            "span": "The release notes state the version is 3.2.",
+                        }
+                    ],
+                    "contradicts": [],
+                }
+            ],
         },
     ))
     digest = hashlib.sha256(final_article.encode("utf-8")).hexdigest()
@@ -120,13 +130,7 @@ class TestTheModelCallNeverHoldsTheLock:
     def test_the_publication_is_durable_while_the_model_waits(
         self, app, published_article, monkeypatch
     ):
-        """The article must survive a rollback taken after the request.
-
-        A rollback undoes everything that is still pending. If the
-        publication were still pending when the model was asked, the
-        rollback would take it with it, and a task killed mid-request would
-        leave the article unpublished and the database locked.
-        """
+        """A rollback after the request must not undo the publication."""
         from extensions import db
         from models import Article
         from services import trend_memory
@@ -248,7 +252,6 @@ class TestPublicationCommitsBeforeTheSlowWork:
     def test_a_provider_failure_does_not_break_publication(
         self, app, published_article, monkeypatch
     ):
-        """A model that errors out must not take the publication with it."""
         from extensions import db
         from models import Article
         from services import trend_memory
@@ -327,11 +330,8 @@ class TestTheProposalHasItsOwnTask:
         observed = {}
 
         def _fake_call(draft, topics, summary, engagement_info=""):
-            # The session that matters is the one the task is using. A Celery
-            # task runs under its own app context (FlaskTask pushes one), so
-            # it may well have its own session -- the fixture's session is
-            # not necessarily the task's session, and its state says nothing
-            # about whether the task is holding a lock.
+            # Celery runs the task in its own app context, so the fixture's
+            # session does not reveal whether the task holds a write lock.
             from extensions import db
 
             observed["in_transaction"] = db.session().in_transaction()

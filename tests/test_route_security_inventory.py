@@ -1,10 +1,6 @@
-"""Comprehensive URL map inventory verifying auth classification on every registered route.
+"""URL map inventory verifying auth classification on every registered route.
 
-Complements test_admin_route_auth.py by:
-- Discovering routes dynamically via url_map (not hardcoded endpoint names)
-- Testing all HTTP methods on key endpoints
-- Verifying redirect vs JSON denial behavior
-- Checking blueprint prefix consistency
+Complements test_admin_route_auth.py by discovering routes from url_map.
 """
 
 import pytest

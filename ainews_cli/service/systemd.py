@@ -29,7 +29,6 @@ def render_unit(spec: ServiceUnitSpec) -> RenderedUnit:
     """Render a ServiceUnitSpec into a systemd unit file content string."""
     sections: list[str] = []
 
-    # [Unit] section
     unit_lines: list[str] = []
     unit_lines.append(f"Description={spec.description}")
     if spec.documentation:
@@ -40,7 +39,6 @@ def render_unit(spec: ServiceUnitSpec) -> RenderedUnit:
     _append_directives(unit_lines, "BindsTo", spec.binds_to)
     sections.append("[Unit]\n" + "\n".join(unit_lines))
 
-    # [Service] section
     svc_lines: list[str] = []
     svc_lines.append("Type=simple")
     svc_lines.append(f"ExecStart={spec.exec_start}")
@@ -64,39 +62,32 @@ def render_unit(spec: ServiceUnitSpec) -> RenderedUnit:
     svc_lines.append(f"StandardError={spec.standard_error}")
     if spec.syslog_identifier:
         svc_lines.append(f"SyslogIdentifier={spec.syslog_identifier}")
-    # Hardening
     svc_lines.append(f"NoNewPrivileges={_systemd_bool(spec.no_new_privileges)}")
     svc_lines.append(f"PrivateTmp={_systemd_bool(spec.private_tmp)}")
     if spec.protect_system:
         svc_lines.append(f"ProtectSystem={spec.protect_system}")
     svc_lines.append(f"ProtectHome={_systemd_bool(spec.protect_home)}")
     svc_lines.append(f"UMask={spec.umask}")
-    # Capability management
     if spec.capability_bounding_set is not None:
         svc_lines.append(f"CapabilityBoundingSet={spec.capability_bounding_set}")
     if spec.ambient_capabilities:
         svc_lines.append(f"AmbientCapabilities={spec.ambient_capabilities}")
-    # Namespace restrictions
     if spec.restrict_namespaces:
         svc_lines.append("RestrictNamespaces=true")
     if spec.restrict_realtime:
         svc_lines.append("RestrictRealtime=true")
     if spec.restrict_suidsgid:
         svc_lines.append("RestrictSUIDSGID=true")
-    # Memory and personality
     if spec.memory_deny_write_execute:
         svc_lines.append("MemoryDenyWriteExecute=true")
     if spec.lock_personality:
         svc_lines.append("LockPersonality=true")
     if spec.system_call_architectures:
         svc_lines.append(f"SystemCallArchitectures={spec.system_call_architectures}")
-    # Network restrictions
     if spec.private_network:
         svc_lines.append("PrivateNetwork=true")
-    # Device restrictions
     if spec.private_devices:
         svc_lines.append("PrivateDevices=true")
-    # Kernel protection
     if spec.protect_kernel_tunables:
         svc_lines.append("ProtectKernelTunables=true")
     if spec.protect_kernel_modules:
@@ -105,15 +96,12 @@ def render_unit(spec: ServiceUnitSpec) -> RenderedUnit:
         svc_lines.append("ProtectControlGroups=true")
     if spec.protect_clock:
         svc_lines.append("ProtectClock=true")
-    # Address families
     if spec.restrict_address_families:
         svc_lines.append(f"RestrictAddressFamilies={spec.restrict_address_families}")
-    # System call filter
     if spec.system_call_filter:
         svc_lines.append(f"SystemCallFilter={spec.system_call_filter}")
     sections.append("[Service]\n" + "\n".join(svc_lines))
 
-    # [Install] section
     install_lines: list[str] = []
     install_lines.append(f"WantedBy={spec.wanted_by}")
     sections.append("[Install]\n" + "\n".join(install_lines))

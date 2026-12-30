@@ -62,14 +62,7 @@ def search_analytics():
 def search_articles():
     """Search articles with optional hybrid mode for admin.
 
-    Query params:
-        q: Search query string (required)
-        mode: Search mode - "fts" or "hybrid" (default "fts")
-        category: Optional category filter
-        page: Page number (default 1)
-        per_page: Results per page (default 20, max 100)
-
-    Returns: SearchPage with items, total, page, per_page, vector_available
+    ``q`` is required; ``mode`` is ``fts`` or ``hybrid``; results paginate up to 100 per page.
     """
     from services.search.hybrid import search_articles
 

@@ -11,10 +11,9 @@ VERIFY_SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "verify_bac
 
 
 def _required_tables() -> list[str]:
-    """Read the required table list straight from the verification script.
+    """Read the required table list from the verification script.
 
-    Deriving the list keeps the fixture and the script from drifting apart
-    when a table is added to the schema.
+    Deriving it prevents the fixture and script from drifting apart.
     """
     script = VERIFY_SCRIPT.read_text(encoding="utf-8")
     match = re.search(r"REQUIRED_TABLES=\((.*?)\)", script, re.DOTALL)

@@ -5,10 +5,8 @@ from unittest.mock import MagicMock, patch
 
 
 class TestRunSubagent:
-    """Test run_subagent function."""
 
     def test_run_subagent_disabled_returns_fallback(self, app):
-        """When subagent is disabled, returns fallback response."""
         with app.app_context():
             with patch("services.subagent.resolve_subagent_config") as mock_resolve:
                 from schemas.llm_responses import SubagentResponse
@@ -30,7 +28,6 @@ class TestRunSubagent:
                 assert result.used_fallback is True
 
     def test_run_subagent_success(self, app):
-        """When subagent succeeds, returns synthesis."""
         with app.app_context():
             mock_provider = MagicMock()
             mock_response = MagicMock()
@@ -71,7 +68,6 @@ class TestRunSubagent:
                         assert result.used_fallback is False
 
     def test_run_subagent_failure_returns_fallback(self, app):
-        """When subagent call fails, returns fallback response."""
         with app.app_context():
             from services.llm.errors import ProviderServerError
 
@@ -115,7 +111,6 @@ class TestRunSubagent:
                         assert "research" in result.fallback_stages
 
     def test_run_subagent_with_article_id(self, app):
-        """article_id parameter is passed through to logging."""
         with app.app_context():
             mock_provider = MagicMock()
             mock_response = MagicMock()
@@ -157,7 +152,6 @@ class TestRunSubagent:
                         assert any("subagent.complete" in str(e) for e in events)
 
     def test_run_subagent_emits_metrics(self, app):
-        """Subagent calls emit success/failure metrics."""
         with app.app_context():
             mock_provider = MagicMock()
             mock_response = MagicMock()
@@ -259,7 +253,6 @@ class TestRunSubagent:
                         assert mock_provider.chat_structured.call_count == 3
 
     def test_run_subagent_no_retry_on_auth_error(self, app):
-        """Subagent does not retry on AuthError."""
         with app.app_context():
             from services.llm.errors import AuthError
 
@@ -303,7 +296,6 @@ class TestRunSubagent:
                         assert mock_provider.chat_structured.call_count == 1
 
     def test_run_subagent_template_missing_key_returns_fallback(self, app):
-        """When template has missing key, returns fallback."""
         with app.app_context():
             with patch("services.subagent.resolve_subagent_config") as mock_resolve:
                 from schemas.pipeline import SubagentStageConfig
@@ -329,7 +321,6 @@ class TestRunSubagent:
                 assert result.used_fallback is True
 
     def test_run_subagent_provider_timeout_error_retries(self, app):
-        """Retry on ProviderTimeoutError."""
         with app.app_context():
             from services.llm.errors import ProviderTimeoutError
 
@@ -370,7 +361,6 @@ class TestRunSubagent:
                     assert mock_provider.chat_structured.call_count == 2
 
     def test_run_subagent_connection_error_retries(self, app):
-        """Retry on ConnectionError."""
         with app.app_context():
             mock_provider = MagicMock()
             mock_response = MagicMock()
@@ -410,10 +400,8 @@ class TestRunSubagent:
 
 
 class TestResolveSubagentConfig:
-    """Test resolve_subagent_config function."""
 
     def test_resolve_disabled_subagent(self, app):
-        """Disabled subagent returns disabled config."""
         with app.app_context():
             with patch("schemas.pipeline.load_pipeline_config") as mock_load:
                 mock_config = MagicMock()
@@ -428,7 +416,6 @@ class TestResolveSubagentConfig:
                 assert result.enabled is False
 
     def test_resolve_enabled_subagent_with_defaults(self, app):
-        """Enabled subagent uses role defaults when provider/model not set."""
         with app.app_context():
             with patch("schemas.pipeline.load_pipeline_config") as mock_load:
                 with patch("schemas.pipeline.get_role_config") as mock_get_role:
@@ -488,7 +475,6 @@ class TestResolveSubagentConfig:
                     assert result.model == "researcher-model"
 
     def test_resolve_enabled_subagent_with_custom_settings(self, app):
-        """Enabled subagent uses its own provider/model when set."""
         with app.app_context():
             with patch("schemas.pipeline.load_pipeline_config") as mock_load:
                 mock_config = MagicMock()
@@ -519,7 +505,6 @@ class TestResolveSubagentConfig:
                 assert result.task_template == "prompts/custom.txt"
 
     def test_resolve_subagent_config_passes_max_retries_and_retry_delay(self, app):
-        """resolve_subagent_config passes max_retries and retry_delay to SubagentStageConfig."""
         with app.app_context():
             with patch("schemas.pipeline.load_pipeline_config") as mock_load:
                 with patch("schemas.pipeline.get_role_config") as mock_get_role:
@@ -545,7 +530,6 @@ class TestResolveSubagentConfig:
 
 
 class TestGetSubagentProviderAndConfig:
-    """Test _get_subagent_provider_and_config function."""
 
     def test_uses_stage_config_provider_model(self, app):
         with app.app_context():

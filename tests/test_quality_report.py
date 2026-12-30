@@ -16,10 +16,7 @@ from services.quality_report import (
 
 
 class TestParseFinalArticle:
-    """Tests for _parse_final_article function."""
-
     def test_valid_article_returns_parsed(self, app):
-        """Returns parsed dict for valid final_article JSON."""
         with app.app_context():
             article_data = '{"headline": "Test", "tldr": "Summary", "body": "Content."}'
             parsed, findings = _parse_final_article(article_data)
@@ -28,7 +25,6 @@ class TestParseFinalArticle:
             assert len(findings) == 0
 
     def test_invalid_json_returns_error_finding(self, app):
-        """Returns schema_error finding for invalid JSON."""
         with app.app_context():
             parsed, findings = _parse_final_article("not valid json")
             assert parsed is None
@@ -37,14 +33,12 @@ class TestParseFinalArticle:
             assert findings[0].severity == "error"
 
     def test_empty_string_returns_error_finding(self, app):
-        """Returns error finding for empty final_article."""
         with app.app_context():
             parsed, findings = _parse_final_article("")
             assert parsed is None
             assert any(f.code == "schema_error" for f in findings)
 
     def test_missing_required_fields_returns_error_finding(self, app):
-        """Returns schema errors for missing required fields."""
         with app.app_context():
             parsed, findings = _parse_final_article('{"headline": "Test"}')
             assert len(findings) > 0
@@ -52,10 +46,7 @@ class TestParseFinalArticle:
 
 
 class TestVerifyCitations:
-    """Tests for _verify_citations function."""
-
     def test_citation_url_in_research_brief_passes(self, app):
-        """Citation with URL in research_brief.external_sources passes."""
         with app.app_context():
             parsed = {
                 "citations": [{"title": "Source", "url": "https://example.com/news"}],
@@ -72,7 +63,6 @@ class TestVerifyCitations:
             assert len(findings) == 0
 
     def test_citation_url_in_original_url_passes(self, app):
-        """Citation with URL matching article original_url passes."""
         with app.app_context():
             parsed = {
                 "citations": [{"title": "Original", "url": "https://example.com/article"}],
@@ -82,7 +72,6 @@ class TestVerifyCitations:
             assert len(findings) == 0
 
     def test_citation_url_in_existing_citations_passes(self, app):
-        """Citation with URL in existing Citation rows passes."""
         with app.app_context():
             parsed = {
                 "citations": [{"title": "Ref", "url": "https://example.com/ref"}],
@@ -93,7 +82,6 @@ class TestVerifyCitations:
             assert len(findings) == 0
 
     def test_unknown_citation_url_creates_warning(self, app):
-        """Citation URL not in research/original/citations creates warning."""
         with app.app_context():
             parsed = {
                 "citations": [{"title": "Unknown", "url": "https://unknown.com/article"}],
@@ -105,7 +93,6 @@ class TestVerifyCitations:
             assert findings[0].severity == "warning"
 
     def test_citation_without_url_creates_warning(self, app):
-        """Citation without URL creates missing_citation warning."""
         with app.app_context():
             parsed = {
                 "citations": [{"title": "No URL"}],
@@ -117,10 +104,7 @@ class TestVerifyCitations:
 
 
 class TestCheckUnsupportedClaims:
-    """Tests for _check_unsupported_claims function."""
-
     def test_claim_with_matching_key_claim_passes(self, app):
-        """Numeric/date claim with overlapping key claim source does not flag."""
         with app.app_context():
             from schemas.llm_responses import ResearchBrief, KeyClaim, ExternalSource
 
@@ -149,7 +133,6 @@ class TestCheckUnsupportedClaims:
             assert len(findings) == 0
 
     def test_numeric_claim_without_source_creates_finding(self, app):
-        """Numeric claim without overlapping key claim creates warning."""
         with app.app_context():
             from schemas.llm_responses import ResearchBrief, KeyClaim
 
@@ -177,10 +160,7 @@ class TestCheckUnsupportedClaims:
 
 
 class TestCheckDirectQuotes:
-    """Tests for _check_direct_quotes function."""
-
     def test_quote_in_direct_quotes_passes(self, app):
-        """Quote text matching direct_quotes does not flag."""
         with app.app_context():
             from schemas.llm_responses import ResearchBrief, DirectQuote
 
@@ -205,7 +185,6 @@ class TestCheckDirectQuotes:
             assert len(findings) == 0
 
     def test_quote_not_in_direct_quotes_creates_finding(self, app):
-        """Quote text not in direct_quotes creates warning."""
         with app.app_context():
             from schemas.llm_responses import ResearchBrief, DirectQuote
 
@@ -231,7 +210,6 @@ class TestCheckDirectQuotes:
             assert findings[0].code == "quote_mismatch"
 
     def test_no_direct_quotes_no_findings(self, app):
-        """Article without quotes returns no findings."""
         with app.app_context():
             parsed = {"body": "This is regular content without quotes."}
             findings = _check_direct_quotes(parsed, None)
@@ -239,10 +217,7 @@ class TestCheckDirectQuotes:
 
 
 class TestBuildQualityReport:
-    """Tests for build_quality_report function."""
-
     def test_valid_article_with_matching_citation_passes(self, app, create_article):
-        """Valid article with citation in research passes quality."""
         with app.app_context():
             article = create_article(
                 final_article=json.dumps({
@@ -281,7 +256,6 @@ class TestBuildQualityReport:
             assert len(result.findings) == 0
 
     def test_invalid_final_article_json_creates_schema_finding(self, app, create_article):
-        """Invalid JSON in final_article creates schema_error finding."""
         with app.app_context():
             article = create_article(
                 final_article="not valid json",
@@ -300,7 +274,6 @@ class TestBuildQualityReport:
             assert any(f.code == "schema_error" for f in result.findings)
 
     def test_unknown_citation_url_creates_finding_and_lowers_score(self, app, create_article):
-        """Citation URL not in research creates warning and lowers citation_score."""
         with app.app_context():
             article = create_article(
                 final_article=json.dumps({
@@ -335,10 +308,7 @@ class TestBuildQualityReport:
 
 
 class TestPersistQualityReport:
-    """Tests for persist_quality_report function."""
-
     def test_persists_quality_report_to_db(self, app, create_article):
-        """persist_quality_report saves report to database."""
         with app.app_context():
             from models import QualityReport
 
@@ -365,10 +335,7 @@ class TestPersistQualityReport:
 
 
 class TestArticlePassesQuality:
-    """Tests for article_passes_quality function."""
-
     def test_returns_true_for_passing_result(self, app):
-        """Returns True when all thresholds pass and no error findings."""
         with app.app_context():
             result = QualityReportResult(
                 overall_score=0.8,
@@ -386,7 +353,6 @@ class TestArticlePassesQuality:
             assert article_passes_quality(result) is True
 
     def test_returns_false_for_error_finding(self, app):
-        """Returns False when there are error-level findings."""
         with app.app_context():
             result = QualityReportResult(
                 overall_score=0.8,
@@ -412,7 +378,6 @@ class TestArticlePassesQuality:
             assert article_passes_quality(result) is False
 
     def test_respects_custom_thresholds(self, app):
-        """Respects custom QualityThresholds settings."""
         with app.app_context():
             from services.quality_report import QualityThresholds
 

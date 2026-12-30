@@ -1,8 +1,5 @@
 """Test data factories for creating test fixtures."""
 
-# ---------------------------------------------------------------------------
-# Module setup
-# ---------------------------------------------------------------------------
 import json
 import secrets
 import uuid
@@ -18,15 +15,10 @@ _UNSET = object()
 
 
 def _next_id() -> int:
-    """Get next unique ID for test data."""
     global _counter
     _counter += 1
     return _counter
 
-
-# ---------------------------------------------------------------------------
-# Source factory
-# ---------------------------------------------------------------------------
 
 
 def create_source(
@@ -37,19 +29,7 @@ def create_source(
     feed_url: str = "",
     active: bool = True,
 ) -> Source:
-    """Create a test source.
-
-    Args:
-        source_key: Unique identifier for the source
-        name: Human-readable source name
-        source_type: Source type (e.g., "rss", "api")
-        url: Source website URL
-        feed_url: Feed URL
-        active: Whether the source is active
-
-    Returns:
-        The created Source instance
-    """
+    """Create and flush a source for tests."""
     source = Source(
         source_key=source_key,
         name=name,
@@ -62,10 +42,6 @@ def create_source(
     db.session.flush()
     return source
 
-
-# ---------------------------------------------------------------------------
-# Article factory
-# ---------------------------------------------------------------------------
 
 
 def create_article(
@@ -87,34 +63,15 @@ def create_article(
     selector_result: Optional[dict] = None,
     draft_article: Optional[str] = None,
 ) -> Article:
-    """Create a test article.
+    """Create and flush a test article.
 
-    Args:
-        source: Source instance (mutually exclusive with source_id)
-        source_id: Source ID (mutually exclusive with source)
-        pipeline_status: Pipeline status
-        category: Article category
-        impact_score: Impact score (0-100)
-        original_title: Original article title
-        original_url: Original article URL
-        external_id: External ID from source (auto-generated if None)
-        final_article: Final article JSON
-        extracted_text: Extracted text content
-        created_at: Creation timestamp
-        short_id: Short ID for URL shortening (auto-generated if None)
-        research_brief: Research brief JSON string
-        topics: List of topic strings
-        published_at: Publication timestamp
-        selector_result: Selector stage result JSON
-        draft_article: Draft article content
-
-    Returns:
-        The created Article instance
+    ``source`` and ``source_id`` are mutually exclusive; if neither is
+    given a default source is created. ``external_id`` and ``short_id``
+    are generated when omitted.
     """
     if source:
         source_id = source.id
     elif source_id is None:
-        # Create a default source if none provided
         src = create_source()
         source_id = src.id
 
@@ -145,21 +102,9 @@ def create_article(
     return article
 
 
-# ---------------------------------------------------------------------------
-# Tag factory
-# ---------------------------------------------------------------------------
-
 
 def create_tag(name: str = "test-tag", slug: Optional[str] = None) -> Tag:
-    """Create a test tag.
-
-    Args:
-        name: Tag name
-        slug: Tag slug (defaults to lowercase name)
-
-    Returns:
-        The created Tag instance
-    """
+    """Create and flush a tag; slug defaults to slugify(name)."""
     from models import slugify
 
     if slug is None:
@@ -171,10 +116,6 @@ def create_tag(name: str = "test-tag", slug: Optional[str] = None) -> Tag:
     return tag
 
 
-# ---------------------------------------------------------------------------
-# Subscriber factory
-# ---------------------------------------------------------------------------
-
 
 def create_subscriber(
     email: Optional[str] = None,
@@ -184,19 +125,10 @@ def create_subscriber(
     confirmed_at: Optional[datetime] | object = _UNSET,
     verification_token: Optional[str] = None,
 ) -> Subscriber:
-    """Create a test subscriber.
+    """Create and flush a subscriber.
 
-    Args:
-        email: Subscriber email (auto-generated if None)
-        newsletter_type: Newsletter type
-        active: Whether subscription is active
-        unsubscribe_token: Unsubscribe token (auto-generated if None)
-        confirmed_at: Verification timestamp. Omit it for a verified subscriber or
-            pass None for an unverified subscriber.
-        verification_token: Verification token (auto-generated if unverified)
-
-    Returns:
-        The created Subscriber instance
+    Omit ``confirmed_at`` for a verified subscriber, or pass ``None`` for
+    an unverified one.
     """
     if email is None:
         email = f"test-{_next_id()}@example.com"
@@ -220,10 +152,6 @@ def create_subscriber(
     return subscriber
 
 
-# ---------------------------------------------------------------------------
-# Newsletter factory
-# ---------------------------------------------------------------------------
-
 
 def create_newsletter(
     newsletter_type: str = "main",
@@ -233,19 +161,7 @@ def create_newsletter(
     recipients: int = 0,
     sent_at: Optional[datetime] = None,
 ) -> Newsletter:
-    """Create a test newsletter.
-
-    Args:
-        newsletter_type: Newsletter type
-        subject: Newsletter subject
-        html_content: Newsletter HTML content
-        article_count: Number of articles
-        recipients: Number of recipients
-        sent_at: Sent timestamp
-
-    Returns:
-        The created Newsletter instance
-    """
+    """Create and flush a newsletter."""
     newsletter = Newsletter(
         newsletter_type=newsletter_type,
         subject=subject,
@@ -259,10 +175,6 @@ def create_newsletter(
     return newsletter
 
 
-# ---------------------------------------------------------------------------
-# Pipeline run factories
-# ---------------------------------------------------------------------------
-
 
 def create_pipeline_run(
     task_id: str = "test-task-123",
@@ -270,17 +182,7 @@ def create_pipeline_run(
     status: str = "running",
     triggered_by: str = "manual",
 ) -> PipelineRun:
-    """Create a test pipeline run.
-
-    Args:
-        task_id: Celery task ID
-        run_type: Run type ("crawl" or "newsletter")
-        status: Run status
-        triggered_by: How the run was triggered
-
-    Returns:
-        The created PipelineRun instance
-    """
+    """Create and flush a pipeline run."""
     run = PipelineRun(
         task_id=task_id,
         run_type=run_type,
@@ -292,21 +194,9 @@ def create_pipeline_run(
     return run
 
 
-# ---------------------------------------------------------------------------
-# Batch article helpers
-# ---------------------------------------------------------------------------
-
 
 def seed_articles(count: int = 5, **kwargs) -> list[Article]:
-    """Create multiple test articles at once.
-
-    Args:
-        count: Number of articles to create
-        **kwargs: Additional arguments passed to create_article
-
-    Returns:
-        List of created Article instances
-    """
+    """Create several flushed articles with unique titles and external IDs."""
     batch_id = _next_id()
     articles = []
     for i in range(count):
@@ -327,18 +217,7 @@ def create_pipeline_run_with_logs(
     triggered_by: str = "manual",
     article: Optional[Article] = None,
 ) -> PipelineRun:
-    """Create a test pipeline run with associated logs.
-
-    Args:
-        task_id: Celery task ID
-        run_type: Run type ("crawl" or "newsletter")
-        status: Run status
-        triggered_by: How the run was triggered
-        article: Optional article to associate with the log entry
-
-    Returns:
-        The created PipelineRun instance
-    """
+    """Create and flush a pipeline run with one crawl log entry."""
     from models import PipelineLog
 
     run = create_pipeline_run(
@@ -361,10 +240,6 @@ def create_pipeline_run_with_logs(
     return run
 
 
-# ---------------------------------------------------------------------------
-# Citation factory
-# ---------------------------------------------------------------------------
-
 
 def create_citation(
     article: Optional[Article] = None,
@@ -374,19 +249,9 @@ def create_citation(
     context: Optional[str] = None,
     position: int = 1,
 ) -> Citation:
-    """Create a test citation.
-
-    Args:
-        article: Article instance (mutually exclusive with article_id)
-        article_id: Article ID (mutually exclusive with article)
-        url: Citation URL
-        title: Citation title
-        context: Citation context
-        position: Citation position
-
-    Returns:
-        The created Citation instance
-    """
+    """Create and flush a citation."""
+    if article is not None and article_id is None:
+        article_id = article.id
     citation = Citation(
         article_id=article_id,
         url=url,
@@ -399,26 +264,13 @@ def create_citation(
     return citation
 
 
-# ---------------------------------------------------------------------------
-# Topic note factory
-# ---------------------------------------------------------------------------
-
 
 def create_topic_note(
     topic: str = "AI",
     note: str = "Test topic note",
     source: Optional[str] = None,
 ) -> TopicNote:
-    """Create a test topic note.
-
-    Args:
-        topic: Topic name
-        note: Note content
-        source: Optional source
-
-    Returns:
-        The created TopicNote instance
-    """
+    """Create and flush a topic note."""
     topic_note = TopicNote(
         topic=topic,
         note=note,
@@ -428,10 +280,6 @@ def create_topic_note(
     db.session.flush()
     return topic_note
 
-
-# ---------------------------------------------------------------------------
-# Article with relations factory
-# ---------------------------------------------------------------------------
 
 
 def create_article_with_relations(
@@ -443,20 +291,7 @@ def create_article_with_relations(
     with_tags: bool = False,
     tag_names: Optional[list[str]] = None,
 ) -> Article:
-    """Create an article with related objects.
-
-    Args:
-        source: Source instance
-        pipeline_status: Pipeline status
-        with_citations: Whether to create citations
-        with_metrics: Whether to create article metrics
-        with_versions: Whether to create article versions
-        with_tags: Whether to associate tags
-        tag_names: List of tag names (used if with_tags=True)
-
-    Returns:
-        The created Article instance with relations
-    """
+    """Create and flush an article with the requested related rows."""
     from models import ArticleMetric, ArticleVersion, Citation
 
     article = create_article(source=source, pipeline_status=pipeline_status)
@@ -499,21 +334,11 @@ def create_article_with_relations(
     return article
 
 
-# ---------------------------------------------------------------------------
-# Generic batch factory
-# ---------------------------------------------------------------------------
-
 
 def batch_create(factory_fn, count: int = 5, **kwargs):
-    """Create multiple instances using a factory function.
+    """Create several flushed instances through factory_fn.
 
-    Args:
-        factory_fn: Factory function to call (e.g., create_article)
-        count: Number of instances to create
-        **kwargs: Arguments passed to each factory call
-
-    Returns:
-        List of created instances
+    ``original_title`` and ``external_id`` kwargs receive a per-batch suffix.
     """
     batch_id = _next_id()
     instances = []

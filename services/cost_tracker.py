@@ -81,14 +81,10 @@ def _load_rates() -> dict[str, dict[str, float]]:
 
 
 def get_cost_summary() -> CostSummary:  # noqa: C901
-    """Get cost summary from current metrics counters.
+    """Return a CostSummary built from metrics counters and configured rates.
 
-    Reads LLM token and call counters from MetricsCollector and estimates
-    costs using configured rates. Uses input_tokens/output_tokens when available,
-    falls back to blended total_tokens (60% input / 40% output) for legacy counters.
-
-    Returns:
-        CostSummary with per-model breakdown.
+    Uses input_tokens/output_tokens when available, falling back to blended
+    total_tokens with the configured input/output ratios for legacy counters.
     """
     from services.metrics import get_metrics
 
@@ -104,9 +100,6 @@ def get_cost_summary() -> CostSummary:  # noqa: C901
             continue
 
         metric_type, labels_str = _parse_metric_key(key)
-        if metric_type is None:
-            continue
-
         provider = labels_str.get("provider", "unknown")
         model = labels_str.get("model", "unknown")
         stage = labels_str.get("stage", "")
@@ -183,11 +176,8 @@ def get_cost_summary() -> CostSummary:  # noqa: C901
     return summary
 
 
-def _parse_metric_key(key: str) -> tuple[str | None, dict[str, str]]:
-    """Parse a metric key like 'llm.tokens{model=gpt-4o,provider=openai}'.
-
-    Returns (metric_name, labels_dict) or (None, {}) if not parseable.
-    """
+def _parse_metric_key(key: str) -> tuple[str, dict[str, str]]:
+    """Parse 'llm.tokens{model=...,provider=...}' into a metric name and label dict."""
     if "{" in key:
         name, rest = key.split("{", 1)
         labels_str = rest.rstrip("}")

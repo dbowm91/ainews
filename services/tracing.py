@@ -1,8 +1,4 @@
-"""Trace ID utilities for pipeline observability.
-
-Provides trace ID generation and context management for distributed tracing
-across pipeline stages (research, write, edit).
-"""
+"""Trace ID generation and context utilities for pipeline observability."""
 
 import uuid
 from contextvars import ContextVar
@@ -12,20 +8,12 @@ _trace_id_var: ContextVar[Optional[str]] = ContextVar("trace_id", default=None)
 
 
 def generate_trace_id() -> str:
-    """Generate a new unique trace ID.
-
-    Returns:
-        A unique trace ID string using UUID4
-    """
+    """Return a new UUID4 trace ID."""
     return str(uuid.uuid4())
 
 
 def get_current_trace_id() -> str:
-    """Get the current trace ID from context.
-
-    Returns:
-        The current trace ID, or a new one if not set
-    """
+    """Return the active trace ID, creating one when none is set."""
     trace_id = _trace_id_var.get()
     if trace_id is None:
         trace_id = generate_trace_id()
@@ -34,11 +22,7 @@ def get_current_trace_id() -> str:
 
 
 def set_current_trace_id(trace_id: str) -> None:
-    """Set the current trace ID in context.
-
-    Args:
-        trace_id: The trace ID to set
-    """
+    """Set the active trace ID in context."""
     _trace_id_var.set(trace_id)
 
 

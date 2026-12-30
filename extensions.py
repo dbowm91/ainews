@@ -16,10 +16,9 @@ migrate = Migrate()
 
 
 def _get_limiter_storage_uri() -> str:
-    """Get Redis storage URI for rate limiting.
+    """Return the rate-limiter storage URI, using Redis DB 15 when configured.
 
-    Uses a separate Redis DB (15) to avoid conflicting with Celery's broker.
-    Falls back to in-memory if Redis is unavailable.
+    Falls back to in-memory storage when the broker URL has no scheme.
     """
     from urllib.parse import urlparse, urlunparse
 
@@ -68,9 +67,7 @@ _redis_lock = threading.Lock()
 def get_redis():
     """Return a singleton Redis client backed by a shared connection pool.
 
-    Reads the connection URL from CELERY_BROKER_URL env var.
-    Works in both Flask request contexts and Celery task contexts.
-    Thread-safe via locking on first initialization.
+    Reads ``CELERY_BROKER_URL``; thread-safe on first initialization.
     """
     global _redis_client, _redis_pool
     if _redis_client is not None:
@@ -86,12 +83,10 @@ def get_redis():
 
         url = os.environ.get("CELERY_BROKER_URL", "redis://localhost:6379/0")
 
-        # Add Redis password if REDIS_PASSWORD env var is set
         redis_password = os.environ.get("REDIS_PASSWORD")
         if redis_password:
             parsed = urlparse(url)
             if not parsed.password:
-                # Reconstruct URL with password
                 netloc = f":{redis_password}@{parsed.hostname}"
                 if parsed.port:
                     netloc += f":{parsed.port}"

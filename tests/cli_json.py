@@ -1,10 +1,7 @@
 """Shared helpers for asserting on CLI JSON output.
 
-``--json`` output is a stdout contract: diagnostics belong on stderr. The
-``CliRunner`` result object exposes ``output`` as the *combined* stdout and
-stderr stream in click 8.2+, so a CLI warning (for example the
-development-path fallback notice) that precedes the payload would corrupt a
-naive ``json.loads(result.output)``. These helpers read stdout only.
+``--json`` output is a stdout contract, but click 8.2+ exposes ``result.output``
+as the combined stdout and stderr stream. These helpers read stdout only.
 """
 
 from __future__ import annotations
@@ -18,11 +15,10 @@ _ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def strip_ansi(output: str) -> str:
-    """Strip ANSI styling so assertions don't depend on terminal styling.
+    """Strip ANSI styling that breaks plain substring assertions.
 
-    Rich interleaves style codes inside words when a terminal is detected
-    (GitHub Actions runners always set GITHUB_ACTIONS/FORCE_COLOR), which
-    breaks plain substring assertions on the raw ``--help`` output.
+    Rich interleaves style codes inside words when a terminal is detected,
+    such as GitHub Actions runners that set GITHUB_ACTIONS/FORCE_COLOR.
     """
     return _ANSI_ESCAPE.sub("", output)
 

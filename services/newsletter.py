@@ -134,19 +134,7 @@ def _generate_newsletter(
     hours: int = 24,
     executive_summary: str = "",
 ) -> tuple[str, str, int]:
-    """Generate a newsletter with custom article filter.
-
-    Args:
-        title: Title for the newsletter (used in HTML)
-        articles_filter: Callable that takes a SQLAlchemy query and returns filtered query
-        site_url: Base URL for article links
-        max_articles: Maximum number of articles to include
-        hours: Lookback window in hours
-        executive_summary: Optional executive summary text
-
-    Returns:
-        Tuple of (html, subject, article_count)
-    """
+    """Generate a newsletter with a custom article filter; return (html, subject, article_count)."""
     from models import Article
     from services.publication import published_article_filters
 
@@ -176,15 +164,7 @@ def _generate_newsletter(
 
 
 def _generate_subject_line(articles, topic_context: str = "") -> str:
-    """Generate an engaging newsletter subject line using LLM.
-
-    Args:
-        articles: List of Article objects with headlines
-        topic_context: Optional topic context string
-
-    Returns:
-        Subject line string, or fallback "Top Stories" on failure
-    """
+    """Generate a subject line via LLM, falling back to "Top Stories" on failure."""
     from services.limiter import get_limiter
     from services.llm import get_provider_for_role
     from utils.text import esc_xml_text
@@ -288,18 +268,7 @@ def generate_personalized_newsletter(
     hours: int = 24,
     executive_summary: str = "",
 ) -> tuple[str, str, int]:
-    """Generate a personalized newsletter based on subscriber topic preferences.
-
-    Args:
-        subscriber_preferences: Dict with 'topics' key containing list of topic keys
-        site_url: Base URL for article links
-        max_articles: Maximum number of articles to include
-        hours: Lookback window in hours
-        executive_summary: Optional executive summary text
-
-    Returns:
-        Tuple of (html, subject, article_count)
-    """
+    """Generate a personalized newsletter from subscriber topic preferences."""
     from models import Article
     from schemas.topic import load_topics
 

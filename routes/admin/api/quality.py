@@ -63,13 +63,10 @@ def get_editorial_status(article_id: int) -> tuple[Response, int] | Response:
 @admin_api_bp.route("/articles/<int:article_id>/quality", methods=["GET"])
 @require_auth
 def get_article_quality_report(article_id: int) -> tuple[Response, int] | Response:
-    """Get the latest quality report for an article.
-
-    Returns 404 if no quality report exists for the article.
-    """
+    """Return the latest quality report for an article, or 404 if none exists."""
     from models import Article, QualityReport
 
-    article = db.get_or_404(Article, article_id)
+    db.get_or_404(Article, article_id)
 
     report = (
         QualityReport.query.filter_by(article_id=article_id)
@@ -112,13 +109,7 @@ def get_article_quality_report(article_id: int) -> tuple[Response, int] | Respon
 @admin_api_bp.route("/quality/recent", methods=["GET"])
 @require_auth
 def get_recent_quality_reports() -> tuple[Response, int]:
-    """Get recent quality reports with optional filtering.
-
-    Query params:
-        passed: If "false", return only reports that did not pass quality (default: all)
-        needs_review: If "true", return only reports needing review
-        limit: Max number of reports to return (default 50, max 200)
-    """
+    """Return recent quality reports filtered by passed/needs_review (limit max 200)."""
     from models import QualityReport
 
     passed_filter = request.args.get("passed", "", type=str).strip().lower()

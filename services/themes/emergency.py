@@ -1,16 +1,8 @@
 """Emergency fallback theme.
 
-A code-defined :class:`~services.themes.models.AinewsTheme` that allows the
-application to render with sane defaults when no TOML resources are available.
-The emergency theme:
-
-- is constructed entirely from Python literals (no I/O, no parsing);
-- includes every required token from :class:`AinewsTheme`;
-- has a reserved identifier that external theme files cannot override.
-
-The emergency colors approximate the historical dark palette used by
-``static/css/variables.css`` (GitHub-dark inspired) so the application remains
-usable if the bundled-resource loader fails completely.
+Code-defined ``AinewsTheme`` used when no TOML resources are available. It
+performs no I/O, covers every required token, and uses a reserved identifier
+that external themes cannot override.
 """
 
 from __future__ import annotations
@@ -22,10 +14,9 @@ EMERGENCY_THEME_ID: str = "__emergency__"
 
 
 class EmergencyThemeLoadError(RuntimeError):
-    """Raised when the emergency theme itself cannot be constructed.
+    """Raised when the emergency theme cannot be constructed.
 
-    This is reserved for catastrophic defensive cases — the emergency theme is
-    pure Python and should never actually fail in practice.
+    Defensive only: the palette is pure Python and should always validate.
     """
 
 
@@ -70,21 +61,10 @@ _EMERGENCY_LABELS: dict[str, str] = {
 
 
 def get_emergency_ainews_theme(appearance: str = "dark") -> AinewsTheme:
-    """Return the code-defined emergency ``AinewsTheme``.
+    """Return the code-defined emergency ``AinewsTheme`` for ``appearance``.
 
-    Args:
-        appearance: ``"dark"`` or ``"light"``. Defaults to ``"dark"`` because
-            the emergency palette was designed as a dark fallback. Non-dark
-            appearances currently return the same palette.
-
-    Returns:
-        A fully-populated :class:`AinewsTheme` whose default ``appearance``
-        field reflects the requested mode.
-
-    Raises:
-        EmergencyThemeLoadError: if the underlying Pydantic model rejects the
-            emergency palette. This should never happen in practice; the
-            exception guards against accidental edits to the literal table.
+    Non-dark appearances fall back to the dark emergency palette. Raises
+    ``EmergencyThemeLoadError`` if the literal palette no longer validates.
     """
     try:
         resolved_appearance: str = appearance if appearance in ("light", "dark") else "dark"
@@ -101,12 +81,7 @@ def get_emergency_ainews_theme(appearance: str = "dark") -> AinewsTheme:
 
 
 def get_emergency_css(theme: AinewsTheme | None = None) -> str:
-    """Return the CSS variable block for the emergency theme.
-
-    This wraps :func:`services.themes.translate.to_css_variables` so the output
-    matches the production formatter byte-for-byte. Useful for tests and as a
-    reference rendering.
-    """
+    """Return the emergency theme's CSS variables from the production formatter."""
     from services.themes.translate import to_css_variables
 
     if theme is None:
@@ -115,13 +90,9 @@ def get_emergency_css(theme: AinewsTheme | None = None) -> str:
 
 
 def build_emergency_registry() -> "object":
-    """Construct a minimal registry containing only the emergency theme.
+    """Build a minimal registry containing only the emergency theme.
 
-    Returns:
-        A :class:`~services.themes.registry.ThemeRegistry` instance populated
-        with a single ``EMERGENCY_THEME_ID`` theme. The function is imported
-        lazily to avoid a circular import — ``registry.py`` uses
-        ``get_emergency_ainews_theme`` directly when constructing real registries.
+    Imports the registry lazily to avoid a circular import.
     """
     from services.themes.registry import (
         RegisteredTheme,

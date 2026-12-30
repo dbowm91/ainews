@@ -34,8 +34,6 @@ def _reset_attempts(mock_redis_with_eval):
 
 
 class TestMemoryFallback:
-    """Test in-memory login lockout fallback."""
-
     def test_no_lockout_initially(self):
         assert not _is_locked_out_memory("1.2.3.4")
 
@@ -86,7 +84,6 @@ class TestMemoryFallback:
     def test_cleanup_stale_entries(self):
         ip = "10.0.0.7"
         _record_failed_attempt_memory(ip)
-        # Make the entry stale
         with _memory_lock:
             count, _ = _login_attempts_memory[ip]
             _login_attempts_memory[ip] = (
@@ -97,19 +94,15 @@ class TestMemoryFallback:
         assert ip not in _login_attempts_memory
 
     def test_cleanup_evicts_oldest_when_over_limit(self):
-        # Fill beyond the limit
         for i in range(1005):
             ip = f"10.0.{i // 256}.{i % 256}"
             _record_failed_attempt_memory(ip)
-        # Cleanup should trigger eviction
         _cleanup_stale_entries()
         with _memory_lock:
             assert len(_login_attempts_memory) <= 1000
 
 
 class TestRedisLockout:
-    """Test Redis-based lockout with mocked Redis."""
-
     @patch("routes.admin._get_redis")
     def test_redis_lockout_check(self, mock_get_redis):
         mock_redis = MagicMock()
@@ -155,7 +148,6 @@ class TestRedisLockout:
         mock_get_redis.return_value = mock_redis
 
         _record_failed_attempt("1.2.3.4")
-        # Should have fallen back to memory
         with _memory_lock:
             assert "1.2.3.4" in _login_attempts_memory
 
@@ -164,7 +156,6 @@ class TestRedisLockout:
         mock_redis = MagicMock()
         mock_get_redis.return_value = mock_redis
 
-        # Record in memory first
         _record_failed_attempt_memory("1.2.3.4")
         _clear_attempts("1.2.3.4")
 
@@ -174,8 +165,6 @@ class TestRedisLockout:
 
 
 class TestLoginEndpoint:
-    """Test the login endpoint lockout behavior."""
-
     def test_login_page_get(self, client):
         response = client.get("/admin/login")
         assert response.status_code == 200
@@ -196,17 +185,16 @@ class TestLoginEndpoint:
 
     def test_successful_login_clears_attempts(self, client, app):
         app.config["ADMIN_PASSWORD"] = "scrypt:dummy:hash:for:testing"
-        # Make 2 failed attempts (well below lockout threshold of 5)
+        # Stay below the lockout threshold.
         with patch("routes.admin.auth._verify_password", return_value=False):
             for _ in range(2):
                 client.post("/admin/login", data={"password": "wrong"})
 
-        # Now succeed — should clear attempts and redirect
         with patch("routes.admin.auth._verify_password", return_value=True):
             response = client.post(
                 "/admin/login", data={"password": "correct"}, follow_redirects=False
             )
-        assert response.status_code == 302  # Redirect on success
+        assert response.status_code == 302
 
     def test_logout(self, client):
         with client.session_transaction() as sess:

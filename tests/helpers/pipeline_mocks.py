@@ -6,10 +6,8 @@ from unittest.mock import MagicMock, patch
 def setup_pipeline_mocks():
     """Create common patches and mocks for pipeline stage tests.
 
-    Returns:
-        Tuple of (patches dict, mocks dict) where patches contains the
-        patch objects (call .stop() on each to clean up) and mocks contains
-        the mock objects returned by each patch.
+    Returns a ``(patches, mocks)`` tuple; call ``.stop()`` on each patch
+    object to clean up.
     """
     patches = {
         "Article": patch("tasks.pipeline.Article"),
@@ -54,7 +52,6 @@ def setup_pipeline_mocks():
     redis_mock.register_script.return_value = MagicMock()
     mocks["get_redis"].return_value = redis_mock
 
-    # Mock get_config_with_default to return appropriate values based on key
     def _config_side_effect(key, default):
         config_values = {
             "MAX_STAGE_RETRIES": 3,

@@ -9,11 +9,9 @@ from constants import CELERY_TASK_MAX_RETRIES
 
 logger = get_task_logger(__name__)
 
-# Error response convention:
-# - Leaf tasks (e.g., crawl_source): re-raise exceptions for Celery retry
-# - Pipeline stages (select, research, write, edit): re-raise for Celery retry
-# - Orchestration tasks (run_all_sources, generate_daily_newsletters): return
-#   error dict with aggregated results
+# Error convention: leaf tasks and pipeline stages re-raise for Celery retry;
+# orchestration tasks (run_all_sources, generate_daily_newsletters) return an
+# error dict with aggregated results.
 
 
 @shared_task(
@@ -124,7 +122,6 @@ def crawl_source(self, source_config: dict, run_id: int, _signature: str | None 
             else MIN_CONTENT_LENGTH
         )
 
-        # Filter out near-duplicate titles from other sources
         from services.article import find_duplicate_titles
 
         deduplicated_items = []
@@ -206,10 +203,9 @@ def crawl_source(self, source_config: dict, run_id: int, _signature: str | None 
         if source:
             record_crawl_failure(source, str(e))
         record_stage_result("crawl", success=False, run_id=run_id, reason="error")
-        # Return a structured per-source failure so the chord callback always
-        # runs and marks the parent PipelineRun completed/failed. A raised
-        # non-retryable leaf error would prevent the callback and strand the run
-        # in "running" indefinitely.
+        # Return a per-source failure dict so the chord callback runs and marks
+        # the parent PipelineRun; a raised non-retryable error would strand the
+        # run in "running" indefinitely.
         return {"source_id": source_id, "error": str(e)}
     finally:
         try:

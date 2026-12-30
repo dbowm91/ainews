@@ -1,8 +1,4 @@
-"""General-purpose response and data caching service.
-
-Provides Redis-backed caching with in-memory L1 fallback.
-Used for article detail pages, RSS feeds, and other frequently accessed data.
-"""
+"""Redis-backed response cache with an in-process L1 fallback and LRU eviction."""
 
 import hashlib
 import json
@@ -81,15 +77,10 @@ def _current_scope() -> str:
 
 
 class ResponseCache:
-    """Redis-backed cache with in-memory L1 layer.
+    """Redis-backed cache with an in-memory L1 layer and LRU eviction.
 
-    Designed for read-heavy routes (article detail, RSS feeds).
-    Uses short TTLs by default since articles are written infrequently.
-    Implements LRU eviction when the in-memory cache reaches max size.
-
-    The key namespace is scoped to the database the process serves, so two
-    deployments that share a Redis instance never read each other's cached
-    documents.
+    The key namespace is scoped to the database this process serves, so two
+    deployments that share a Redis instance never read each other's documents.
     """
 
     _memory: OrderedDict[str, tuple[float, float, str]]
@@ -143,7 +134,6 @@ class ResponseCache:
         self._evict_batch()
         full_key = self._make_key(key)
 
-        # L1: in-memory
         mem_entry = self._memory.get(full_key)
         if mem_entry is not None:
             expires_at, access_time, raw = mem_entry
@@ -152,7 +142,6 @@ class ResponseCache:
                     self._memory[full_key] = (expires_at, time.monotonic(), raw)
                     self._memory.move_to_end(full_key)
                 self.record_hit()
-                # Refresh Redis TTL on access
                 try:
                     self._redis.expire(full_key, self._ttl)
                 except redis.exceptions.RedisError:
@@ -161,7 +150,6 @@ class ResponseCache:
             with self._memory_lock:
                 self._memory.pop(full_key, None)
 
-        # L2: Redis
         try:
             cached = self._redis.get(full_key)
             if cached is not None:
@@ -175,19 +163,14 @@ class ResponseCache:
         return None
 
     def set(self, key: str, value: Any, ttl: int = 120) -> None:
-        """Cache a value with TTL in seconds.
+        """Cache *value* with TTL in seconds.
 
-        The in-process layer is capped at ``L1_CACHE_TTL`` seconds even when
-        the Redis entry lives longer. Redis is shared by every worker, but
-        the in-process layer is not: an entry that one worker invalidates in
-        Redis stays readable in another worker's memory until it expires
-        there. Capping the local lifetime keeps a cross-worker invalidation
-        effective within seconds instead of minutes.
+        The L1 entry expires within ``L1_CACHE_TTL`` even when Redis lives
+        longer, so cross-worker invalidation stays visible within seconds.
         """
         full_key = self._make_key(key)
         raw = json.dumps(value)
 
-        # L1: in-memory with LRU eviction
         self._evict_batch()
         local_ttl = min(ttl, _get_l1_ttl())
         with self._memory_lock:
@@ -198,7 +181,6 @@ class ResponseCache:
                 self._memory.popitem(last=False)
             self._memory[full_key] = (time.monotonic() + local_ttl, time.monotonic(), raw)
 
-        # L2: Redis
         try:
             self._redis.setex(full_key, ttl, raw)
         except redis.exceptions.RedisError as e:
@@ -215,10 +197,8 @@ class ResponseCache:
         done_channel = f"done:{full_key}"
 
         try:
-            # Try to acquire compute lock
             if self._redis.set(lock_key, "1", nx=True, ex=ttl):
                 try:
-                    # We got the lock - compute value
                     cached = self.get(key)
                     if cached is not None:
                         return cached
@@ -232,15 +212,12 @@ class ResponseCache:
                     except redis.exceptions.RedisError:
                         pass
             else:
-                # Someone else computing - wait for result via pub/sub
                 pubsub = self._redis.pubsub()
                 try:
                     pubsub.subscribe(done_channel)
-                    # Check if already completed while subscribing
                     cached = self.get(key)
                     if cached is not None:
                         return cached
-                    # Wait with timeout for notification
                     pubsub.get_message(timeout=ttl)
                     return self.get(key)
                 finally:
@@ -290,7 +267,7 @@ class ResponseCache:
             stats = self._redis.hgetall(f"{self.prefix}:stats")
             if not isinstance(stats, dict):
                 raise TypeError("Invalid stats from Redis")
-            # Redis returns dict with bytes keys/values
+            # Redis may return bytes keys/values.
             hits_raw = stats.get(b"hits") or stats.get("hits")
             misses_raw = stats.get(b"misses") or stats.get("misses")
             hits = int(hits_raw.decode() if isinstance(hits_raw, bytes) else hits_raw or 0)

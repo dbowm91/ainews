@@ -11,11 +11,6 @@ from ainews_cli.context import CLIContext
 from ainews_cli.output import OutputFormatter
 
 
-# ---------------------------------------------------------------------------
-# Command registration
-# ---------------------------------------------------------------------------
-
-
 def register_commands(  # noqa: C901
     main_app: typer.Typer,
     ctx: CLIContext,
@@ -23,8 +18,6 @@ def register_commands(  # noqa: C901
 ) -> None:
     update_app = typer.Typer(help="Update management commands")
     main_app.add_typer(update_app, name="update")
-
-    # ── update check ──────────────────────────────────────────────
 
     @update_app.command("check")
     def update_check(
@@ -90,8 +83,6 @@ def register_commands(  # noqa: C901
                 out.info("Reinstall available (same version, different commit).")
             if not result.update_available:
                 out.success("You are running the latest version.")
-
-    # ── update plan ───────────────────────────────────────────────
 
     @update_app.command("plan")
     def update_plan(
@@ -188,8 +179,6 @@ def register_commands(  # noqa: C901
             else:
                 out.success("No blockers. Update is ready to apply.")
 
-    # ── update apply ──────────────────────────────────────────────
-
     @update_app.command("apply")
     def update_apply(  # noqa: C901
         channel: Optional[str] = typer.Option(
@@ -234,7 +223,6 @@ def register_commands(  # noqa: C901
 
         config = ctx.ensure_loaded()
 
-        # ── Detect incomplete operation ───────────────────────────
         incomplete = detect_incomplete_operation(config.paths)
         if incomplete is not None:
             if json_output:
@@ -259,7 +247,6 @@ def register_commands(  # noqa: C901
                 out.info("To retry:    ainews update apply")
             return
 
-        # ── Check and plan ───────────────────────────────────────
         try:
             check_result = check_for_update(config.paths, channel=channel)
         except Exception as e:  # noqa: BLE001
@@ -291,7 +278,6 @@ def register_commands(  # noqa: C901
                     out.warning(f"  - {b}")
             return
 
-        # ── Confirm ──────────────────────────────────────────────
         if not dry_run and not yes:
             out.warning(
                 f"Update {check_result.current_version} -> {check_result.latest_version}"
@@ -304,12 +290,10 @@ def register_commands(  # noqa: C901
                 out.info("Update cancelled.")
                 return
 
-        # ── Progress callback ────────────────────────────────────
         def _emit_progress(phase: str, message: str) -> None:
             if not json_output:
                 out.info(f"  [{phase}] {message}")
 
-        # ── Apply ────────────────────────────────────────────────
         def _doctor_runner() -> dict:
             from ainews_cli.doctor import run_doctor
             report = run_doctor(paths=config.paths, quick=True)
@@ -361,8 +345,6 @@ def register_commands(  # noqa: C901
             else:
                 out.info(f"Update phase: {operation.phase.value}")
 
-    # ── update rollback ───────────────────────────────────────────
-
     @update_app.command("rollback")
     def update_rollback(
         yes: bool = typer.Option(
@@ -386,7 +368,6 @@ def register_commands(  # noqa: C901
 
         config = ctx.ensure_loaded()
 
-        # ── Check for something to roll back ─────────────────────
         incomplete = detect_incomplete_operation(config.paths)
         if incomplete is None:
             from ainews_cli.update.models import load_update_state
@@ -412,7 +393,6 @@ def register_commands(  # noqa: C901
                 out.info("No update operation to rollback.")
             return
 
-        # ── Confirm ──────────────────────────────────────────────
         if not yes:
             out.warning(
                 f"Rollback from {incomplete.target_version} to {incomplete.source_version}"
@@ -421,7 +401,6 @@ def register_commands(  # noqa: C901
                 out.info("Rollback cancelled.")
                 return
 
-        # ── Execute rollback ─────────────────────────────────────
         success = rollback_update(config.paths, incomplete)
 
         if json_output:
@@ -442,8 +421,6 @@ def register_commands(  # noqa: C901
                     "Rollback failed. Manual intervention may be required.",
                     exit_codes.ROLLBACK_ERROR,
                 )
-
-    # ── update status ─────────────────────────────────────────────
 
     @update_app.command("status")
     def update_status(
@@ -508,7 +485,7 @@ def register_commands(  # noqa: C901
                 out.info(f"  Backup ID:      {operation.backup_id}")
 
             if operation.error_message:
-                out.error(f"  Error:          {operation.error_message}", exit_codes.SUCCESS)
+                out.info(f"  Error:          {operation.error_message}")
 
             if operation.migration_results:
                 out.info("  Migrations:")

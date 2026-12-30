@@ -2,10 +2,7 @@
 
 
 class TestEditContextualizationHelpers:
-    """Test helper functions in tasks/edit.py."""
-
     def test_format_topic_notes_empty(self, app):
-        """Empty topic notes format correctly."""
         with app.app_context():
             from tasks.edit import _format_topic_notes
 
@@ -13,7 +10,6 @@ class TestEditContextualizationHelpers:
             assert "(no topic notes)" in result
 
     def test_format_topic_notes_with_data(self, app):
-        """Topic notes format correctly with data."""
         with app.app_context():
             from tasks.edit import _format_topic_notes
 
@@ -29,7 +25,6 @@ class TestEditContextualizationHelpers:
             assert "ML note" in result
 
     def test_format_related_articles_empty(self, app):
-        """Empty related articles format correctly."""
         with app.app_context():
             from tasks.edit import _format_related_articles
 
@@ -37,7 +32,6 @@ class TestEditContextualizationHelpers:
             assert "(no related articles)" in result
 
     def test_format_related_articles_with_data(self, app):
-        """Related articles format correctly with data."""
         with app.app_context():
             from tasks.edit import _format_related_articles
 
@@ -53,10 +47,7 @@ class TestEditContextualizationHelpers:
 
 
 class TestBuildEditorPromptWithContext:
-    """Test build_editor_prompt_with_context function."""
-
     def test_without_contextualization(self, app):
-        """Without contextualization, returns base prompt."""
         with app.app_context():
             from services.editor import build_editor_prompt_with_context
 
@@ -73,7 +64,6 @@ class TestBuildEditorPromptWithContext:
             assert "<contextualization>" not in result
 
     def test_with_contextualization(self, app):
-        """With contextualization, includes context section."""
         with app.app_context():
             from services.editor import build_editor_prompt_with_context
 

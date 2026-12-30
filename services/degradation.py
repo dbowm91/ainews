@@ -1,8 +1,4 @@
-"""Graceful degradation utilities.
-
-Provides decorators and helpers for implementing fallback behavior
-when external services or internal components fail.
-"""
+"""Decorators and helpers for fallback behavior when components fail."""
 
 import functools
 import logging
@@ -16,18 +12,7 @@ def degrade_on_failure(
     exceptions: tuple[type[Exception], ...] = (Exception,),
     log_level: str = "warning",
 ):
-    """Decorator that calls a fallback function when the primary fails.
-
-    Args:
-        fallback: Function to call if primary fails. Receives same args/kwargs.
-        exceptions: Tuple of exception types to catch.
-        log_level: Log level for failure messages.
-
-    Usage:
-        @degrade_on_failure(fallback=get_cached_articles, exceptions=(SQLAlchemyError,))
-        def get_articles_from_db():
-            ...
-    """
+    """Call *fallback* with the same arguments when the wrapped function raises."""
 
     def decorator(func):
         @functools.wraps(func)
@@ -52,22 +37,9 @@ def degrade_on_failure(
 def fallback_chain(
     *functions: Callable, exceptions: tuple[type[Exception], ...] = (Exception,),
 ):
-    """Try multiple functions in order, returning the first successful result.
+    """Return a callable that tries zero-arg callables in order for the first success.
 
-    Raises the last exception if all functions fail.
-
-    Args:
-        functions: Callables to try in order.
-        exceptions: Tuple of exception types to catch.
-
-    Usage:
-        result = fallback_chain(
-            lambda: fetch_from_primary(),
-            lambda: fetch_from_replica(),
-            lambda: get_cached_value(),
-        )()
-
-    Note: Each function should be a zero-arg callable. Use lambdas to bind args.
+    Raises the last exception if every callable fails.
     """
 
     def execute(exceptions=exceptions):
@@ -88,17 +60,7 @@ def fallback_chain(
 def safe_default(
     default: Any = None, exceptions: tuple[type[Exception], ...] = (Exception,),
 ):
-    """Decorator that returns a default value on any exception.
-
-    Args:
-        default: Value to return on failure.
-        exceptions: Tuple of exception types to catch.
-
-    Usage:
-        @safe_default(default=[], exceptions=(SQLAlchemyError,))
-        def get_tags():
-            ...
-    """
+    """Return *default* when the wrapped function raises."""
 
     def decorator(func):
         @functools.wraps(func)

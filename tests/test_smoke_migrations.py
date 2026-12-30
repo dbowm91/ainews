@@ -53,7 +53,6 @@ class TestFlaskDbUpgrade:
     """Run real flask db upgrade against a fresh SQLite database."""
 
     def test_upgrade_creates_all_tables(self, tmp_path):
-        """flask db upgrade creates expected tables via Alembic."""
         env = _make_prod_env(tmp_path, _OLLAMA_PROVIDERS)
         db_path = tmp_path / "smoke.db"
 
@@ -67,13 +66,11 @@ class TestFlaskDbUpgrade:
         )
         assert result.returncode == 0, f"flask db upgrade failed:\nSTDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
 
-        # Verify tables exist in the SQLite database
         conn = sqlite3.connect(str(db_path))
         try:
             cursor = conn.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
             tables = {row[0] for row in cursor.fetchall()}
 
-            # Core tables must exist
             for table in [
                 "articles",
                 "sources",
@@ -98,12 +95,10 @@ class TestFlaskDbUpgrade:
             ]:
                 assert table in tables, f"Table '{table}' not found after migration"
 
-            # Verify alembic_version has a row (migration ran)
             row = conn.execute("SELECT version_num FROM alembic_version").fetchone()
             assert row is not None, "alembic_version table is empty"
             assert row[0], "alembic_version has empty version"
 
-            # Verify api_tokens has expected columns
             cursor = conn.execute("PRAGMA table_info(api_tokens)")
             columns = {col[1] for col in cursor.fetchall()}
             assert "token_hash" in columns, "api_tokens missing token_hash column"
@@ -115,7 +110,6 @@ class TestFlaskDbUpgrade:
             conn.close()
 
     def test_upgrade_is_idempotent(self, tmp_path):
-        """Running flask db upgrade twice does not fail."""
         env = _make_prod_env(tmp_path, _OLLAMA_PROVIDERS)
 
         for i in range(2):
@@ -279,12 +273,10 @@ class TestMigrationDirectory:
     """Verify migration directory structure is valid."""
 
     def test_versions_directory_has_scripts(self):
-        """Alembic migrations directory contains version scripts."""
         migrations_dir = ROOT / "migrations" / "versions"
         assert migrations_dir.exists(), "migrations/versions/ directory not found"
         version_files = list(migrations_dir.glob("*.py"))
         assert len(version_files) > 0, "No migration scripts found"
 
     def test_alembic_ini_exists(self):
-        """alembic.ini exists at project root."""
         assert (ROOT / "alembic.ini").exists(), "alembic.ini not found"

@@ -438,7 +438,6 @@ class TestDoctorReportJsonSerialization:
         deserialized = json.loads(serialized)
         assert deserialized["outcome"] == ("passed" if report.all_passed else "failed")
         assert len(deserialized["checks"]) == len(report.checks)
-        # Verify status field is present in serialized output
         for check_dict in deserialized["checks"]:
             assert "status" in check_dict
 
@@ -463,8 +462,7 @@ class TestCheckPortAvailable:
     def test_port_available(self):
         checks: list[CheckResult] = []
         with patch.dict(os.environ, {"PORT": "19999"}):
-            with patch("socket.socket") as mock_socket_cls:
-                mock_socket = mock_socket_cls.return_value.__enter__.return_value
+            with patch("socket.socket"):
                 _check_port_available(checks)
         assert len(checks) == 1
         assert checks[0].name == "port_available"
@@ -486,8 +484,7 @@ class TestCheckPortAvailable:
     def test_default_port(self):
         checks: list[CheckResult] = []
         with patch.dict(os.environ, {}, clear=True):
-            with patch("socket.socket") as mock_socket_cls:
-                mock_socket = mock_socket_cls.return_value.__enter__.return_value
+            with patch("socket.socket"):
                 _check_port_available(checks)
         assert checks[0].passed is True
         assert "5000" in checks[0].message

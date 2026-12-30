@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-# Re-export public API from submodules
 from .chain import run_subagent_chain, _resolve_template_variables
 from .conditions import _evaluate_condition
 from .config import _get_subagent_provider_and_config

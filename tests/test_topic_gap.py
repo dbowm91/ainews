@@ -4,10 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 
 class TestTopicGapService:
-    """Test topic gap analysis service."""
-
     def test_empty_topics_returns_empty_list(self, app):
-        """No topics returns empty report list."""
         with app.app_context():
             from services.topic_gap import get_topic_gap_report
 
@@ -15,7 +12,6 @@ class TestTopicGapService:
             assert reports == []
 
     def test_no_data_returns_zero_counts(self, app):
-        """No articles/queries returns zero counts with high gap score."""
         with app.app_context():
             from services.topic_gap import get_topic_gap_report
 
@@ -28,13 +24,12 @@ class TestTopicGapService:
             assert reports[0].gap_score <= 1.0
 
     def test_low_volume_high_demand(self, app, create_source, create_article):
-        """High zero-result queries but low article volume = high gap score."""
         with app.app_context():
             from models import SearchQuery
             from extensions import db
 
             source = create_source(source_key="gap-test-source", name="Gap Test", active=True)
-            article = create_article(
+            create_article(
                 source=source,
                 original_title="AI Security Article",
                 topics=["security"],
@@ -62,7 +57,6 @@ class TestTopicGapService:
             assert security_report.gap_score >= 0.3
 
     def test_high_volume_low_demand(self, app, create_source, create_article):
-        """High article volume but no zero-result queries = lower gap score."""
         with app.app_context():
             source = create_source(source_key="high-vol-source", name="High Volume", active=True)
             for i in range(5):
@@ -84,7 +78,6 @@ class TestTopicGapService:
             assert len(ai_report.zero_result_queries) == 0
 
     def test_trend_memory_increases_gap_score(self, app, create_source, create_article):
-        """Trend memory entries indicate demand and increase gap score."""
         with app.app_context():
             from models import TrendMemory
             from extensions import db
@@ -117,7 +110,6 @@ class TestTopicGapService:
             assert ai_report.trend_memory_count == 4
 
     def test_active_sources_count(self, app, create_source, create_article):
-        """Active sources are counted per topic."""
         with app.app_context():
             source1 = create_source(source_key="src1-gap", name="Source 1", active=True)
             source2 = create_source(source_key="src2-gap", name="Source 2", active=True)
@@ -135,7 +127,6 @@ class TestTopicGapService:
             assert privacy_report.active_sources == 2
 
     def test_reports_sorted_by_gap_score(self, app):
-        """Reports are sorted by gap score descending."""
         with app.app_context():
             from services.topic_gap import get_topic_gap_report
 
@@ -146,7 +137,6 @@ class TestTopicGapService:
             assert gap_scores == sorted(gap_scores, reverse=True)
 
     def test_specific_topics_filter(self, app, create_source, create_article):
-        """Requesting specific topics only returns those topics."""
         with app.app_context():
             source = create_source(source_key="filter-source", name="Filter Source", active=True)
             create_article(source=source, topics=["ai"], published_at=datetime.now(timezone.utc) - timedelta(days=1))
@@ -160,21 +150,16 @@ class TestTopicGapService:
 
 
 class TestTopicGapAPI:
-    """Test topic gap API endpoint."""
-
     def test_topic_gap_reports_requires_auth(self, client):
-        """Unauthenticated request returns 401."""
         response = client.get("/api/v1/topic-gap/reports")
         assert response.status_code == 401
 
     def test_topic_gap_reports_authenticated(self, auth_client, app):
-        """Authenticated request returns 200."""
         with app.app_context():
             response = auth_client.get("/api/v1/topic-gap/reports")
             assert response.status_code == 200
 
     def test_topic_gap_reports_with_topics_param(self, auth_client, app):
-        """Topics parameter filters results."""
         with app.app_context():
             response = auth_client.get("/api/v1/topic-gap/reports?topics=ai,security")
             assert response.status_code == 200
@@ -184,7 +169,6 @@ class TestTopicGapAPI:
             assert data["data"]["meta"]["topics"] == ["ai", "security"]
 
     def test_topic_gap_reports_with_days_param(self, auth_client, app):
-        """Days parameter is accepted."""
         with app.app_context():
             response = auth_client.get("/api/v1/topic-gap/reports?days=7")
             assert response.status_code == 200
@@ -208,7 +192,6 @@ class TestTopicGapAPI:
             assert data["data"]["meta"]["days"] == 30
 
     def test_topic_gap_reports_returns_expected_fields(self, auth_client, app):
-        """Response contains all expected fields."""
         with app.app_context():
             response = auth_client.get("/api/v1/topic-gap/reports?topics=security")
             assert response.status_code == 200

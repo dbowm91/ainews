@@ -13,15 +13,12 @@ from routes.admin import (
 
 
 def _make_mock_redis():
-    """Create a MagicMock Redis with all required methods."""
     mock = MagicMock()
     mock.pipeline.return_value = MagicMock()
     return mock
 
 
 class TestLoginLockout:
-    """Test lockout behavior with Redis (happy path)."""
-
     def test_initially_not_locked_out(self):
         mock_redis = _make_mock_redis()
         mock_redis.hgetall.return_value = {}

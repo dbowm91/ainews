@@ -1,17 +1,6 @@
-"""Static contracts for the visual refresh.
+"""Static visual contracts for article hover, background, surfaces, and admin navigation.
 
-The hover treatment on an article card used to be three competing rules:
-an accent bar along the top edge, a border colour that changed on hover,
-and a ``:has(a:hover)`` block that repainted the background, added a drop
-shadow and lifted the row. Moving the pointer over a headline crossed from
-one treatment to another mid-gesture, and the row flickered.
-
-The page background also used to travel with the content, so the gradient
-sat at the top of the document rather than staying where the reader put
-it.
-
-These assertions are static because the defect is in the shipped source.
-The rendered assertions live in ``tests/test_frontend_rendering_browser.py``.
+The rendered assertions live in tests/test_frontend_rendering_browser.py.
 """
 
 from __future__ import annotations
@@ -61,8 +50,7 @@ class TestArticleCardHover:
 
     def test_the_card_does_not_lift_on_hover(self):
         articles = _read("articles.css")
-        # The `:has(a:hover)` rule repainted the row and moved it. No rule
-        # that targets the card may select on a hovered descendant any more.
+        # A hovered descendant must not restyle the whole card.
         for selector, _body in _iter_rules(articles):
             if ".article-card" in selector:
                 assert ":has(" not in selector, selector
@@ -104,8 +92,7 @@ class TestStationaryBackground:
     def test_there_is_a_single_faint_colour_layer(self):
         body = _rule_body(_read("critical.css"), "body")
         assert body is not None
-        # The bottom-most image layer is one flat colour, a whisper away
-        # from the theme's own background.
+        # The bottom-most layer is a flat tint of the theme background.
         assert body.count("linear-gradient(var(--bg-tint), var(--bg-tint))") == 1
 
     def test_the_body_still_paints_the_theme_background(self):

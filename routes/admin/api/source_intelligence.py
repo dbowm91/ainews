@@ -11,7 +11,6 @@ logger = logging.getLogger(__name__)
 @admin_api_bp.route("/sources/performance", methods=["GET"])
 @require_auth
 def source_performance() -> tuple[Response, int]:
-    """Get performance metrics for all sources within a time window."""
     days_param = request.args.get("days", "7")
     try:
         days = int(days_param)
@@ -74,7 +73,6 @@ def source_performance() -> tuple[Response, int]:
 @admin_api_bp.route("/topics/coverage", methods=["GET"])
 @require_auth
 def topic_coverage() -> tuple[Response, int]:
-    """Get topic coverage distribution across sources."""
     days_param = request.args.get("days", "30")
     try:
         days = int(days_param)
@@ -104,7 +102,6 @@ def topic_coverage() -> tuple[Response, int]:
 @admin_api_bp.route("/sources/recommendations", methods=["GET"])
 @require_auth
 def source_recommendations() -> tuple[Response, int]:
-    """Get actionable recommendations for sources."""
     days_param = request.args.get("days", "30")
     try:
         days = int(days_param)

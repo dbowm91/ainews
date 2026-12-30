@@ -67,12 +67,13 @@ def _apply_impact_filter(q, impact_val, op):
     from models import Article
     try:
         val = int(impact_val)
-        if op == 'ge':
-            return q.filter(Article.impact_score >= val)
-        elif op == 'le':
-            return q.filter(Article.impact_score <= val)
     except ValueError:
         return q
+    if op == 'ge':
+        return q.filter(Article.impact_score >= val)
+    if op == 'le':
+        return q.filter(Article.impact_score <= val)
+    return q
 
 
 def _apply_tag_filter(q, tag_slug):
@@ -96,12 +97,10 @@ def _apply_query_filter(q, query):
 
     if fts_results is not None:
         return q.filter(Article.id.in_(fts_results))
-    elif _query_looks_like_url(query):
-        escaped = _escape_like_pattern(query)
+    escaped = _escape_like_pattern(query)
+    if _query_looks_like_url(query):
         return q.filter(Article.original_url.ilike(f"%{escaped}%", escape="\\"))
-    else:
-        escaped = _escape_like_pattern(query)
-        return q.filter(Article.original_title.ilike(f"%{escaped}%", escape="\\"))
+    return q.filter(Article.original_title.ilike(f"%{escaped}%", escape="\\"))
 
 
 def _build_article_ids_query(params):
@@ -152,11 +151,7 @@ def _build_article_ids_query(params):
 @admin_api_bp.route("/articles/ids", methods=["GET"])
 @require_auth
 def get_article_ids():
-    """Return article IDs matching the current filter params for bulk selection.
-
-    Query params: q, status, category, source_id, date_from, date_to, impact_min, impact_max, tag
-    Returns: {"ids": [1, 2, 3], "count": 3}
-    """
+    """Return up to 1000 article IDs matching the current filters for bulk selection."""
     from models import Article
 
     params, error = _parse_article_ids_params(request)
@@ -625,7 +620,6 @@ def trigger_article_pipeline(article_id: int) -> tuple[Response, int] | Response
 @admin_api_bp.route("/articles/<int:article_id>", methods=["GET"])
 @require_auth
 def get_article(article_id: int) -> tuple[Response, int] | Response:
-    """Get a single article by ID."""
     from models import Article
 
     from extensions import db
@@ -649,7 +643,6 @@ def get_article(article_id: int) -> tuple[Response, int] | Response:
 @require_auth
 @csrf_for_session_auth
 def update_article(article_id: int) -> tuple[Response, int] | Response:
-    """Update an article."""
     from models import Article
 
     from extensions import db
@@ -707,7 +700,6 @@ def update_article(article_id: int) -> tuple[Response, int] | Response:
 @require_auth
 @csrf_for_session_auth
 def delete_article(article_id: int) -> tuple[Response, int] | Response:
-    """Delete an article."""
     from models import Article
 
     from extensions import db

@@ -10,17 +10,12 @@ from typing import Optional
 
 from pydantic import BaseModel, Field, model_validator
 
-# ── Selector stage ──────────────────────────────────────────────────────────
-
 
 class SelectionResult(BaseModel):
     selected: bool
     score: int = Field(ge=1, le=10)
     reason: str = Field(max_length=160)
     confidence: str = Field(default="medium", pattern="^(low|medium|high)$")
-
-
-# ── Researcher stage ────────────────────────────────────────────────────────
 
 
 class ExternalSource(BaseModel):
@@ -37,7 +32,7 @@ class KeyClaim(BaseModel):
 
 class DirectQuote(BaseModel):
     quote: str
-    attribution: str  # Who said it
+    attribution: str
     source_url: Optional[str] = None
 
 
@@ -103,9 +98,6 @@ class ClaimEvidenceAssessmentSet(BaseModel):
     assessments: list[ClaimEvidenceAssessment] = Field(default_factory=list)
 
 
-# ── Writer stage ────────────────────────────────────────────────────────────
-
-
 class CitationItem(BaseModel):
     title: str
     url: str
@@ -151,9 +143,6 @@ class CondensedArticle(BaseModel):
     )
 
 
-# ── Newsletter pipeline ─────────────────────────────────────────────────────
-
-
 class NewsletterArticle(BaseModel):
     headline: str = Field(description="Article headline within the newsletter")
     summary: str = Field(description="Brief summary of the article")
@@ -178,9 +167,6 @@ class ExecutiveSummary(BaseModel):
             "Reference specific articles where relevant."
         )
     )
-
-
-# ── Subagent responses ──────────────────────────────────────────────────────
 
 
 class SubagentResponse(BaseModel):

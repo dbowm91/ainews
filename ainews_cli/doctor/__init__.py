@@ -14,8 +14,7 @@ from ainews_cli.doctor.rendering import render_human, render_summary
 # Backwards compatibility: expose CONFIG_SCHEMA_VERSION at package level
 from ainews_cli.doctor.checks import CONFIG_SCHEMA_VERSION
 
-# Backwards compatibility: expose private check functions at package level
-# so existing imports like `from ainews_cli.doctor import _check_port_available` work
+# Re-export private checks for existing imports such as `_check_port_available`.
 from ainews_cli.doctor.checks import (
     _check_package_version,
     _check_schema_version,

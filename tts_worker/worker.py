@@ -75,7 +75,8 @@ def _split(text: str, size: int = 1200) -> list[str]:
             sentence = sentence[cut:].strip()
         candidate = f"{current} {sentence}".strip()
         if current and len(candidate) > size:
-            out.append(current); current = sentence
+            out.append(current)
+            current = sentence
         else:
             current = candidate
     if current:
@@ -145,7 +146,8 @@ def main() -> int:
     session = requests.Session()
     session.headers["Authorization"] = f"Bearer {args.token}"
     session.verify = args.ca_bundle or True
-    signal.signal(signal.SIGINT, _on_signal); signal.signal(signal.SIGTERM, _on_signal)
+    signal.signal(signal.SIGINT, _on_signal)
+    signal.signal(signal.SIGTERM, _on_signal)
     model = None
     loaded_key = None
     with tempfile.TemporaryDirectory(prefix="ainews-tts-") as directory:
@@ -155,7 +157,8 @@ def main() -> int:
             try:
                 response = _request(session, "POST", args.service, "/internal/tts/claim")
                 if response.status_code == 204:
-                    time.sleep(max(2, args.poll_seconds)); continue
+                    time.sleep(max(2, args.poll_seconds))
+                    continue
                 response.raise_for_status()
                 job = response.json()
                 watchdog = _start_watchdog(job)
@@ -172,7 +175,8 @@ def main() -> int:
                     _process_job(session, args.service, model, scratch, job)
                 finally:
                     watchdog.cancel()
-                    done.set(); heartbeat_thread.join(timeout=2)
+                    done.set()
+                    heartbeat_thread.join(timeout=2)
             except Exception:
                 LOG.exception("Worker poll/inference failed; retrying")
                 time.sleep(max(5, args.poll_seconds))
@@ -193,10 +197,16 @@ def _process_job(session, base, model, scratch, job):
             rate = rate or got_rate
             chunks.extend((wave, np.zeros(int(rate * .25), dtype=np.float32)))
         import scipy.io.wavfile
-        wav = scratch / f"{job['job_id']}.wav"; ogg = scratch / f"{job['job_id']}.ogg"
+        wav = scratch / f"{job['job_id']}.wav"
+        ogg = scratch / f"{job['job_id']}.ogg"
         scipy.io.wavfile.write(str(wav), rate, np.clip(np.concatenate(chunks[:-1]), -1, 1))
         bitrate = int(job["recipe"].get("opus_bitrate", 40))
-        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(wav), "-ac", "1", "-ar", "24000", "-c:a", "libopus", "-b:a", f"{bitrate}k", "-vbr", "on", str(ogg)], check=True, timeout=300)
+        subprocess.run(
+            ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(wav), "-ac", "1", "-ar", "24000",
+             "-c:a", "libopus", "-b:a", f"{bitrate}k", "-vbr", "on", str(ogg)],
+            check=True,
+            timeout=300,
+        )
         with ogg.open("rb") as audio:
             _request(session, "POST", base, f"/internal/tts/{job['job_id']}/result", data=audio,
                 headers={"Content-Type": "audio/ogg", "X-TTS-Claim-Token": token,
@@ -209,7 +219,8 @@ def _process_job(session, base, model, scratch, job):
         except Exception:  # noqa: BLE001 - lease expiry recovers unavailable failure endpoint
             pass
     finally:
-        (scratch / f"{job['job_id']}.wav").unlink(missing_ok=True); (scratch / f"{job['job_id']}.ogg").unlink(missing_ok=True)
+        (scratch / f"{job['job_id']}.wav").unlink(missing_ok=True)
+        (scratch / f"{job['job_id']}.ogg").unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

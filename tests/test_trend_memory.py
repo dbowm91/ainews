@@ -5,23 +5,18 @@ from unittest.mock import MagicMock, patch
 
 
 class TestTrendMemory:
-    """Tests for trend memory system."""
-
     def test_propose_trend_memory_is_callable(self, app, create_article):
-        """propose_trend_memory should be callable."""
         with app.app_context():
             from services.trend_memory import propose_trend_memory
 
             assert callable(propose_trend_memory)
 
     def test_get_memory_for_topics_is_callable(self, app, create_article, mock_redis_client):
-        """get_memory_for_topics should be callable."""
         from services.trend_memory import get_memory_for_topics
 
         assert callable(get_memory_for_topics)
 
     def test_get_config_is_callable(self, app):
-        """_get_config should be callable."""
         from services.trend_memory import _get_config
 
         config = _get_config()
@@ -29,7 +24,6 @@ class TestTrendMemory:
         assert hasattr(config, "ttl_days_low")
 
     def test_propose_trend_memory_creates_entries(self, app, create_article):
-        """propose_trend_memory should create TrendMemory entries in the database."""
         from models import TrendMemory
         from services.trend_memory import propose_trend_memory
 
@@ -193,7 +187,6 @@ class TestTrendMemory:
             ).count() == 1
 
     def test_get_memory_for_topics_returns_matching_entries(self, app, create_article):
-        """get_memory_for_topics should return entries matching the given topics."""
         from models import TrendMemory
         from services.trend_memory import MemoryImportance, get_memory_for_topics
 
@@ -214,7 +207,6 @@ class TestTrendMemory:
             assert results[0].signal == "AI safety is important"
 
     def test_get_memory_for_topics_respects_min_importance(self, app, create_article):
-        """get_memory_for_topics should filter by minimum importance level."""
         from extensions import db
         from models import TrendMemory
         from services.trend_memory import MemoryImportance, get_memory_for_topics
@@ -241,7 +233,6 @@ class TestTrendMemory:
             assert results[0].importance == MemoryImportance.HIGH
 
     def test_get_memory_for_topics_filters_expired(self, app, create_article):
-        """get_memory_for_topics should not return expired entries."""
         from extensions import db
         from models import TrendMemory
         from services.trend_memory import MemoryImportance, get_memory_for_topics
@@ -268,7 +259,6 @@ class TestTrendMemory:
             assert results[0].signal == "valid signal"
 
     def test_consolidate_topic_promotes_low_to_medium(self, app, create_article):
-        """consolidate_topic should promote low-importance entries to medium when high exists."""
         from extensions import db
         from models import TrendMemory
         from services.trend_memory import MemoryImportance, consolidate_topic
@@ -300,7 +290,6 @@ class TestTrendMemory:
             assert low_entry.importance == MemoryImportance.MEDIUM, "Low entry should be promoted to medium"
 
     def test_purge_expired_removes_old_entries(self, app, create_article):
-        """purge_expired should remove all expired TrendMemory entries."""
         from extensions import db
         from models import TrendMemory
         from services.trend_memory import MemoryImportance, purge_expired
@@ -340,7 +329,6 @@ class TestTrendMemory:
         assert result == ""
 
     def test_format_memory_for_prompt_groups_by_importance(self, app, create_article):
-        """_format_memory_for_prompt should group entries by importance tier."""
         from extensions import db
         from models import TrendMemory
         from services.trend_memory import MemoryImportance, _format_memory_for_prompt

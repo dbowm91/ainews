@@ -1,7 +1,4 @@
-"""Tests for ainews_cli/doctor/checks/sources.py — probe_source and _check_source_connectivity.
-
-All tests mock safe_fetch_url to avoid network dependency. No public internet required.
-"""
+"""Tests for ainews_cli/doctor/checks/sources.py probe and connectivity checks."""
 
 from __future__ import annotations
 
@@ -19,9 +16,7 @@ from ainews_cli.doctor.checks.sources import (
 from ainews_cli.doctor.model import CheckStatus
 
 
-# ---------------------------------------------------------------------------
 # Fixtures
-# ---------------------------------------------------------------------------
 
 def _make_safe_fetch_result(
     *,
@@ -29,7 +24,6 @@ def _make_safe_fetch_result(
     content_type: str = "application/rss+xml",
     body: bytes = b"<rss></rss>",
 ) -> MagicMock:
-    """Create a mock SafeFetchResult."""
     result = MagicMock()
     result.status_code = status_code
     result.content_type = content_type
@@ -43,9 +37,7 @@ def _make_safe_fetch_result(
     return result
 
 
-# ---------------------------------------------------------------------------
 # _extract_primary_url tests
-# ---------------------------------------------------------------------------
 
 
 class TestExtractPrimaryUrl:
@@ -78,9 +70,7 @@ class TestExtractPrimaryUrl:
         assert _extract_primary_url(source) is None
 
 
-# ---------------------------------------------------------------------------
 # probe_source tests — success paths
-# ---------------------------------------------------------------------------
 
 
 class TestProbeSourceSuccess:
@@ -113,9 +103,7 @@ class TestProbeSourceSuccess:
         assert "HTTP 200" in probe["message"]
 
 
-# ---------------------------------------------------------------------------
 # probe_source tests — degraded paths (non-2xx)
-# ---------------------------------------------------------------------------
 
 
 class TestProbeSourceDegraded:
@@ -142,9 +130,7 @@ class TestProbeSourceDegraded:
         assert probe["status_code"] == 500
 
 
-# ---------------------------------------------------------------------------
 # probe_source tests — exception branches
-# ---------------------------------------------------------------------------
 
 
 class TestProbeSourceUnsafeFetchError:
@@ -271,9 +257,7 @@ class TestProbeSourceLatency:
         assert probe["latency_ms"] >= 0
 
 
-# ---------------------------------------------------------------------------
 # _check_source_connectivity — aggregation logic
-# ---------------------------------------------------------------------------
 
 
 def _make_source(source_id: str, src_type: str, url: str, enabled: bool = True) -> dict[str, Any]:
@@ -384,7 +368,7 @@ class TestCheckSourceConnectivity:
 
     def test_sources_without_url_are_skipped(self) -> None:
         checks: list = []
-        sources = [_make_source("rss1", "rss", "")]  # empty URL
+        sources = [_make_source("rss1", "rss", "")]
         mock_config = MagicMock()
         mock_config.sources = {"sources": sources}
         with patch("ainews_config.load_all_configs", return_value=mock_config):
@@ -394,12 +378,7 @@ class TestCheckSourceConnectivity:
         assert "No sources with URL config" in checks[0].message
 
     def test_disabled_sources_not_counted(self) -> None:
-        """Disabled sources in the config list should still be probed if present.
-
-        The doctor check probes the first N sources from the list regardless
-        of enabled status — it does not re-filter. This matches the plan's
-        requirement to "skip disabled sources explicitly" at the schema level.
-        """
+        """Disabled sources are still probed; the check does not filter by enabled."""
         checks: list = []
         sources = [_make_source("rss1", "rss", "https://example.com/rss1", enabled=False)]
         mock_config = MagicMock()
@@ -408,11 +387,9 @@ class TestCheckSourceConnectivity:
         with patch("ainews_config.load_all_configs", return_value=mock_config), \
              patch("services.safe_fetch.safe_fetch_url", return_value=mock_result):
             _check_source_connectivity(MagicMock(), checks)
-        # Even disabled source gets probed — result is PASS because it's reachable
         assert len(checks) == 1
 
     def test_max_probe_sources_cap(self) -> None:
-        """Only first _MAX_PROBE_SOURCES (3) sources are probed."""
         from ainews_cli.doctor.checks.sources import _MAX_PROBE_SOURCES
 
         checks: list = []
@@ -470,11 +447,11 @@ class TestCheckSourceConnectivity:
             nonlocal call_count
             call_count += 1
             if call_count == 1:
-                return _make_safe_fetch_result(status_code=200)  # reachable
+                return _make_safe_fetch_result(status_code=200)
             elif call_count == 2:
-                raise UnsafeFetchError("blocked")  # blocked
+                raise UnsafeFetchError("blocked")
             else:
-                raise SafeFetchTimeoutError("timeout")  # unreachable
+                raise SafeFetchTimeoutError("timeout")
 
         with patch("ainews_config.load_all_configs", return_value=mock_config), \
              patch("services.safe_fetch.safe_fetch_url", side_effect=fake_fetch):
@@ -487,18 +464,11 @@ class TestCheckSourceConnectivity:
         assert details["probed"] == 3
 
 
-# ===========================================================================
-# Integration tests — local HTTP servers (no public internet required)
-#
-# These tests start real HTTP servers on localhost and exercise probe_source()
-# and _check_source_connectivity() through the actual safe_fetch transport,
-# with SSRF validation bypassed for the loopback address.
-# ===========================================================================
+# Integration tests run local HTTP servers through the real safe_fetch
+# transport with SSRF validation bypassed for loopback.
 
 
-# ---------------------------------------------------------------------------
 # Helpers
-# ---------------------------------------------------------------------------
 
 
 def _run_server(
@@ -541,14 +511,10 @@ def _patch_for_local_server(ips: list[str] | None = None):
         yield
 
 
-# ---------------------------------------------------------------------------
 # Handler classes for fake servers
-# ---------------------------------------------------------------------------
 
 
 class _OkRssHandler(BaseHTTPRequestHandler):
-    """Returns 200 with RSS XML content type."""
-
     def do_GET(self) -> None:
         self.send_response(200)
         self.send_header("Content-Type", "application/rss+xml")
@@ -560,8 +526,6 @@ class _OkRssHandler(BaseHTTPRequestHandler):
 
 
 class _NotFoundHandler(BaseHTTPRequestHandler):
-    """Returns 404."""
-
     def do_GET(self) -> None:
         self.send_response(404)
         self.send_header("Content-Type", "text/plain")
@@ -573,8 +537,6 @@ class _NotFoundHandler(BaseHTTPRequestHandler):
 
 
 class _ServerErrorHandler(BaseHTTPRequestHandler):
-    """Returns 500."""
-
     def do_GET(self) -> None:
         self.send_response(500)
         self.send_header("Content-Type", "text/plain")
@@ -599,8 +561,6 @@ class _JsonHandler(BaseHTTPRequestHandler):
 
 
 class _LargeBodyHandler(BaseHTTPRequestHandler):
-    """Returns 200 with a body exceeding 4096 bytes."""
-
     def do_GET(self) -> None:
         self.send_response(200)
         self.send_header("Content-Type", "text/xml")
@@ -613,8 +573,6 @@ class _LargeBodyHandler(BaseHTTPRequestHandler):
 
 
 class _RedirectToNotFoundHandler(BaseHTTPRequestHandler):
-    """Redirects /feed to /not-found which returns 404."""
-
     def do_GET(self) -> None:
         if self.path == "/feed":
             self.send_response(302)
@@ -634,8 +592,6 @@ class _RedirectToNotFoundHandler(BaseHTTPRequestHandler):
 
 
 class _RedirectToOkHandler(BaseHTTPRequestHandler):
-    """Redirects /old to /new which returns 200."""
-
     def do_GET(self) -> None:
         if self.path == "/old":
             self.send_response(301)
@@ -666,9 +622,7 @@ class _InfiniteRedirectHandler(BaseHTTPRequestHandler):
         pass
 
 
-# ---------------------------------------------------------------------------
 # probe_source integration — success paths
-# ---------------------------------------------------------------------------
 
 
 class TestProbeSourceIntegrationSuccess:
@@ -696,9 +650,7 @@ class TestProbeSourceIntegrationSuccess:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
 # probe_source integration — degraded paths
-# ---------------------------------------------------------------------------
 
 
 class TestProbeSourceIntegrationDegraded:
@@ -735,9 +687,7 @@ class TestProbeSourceIntegrationDegraded:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
 # probe_source integration — oversized response
-# ---------------------------------------------------------------------------
 
 
 class TestProbeSourceIntegrationTooLarge:
@@ -753,9 +703,7 @@ class TestProbeSourceIntegrationTooLarge:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
 # probe_source integration — redirect paths
-# ---------------------------------------------------------------------------
 
 
 class TestProbeSourceIntegrationRedirect:
@@ -791,9 +739,7 @@ class TestProbeSourceIntegrationRedirect:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
 # probe_source integration — connection refused
-# ---------------------------------------------------------------------------
 
 
 class TestProbeSourceIntegrationConnectionRefused:
@@ -804,9 +750,7 @@ class TestProbeSourceIntegrationConnectionRefused:
         assert probe["reason_code"] == "connection_failed"
 
 
-# ---------------------------------------------------------------------------
 # probe_source integration — SSRF blocked
-# ---------------------------------------------------------------------------
 
 
 class TestProbeSourceIntegrationBlocked:
@@ -822,9 +766,7 @@ class TestProbeSourceIntegrationBlocked:
         assert probe["reason_code"] == "ssrf_blocked"
 
 
-# ---------------------------------------------------------------------------
 # probe_source integration — deterministic ordering
-# ---------------------------------------------------------------------------
 
 
 class TestProbeSourceIntegrationDeterminism:
@@ -841,9 +783,7 @@ class TestProbeSourceIntegrationDeterminism:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
 # _check_source_connectivity integration — real HTTP + mocked config
-# ---------------------------------------------------------------------------
 
 
 class TestCheckSourceConnectivityIntegration:
@@ -930,7 +870,6 @@ class TestCheckSourceConnectivityIntegration:
             err_server.shutdown()
 
     def test_max_probe_cap_with_real_servers(self) -> None:
-        """Only first 3 sources are probed even when more are configured."""
         servers = []
         urls = []
         for _ in range(5):

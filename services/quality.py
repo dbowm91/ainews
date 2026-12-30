@@ -1,7 +1,4 @@
-"""Quality assessment infrastructure for article content.
-
-Provides both lightweight heuristic signals and LLM-based quality assessment.
-"""
+"""Quality assessment: heuristic signals and LLM-based judging."""
 
 from __future__ import annotations
 
@@ -72,7 +69,7 @@ class LLMQualityAssessor(QualityAssessor):
                 prompt=prompt,
                 system_prompt="You are a quality assessment expert. Evaluate content objectively.",
                 model=model or self.model or "gpt-4o-mini",
-                max_tokens=512,
+                max_tokens=max_tokens,
             )
             return self._parse_response(response.text)
         except (ImportError, json.JSONDecodeError,
@@ -146,11 +143,7 @@ Return JSON: {{"groundedness": float, "coherence": float, "completeness": float,
 def detect_hallucination(
     content: str, sources: list[dict[str, Any]],
 ) -> list[str]:
-    """Detect potential hallucinations by checking claims against sources.
-
-    Simple heuristic: looks for factual claims that don't appear in sources.
-    Returns list of suspicious claims.
-    """
+    """Heuristically flag sentences whose key words do not appear in the sources."""
     if not sources:
         return []
 
@@ -179,14 +172,7 @@ def lightweight_quality_signals(
     content: str,
     sources: list[dict[str, Any]] | None = None,
 ) -> QualityScore:
-    """Fast heuristic quality assessment without LLM calls.
-
-    Uses simple metrics:
-    - groundedness: based on source attribution and citation markers
-    - coherence: based on sentence structure and transitions
-    - completeness: based on content length and structure
-    - safety: basic keyword filtering
-    """
+    """Return heuristic quality scores without calling an LLM."""
     groundedness = _assess_groundedness(content, sources)
     coherence = _assess_coherence(content)
     completeness = _assess_completeness(content)

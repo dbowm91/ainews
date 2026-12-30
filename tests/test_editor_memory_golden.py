@@ -1,4 +1,4 @@
-"""Synthetic retrieval and optional-call golden set for roadmap M5."""
+"""Synthetic retrieval and optional-call golden set."""
 
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace

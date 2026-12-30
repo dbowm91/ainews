@@ -1,33 +1,8 @@
 """Regression tests for the pipeline state machine.
 
-``constants.py::VALID_TRANSITIONS`` is the table that says which pipeline
-status may follow which. Every edge in it has to match a transition the
-pipeline actually performs.
-
-A missing edge does not merely refuse a transition. ``_transition_article_status``
-raises ``InvalidStateTransitionError`` in the middle of a stage, and the
-article is left exactly where it was. It then sits there until the retry task
-dead-letters it an hour later as "stuck in 'pending' beyond 60 minutes".
-
-Three edges were missing, and all three of them are on the normal path of an
-autonomous run:
-
-``pending -> skipped``
-    The selector rejected the article. This is the single most common
-    outcome of a crawl, and it threw.
-
-``writing -> review``
-    The writer's quality gate found a degenerate draft and routed it to
-    review.
-
-``pending -> failed``
-    The pipeline timed out before the first stage moved the article on.
-
-The second half of this file covers the other half of the same story: an
-article that is already published must stay published. The editor can be
-re-dispatched onto an article that has already been finalized, and routing
-such an article to review again would either drag a live article back out of
-the queue or publish it a second time.
+``VALID_TRANSITIONS`` must include every edge the pipeline performs; a missing
+edge leaves an article stuck until retry dead-letters it. Published articles
+must stay published when the editor is re-dispatched.
 """
 
 from __future__ import annotations
@@ -50,10 +25,8 @@ class _DummyArticle:
 
 
 class TestTheEdgesThePipelinePerforms:
-    """Every transition a stage performs has to be in the table."""
-
     def test_pending_to_skipped_is_allowed(self):
-        """The selector rejects an article. This used to throw."""
+        """The selector rejects an article."""
         assert is_valid_transition(PipelineStatus.PENDING, PipelineStatus.SKIPPED)
 
     def test_writing_to_review_is_allowed(self):
@@ -97,8 +70,6 @@ class TestTheEdgesThePipelinePerforms:
 
 
 class TestTerminalStatesStayTerminal:
-    """A published article must not be dragged back out of the queue."""
-
     def test_done_to_review_is_refused_by_the_table(self):
         assert not is_valid_transition(PipelineStatus.DONE, PipelineStatus.REVIEW)
 
@@ -124,8 +95,6 @@ class TestTerminalStatesStayTerminal:
 
 
 class TestRouteToReviewLeavesAPublishedArticleAlone:
-    """``route_to_review`` must not un-publish an article that is already live."""
-
     def test_a_published_article_is_not_queued(self, app, create_article, monkeypatch):
         from services import auto_review
 
@@ -178,8 +147,6 @@ class TestRouteToReviewLeavesAPublishedArticleAlone:
 
 
 class TestTheSelectorCanSkipAnArticle:
-    """The skip path is the common case, so it has to work end to end."""
-
     def test_the_selector_skip_path_does_not_raise(self, app, create_article):
         """``tasks/select.py`` transitions a rejected article to skipped."""
         with app.app_context():

@@ -84,12 +84,10 @@ def dead_letters() -> str:
 
 
 def _selector_score(selector_result) -> float | None:
-    """Extract the selector's score from a raw ``selector_result`` value.
+    """Extract the selector score from the raw ``selector_result`` JSON value.
 
-    ``Article.selector_result`` is a JSON column that is NULL for articles the
-    selector never scored (anything rejected before selection). When present
-    it is a mapping with a ``score`` key. Defensive parsing keeps a malformed
-    value from breaking the whole dashboard.
+    Returns None for null or malformed values so one bad row cannot break the
+    whole dashboard.
     """
     if not isinstance(selector_result, dict):
         return None
@@ -103,12 +101,7 @@ def _selector_score(selector_result) -> float | None:
 
 
 def _safe_summary(builder, label: str) -> dict:
-    """Build a summary payload, degrading to an empty one on failure.
-
-    The audit and memory panels are additions to the dashboard, not the
-    dashboard itself. If one of them cannot be read the page still has to
-    render.
-    """
+    """Build a dashboard panel summary, returning {} on failure so the page still renders."""
     try:
         return builder()
     except Exception as e:  # noqa: BLE001
@@ -119,9 +112,8 @@ def _safe_summary(builder, label: str) -> dict:
 def _audit_payload() -> dict:
     """Return the pipeline audit summary as a JSON-safe payload.
 
-    The dashboard stats blob is stored in the response cache as JSON, so
-    every value in it has to survive ``json.dumps``. Timestamps are
-    formatted here rather than handed to the template as datetimes.
+    The dashboard stats blob is cached as JSON, so timestamps are formatted
+    here instead of handed to the template as datetimes.
     """
     from services.pipeline_audit import dashboard_summary
 
@@ -217,10 +209,8 @@ def _compute_dashboard_stats():
     sources_query = [(s[0], s[1], s[2]) for s in sources_with_counts]
     article_counts = {s[0]: s[3] for s in sources_with_counts}
 
-    # The recent-articles table renders title, topic, status, selection score,
-    # impact and creation time. Every one of those columns has to be selected
-    # here: the template reads them off the row, so a column that is not in
-    # the SELECT list renders as an empty cell rather than raising.
+    # Every column the recent-articles table reads must be selected here:
+    # a missing column renders as an empty cell instead of raising.
     recent = (
         db.session.query(
             Article.id,

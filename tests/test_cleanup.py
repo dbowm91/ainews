@@ -4,10 +4,8 @@ from datetime import datetime, timedelta, timezone
 
 
 class TestCleanupOldPipelineLogs:
-    """Test pipeline log cleanup task."""
-
     def test_deletes_old_logs(self, app):
-        """Logs older than 30 days should be deleted."""
+        """Logs older than 30 days are deleted."""
         with app.app_context():
             from extensions import db
             from models import PipelineLog, PipelineRun
@@ -46,7 +44,6 @@ class TestCleanupOldPipelineLogs:
             assert remaining[0].message == "Recent log entry"
 
     def test_no_logs_deleted_when_all_recent(self, app):
-        """When all logs are recent, nothing should be deleted."""
         with app.app_context():
             from extensions import db
             from models import PipelineLog, PipelineRun

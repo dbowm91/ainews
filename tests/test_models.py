@@ -115,3 +115,16 @@ class TestSourceCascadeDeletions:
             db.session.commit()
 
             assert db.session.get(Article, article_id) is None
+
+
+class TestCitationFactory:
+    def test_create_citation_uses_article_when_article_id_omitted(
+        self, app, create_source, create_article
+    ):
+        from tests.factories import create_citation
+
+        with app.app_context():
+            source = create_source(source_key="citation-factory-1")
+            article = create_article(source=source)
+            citation = create_citation(article=article)
+            assert citation.article_id == article.id

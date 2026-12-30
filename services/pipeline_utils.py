@@ -23,10 +23,7 @@ _task_fn_cache_lock = threading.Lock()
 
 
 def clear_task_fn_cache() -> None:
-    """Clear the task function cache.
-
-    Called after config reload to ensure stale task references are refreshed.
-    """
+    """Clear cached task functions so config reloads pick up fresh references."""
     _task_fn_cache.clear()
 
 
@@ -37,17 +34,9 @@ def _dispatch_next(
     article=None,
     request_id: str | None = None,
 ) -> None:
-    """Dispatch the next pipeline stage based on article status.
+    """Dispatch the Celery task for the article's current or given status.
 
-    Looks up the Celery task corresponding to the article's current (or
-    provided) pipeline status and calls ``.delay()`` to enqueue it.
-
-    Args:
-        article_id: ID of the article to process.
-        run_id: Optional pipeline-run ID for log correlation.
-        next_status: Override status; if ``None``, uses ``article.pipeline_status``.
-        article: Article model instance (used only when *next_status* is ``None``).
-        request_id: Optional request ID for log correlation (extracted from context if not provided).
+    Reads ``next_status`` first, falling back to ``article.pipeline_status``.
     """
     from services.logging_utils import get_task_request_id
 
@@ -68,9 +57,8 @@ def _dispatch_next(
         from services.auto_review import is_auto_approve_enabled
 
         if is_auto_approve_enabled():
-            # The auto-approval attempt already evaluated this article. A
-            # failed eligibility verdict leaves it in review; it was not
-            # published and must not be described as such in operational logs.
+            # Auto-approval already evaluated eligibility. A failed verdict leaves
+            # the article in review, not published, so do not log it as published.
             logger.info(
                 "Skipping review re-dispatch for article %s: auto-approval eligibility was already evaluated",
                 article_id,
@@ -94,35 +82,15 @@ def _dispatch_next(
 
 
 def _dispatch_for_status(article) -> None:
-    """Re-dispatch the task matching the article's current pipeline status.
-
-    Convenience wrapper around :func:`_dispatch_next` that reads the status
-    from the article object directly.
-
-    Args:
-        article: Article model instance with a populated ``pipeline_status``.
-    """
+    """Re-dispatch the task matching the article's current pipeline status."""
     _dispatch_next(article.id, article=article)
 
 
 def _log_pipeline(run_id, stage, level, message, *args, article_id=None):
     """Create a PipelineLog entry without committing outer transactions.
 
-    Uses a nested transaction (savepoint) so that a log-write failure does not
-    roll back the caller's work.  Fatal-level (``"error"``) log failures are
-    re-raised after the failed savepoint is rolled back.
-
-    Args:
-        run_id: Pipeline-run ID.
-        stage: Pipeline stage name (e.g. ``"select"``, ``"write"``).
-        level: Log level — ``"info"``, ``"warning"``, or ``"error"``.
-        message: Human-readable log message, optionally with %-format placeholders.
-        *args: Positional args for message formatting.
-        article_id: Optional article ID for correlation.
-
-    Raises:
-        No exceptions are re-raised. Errors are logged and a metric is
-        incremented.
+    Uses a nested transaction (savepoint) so a write failure does not roll back
+    the caller's work; failures are logged and counted in a metric.
     """
     from extensions import db
     from models import PipelineLog

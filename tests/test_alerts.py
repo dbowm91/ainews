@@ -1,12 +1,12 @@
 """Tests for services/alerts.py - Alert rule evaluation."""
 
+from contextlib import ExitStack
 from datetime import datetime, timezone, timedelta
 from unittest.mock import MagicMock, patch
 
 
 class TestAlertDataclass:
     def test_alert_to_dict(self):
-        """Alert.to_dict() returns correct structure."""
         from services.alerts import Alert
         alert = Alert(
             code="TEST_ALERT",
@@ -28,7 +28,6 @@ class TestAlertDataclass:
 
 class TestAlertThresholds:
     def test_default_values(self):
-        """AlertThresholds has sensible defaults."""
         from services.alerts import AlertThresholds
         t = AlertThresholds()
         assert t.pipeline_backlog == 50
@@ -38,7 +37,6 @@ class TestAlertThresholds:
         assert t.crawl_zero_articles_hours == 24.0
 
     def test_custom_thresholds(self):
-        """AlertThresholds accepts custom values."""
         from services.alerts import AlertThresholds
         t = AlertThresholds(pipeline_backlog=100, stuck_article_count=20)
         assert t.pipeline_backlog == 100
@@ -47,7 +45,6 @@ class TestAlertThresholds:
 
 class TestCheckCeleryWorkers:
     def test_no_workers_returns_alert(self, app):
-        """No workers returns a critical alert."""
         with app.app_context():
             with patch("celery_app.celery_app.control.inspect") as mock_inspect:
                 mock_inspect.return_value.ping.return_value = None
@@ -59,7 +56,6 @@ class TestCheckCeleryWorkers:
                 assert alert.source == "celery"
 
     def test_workers_ok_returns_none(self, app):
-        """Workers present returns no alert."""
         with app.app_context():
             with patch("celery_app.celery_app.control.inspect") as mock_inspect:
                 mock_inspect.return_value.ping.return_value = {"worker1@host": {"ok": True}}
@@ -70,7 +66,6 @@ class TestCheckCeleryWorkers:
 
 class TestCheckRedis:
     def test_redis_unavailable_returns_alert(self, app):
-        """Redis unavailable returns a critical alert."""
         with app.app_context():
             with patch("extensions.get_redis") as mock_get_redis:
                 mock_redis = MagicMock()
@@ -83,7 +78,6 @@ class TestCheckRedis:
                 assert alert.severity == "critical"
 
     def test_redis_ok_returns_none(self, app):
-        """Redis available returns no alert."""
         with app.app_context():
             with patch("extensions.get_redis") as mock_get_redis:
                 mock_redis = MagicMock()
@@ -96,7 +90,6 @@ class TestCheckRedis:
 
 class TestCheckCircuitBreaker:
     def test_circuit_open_returns_alert(self, app):
-        """Open circuit breaker returns a critical alert."""
         with app.app_context():
             from services.alerts import _check_circuit_breaker_open
             from services.circuit_breaker import State
@@ -110,7 +103,6 @@ class TestCheckCircuitBreaker:
                 assert alert.severity == "critical"
 
     def test_circuit_closed_returns_none(self, app):
-        """Closed circuit breaker returns no alert."""
         with app.app_context():
             from services.alerts import _check_circuit_breaker_open
             from services.circuit_breaker import State
@@ -124,7 +116,6 @@ class TestCheckCircuitBreaker:
 
 class TestCheckPipelineBacklog:
     def test_backlog_above_threshold_returns_warning(self, app):
-        """Pipeline backlog above threshold returns warning alert."""
         with app.app_context():
             from extensions import db
             from models import Article, Source
@@ -146,7 +137,6 @@ class TestCheckPipelineBacklog:
             assert alert.severity == "warning"
 
     def test_backlog_below_threshold_returns_none(self, app):
-        """Pipeline backlog below threshold returns no alert."""
         with app.app_context():
             from extensions import db
             from models import Article, Source
@@ -168,7 +158,6 @@ class TestCheckPipelineBacklog:
 
 class TestCheckStuckArticles:
     def test_stuck_articles_above_threshold_returns_warning(self, app):
-        """Stuck articles above threshold returns warning alert."""
         with app.app_context():
             from extensions import db
             from models import Article, Source
@@ -191,7 +180,6 @@ class TestCheckStuckArticles:
             assert alert.severity == "warning"
 
     def test_stuck_articles_below_threshold_returns_none(self, app):
-        """Stuck articles below threshold returns no alert."""
         with app.app_context():
             from services.alerts import _check_stuck_articles, AlertThresholds
             thresholds = AlertThresholds(stuck_article_count=10)
@@ -201,7 +189,6 @@ class TestCheckStuckArticles:
 
 class TestCheckSourceFailures:
     def test_sources_with_consecutive_failures_returns_warning(self, app):
-        """Sources with consecutive failures above threshold returns warning alert."""
         with app.app_context():
             from extensions import db
             from models import Source
@@ -224,7 +211,6 @@ class TestCheckSourceFailures:
             assert alert.severity == "warning"
 
     def test_sources_below_threshold_returns_none(self, app):
-        """Sources below threshold returns no alert."""
         with app.app_context():
             from services.alerts import _check_source_failures, AlertThresholds
             thresholds = AlertThresholds(source_consecutive_failures=5)
@@ -234,7 +220,6 @@ class TestCheckSourceFailures:
 
 class TestCheckCrawlZeroArticles:
     def test_all_runs_zero_articles_returns_warning(self, app):
-        """All recent crawl runs producing zero articles returns warning alert."""
         with app.app_context():
             from extensions import db
             from models import PipelineRun
@@ -256,7 +241,6 @@ class TestCheckCrawlZeroArticles:
             assert alert.severity == "warning"
 
     def test_some_runs_with_articles_returns_none(self, app):
-        """Some crawl runs with articles returns no alert."""
         with app.app_context():
             from extensions import db
             from models import PipelineRun
@@ -278,14 +262,12 @@ class TestCheckCrawlZeroArticles:
 
 class TestCheckQualityGateFailures:
     def test_failure_rate_above_threshold_returns_warning(self, app):
-        """Quality gate failure rate above threshold returns warning alert."""
         with app.app_context():
             from extensions import db
             from models import QualityReport, Article, Source
             source = Source(source_key="qgtest", name="QGTest", source_type="rss", url="http://qgtest.com")
             db.session.add(source)
             db.session.commit()
-            now = datetime.now(timezone.utc)
             for _i in range(6):
                 article = Article(source_id=source.id, pipeline_status="published")
                 db.session.add(article)
@@ -314,25 +296,21 @@ class TestCheckQualityGateFailures:
                 )
                 db.session.add(report)
             db.session.commit()
-            from services.alerts import _check_quality_gate_failures, AlertThresholds
-            thresholds = AlertThresholds(quality_gate_failure_rate=0.5)
+            from services.alerts import _check_quality_gate_failures
             alert = _check_quality_gate_failures(window_hours=24, threshold=0.5)
             assert alert is not None
             assert alert.code == "QUALITY_GATE_FAILURE_RATE"
             assert alert.severity == "warning"
 
     def test_failure_rate_below_threshold_returns_none(self, app):
-        """Quality gate failure rate below threshold returns no alert."""
         with app.app_context():
-            from services.alerts import _check_quality_gate_failures, AlertThresholds
-            thresholds = AlertThresholds(quality_gate_failure_rate=0.5)
+            from services.alerts import _check_quality_gate_failures
             alert = _check_quality_gate_failures(window_hours=24, threshold=0.5)
             assert alert is None
 
 
 class TestCheckNewsletterDeliveryFailures:
     def test_delivery_failure_rate_above_threshold_returns_warning(self, app):
-        """Newsletter delivery failure rate above threshold returns warning alert."""
         with app.app_context():
             from extensions import db
             from models import Newsletter
@@ -345,28 +323,23 @@ class TestCheckNewsletterDeliveryFailures:
                 )
                 db.session.add(newsletter)
             db.session.commit()
-            from services.alerts import _check_newsletter_delivery_failures, AlertThresholds
-            thresholds = AlertThresholds(newsletter_delivery_failure_rate=0.25)
+            from services.alerts import _check_newsletter_delivery_failures
             alert = _check_newsletter_delivery_failures(window_hours=24, threshold=0.25)
             assert alert is not None
             assert alert.code == "NEWSLETTER_DELIVERY_FAILURES"
             assert alert.severity == "warning"
 
     def test_delivery_failure_rate_below_threshold_returns_none(self, app):
-        """Newsletter delivery failure rate below threshold returns no alert."""
         with app.app_context():
-            from services.alerts import _check_newsletter_delivery_failures, AlertThresholds
-            thresholds = AlertThresholds(newsletter_delivery_failure_rate=0.5)
+            from services.alerts import _check_newsletter_delivery_failures
             alert = _check_newsletter_delivery_failures(window_hours=24, threshold=0.5)
             assert alert is None
 
 
 class TestCheckEstimatedCost:
     def test_cost_above_threshold_returns_info_alert(self, app):
-        """Estimated cost above threshold returns info alert."""
         with app.app_context():
-            from services.alerts import _check_estimated_cost, AlertThresholds
-            thresholds = AlertThresholds(estimated_cost_threshold=50.0)
+            from services.alerts import _check_estimated_cost
             with patch("services.metrics.get_metrics") as mock_get_metrics:
                 mock_metrics = MagicMock()
                 mock_metrics.get_metrics.return_value = {
@@ -381,10 +354,8 @@ class TestCheckEstimatedCost:
                 assert alert.severity == "info"
 
     def test_cost_below_threshold_returns_none(self, app):
-        """Estimated cost below threshold returns no alert."""
         with app.app_context():
-            from services.alerts import _check_estimated_cost, AlertThresholds
-            thresholds = AlertThresholds(estimated_cost_threshold=100.0)
+            from services.alerts import _check_estimated_cost
             with patch("services.metrics.get_metrics") as mock_get_metrics:
                 mock_metrics = MagicMock()
                 mock_metrics.get_metrics.return_value = {
@@ -399,7 +370,6 @@ class TestCheckEstimatedCost:
 
 class TestGetActiveAlerts:
     def test_returns_all_alerts(self, app):
-        """get_active_alerts evaluates all checks."""
         with app.app_context():
             from services.alerts import get_active_alerts
             with patch("services.alerts._check_celery_workers", return_value=None):
@@ -415,10 +385,55 @@ class TestGetActiveAlerts:
                                                     alerts = get_active_alerts()
             assert alerts == []
 
+    def test_dispatches_thresholds_with_matching_check_signatures(self, app):
+        with app.app_context():
+            from services.alerts import AlertThresholds, get_active_alerts
+
+            thresholds = AlertThresholds(
+                crawl_zero_articles_runs=7,
+                crawl_zero_articles_hours=12.0,
+                quality_gate_failure_rate=0.2,
+                newsletter_delivery_failure_rate=0.3,
+                estimated_cost_window_hours=2.0,
+                estimated_cost_threshold=55.0,
+            )
+            check_names = [
+                "_check_celery_workers",
+                "_check_redis_available",
+                "_check_circuit_breaker_open",
+                "_check_pipeline_backlog",
+                "_check_stuck_articles",
+                "_check_source_failures",
+                "_check_crawl_zero_articles",
+                "_check_quality_gate_failures",
+                "_check_newsletter_delivery_failures",
+                "_check_estimated_cost",
+            ]
+            with ExitStack() as stack:
+                mocks = {
+                    name: stack.enter_context(patch(f"services.alerts.{name}", return_value=None))
+                    for name in check_names
+                }
+                assert get_active_alerts(thresholds=thresholds) == []
+
+            mocks["_check_celery_workers"].assert_called_once_with()
+            mocks["_check_redis_available"].assert_called_once_with()
+            mocks["_check_circuit_breaker_open"].assert_called_once_with()
+            mocks["_check_pipeline_backlog"].assert_called_once_with(thresholds)
+            mocks["_check_stuck_articles"].assert_called_once_with(thresholds)
+            mocks["_check_source_failures"].assert_called_once_with(thresholds)
+            mocks["_check_crawl_zero_articles"].assert_called_once_with(
+                runs=7, hours=12.0, thresholds=thresholds,
+            )
+            mocks["_check_quality_gate_failures"].assert_called_once_with(threshold=0.2)
+            mocks["_check_newsletter_delivery_failures"].assert_called_once_with(threshold=0.3)
+            mocks["_check_estimated_cost"].assert_called_once_with(
+                window_hours=2.0, threshold=55.0,
+            )
+
 
 class TestDispatchAlerts:
     def test_no_alerts_does_not_dispatch(self, app):
-        """dispatch_alerts does nothing when no alerts."""
         with app.app_context():
             from services.alerts import dispatch_alerts
             with patch("services.webhooks.trigger_event") as mock_trigger:
@@ -426,7 +441,6 @@ class TestDispatchAlerts:
                 mock_trigger.assert_not_called()
 
     def test_non_critical_alerts_do_not_dispatch(self, app):
-        """dispatch_alerts does not dispatch non-critical alerts."""
         with app.app_context():
             from services.alerts import dispatch_alerts, Alert
             alerts = [
@@ -437,7 +451,6 @@ class TestDispatchAlerts:
                 mock_trigger.assert_not_called()
 
     def test_critical_alerts_dispatch(self, app):
-        """dispatch_alerts triggers webhook for critical alerts."""
         with app.app_context():
             from services.alerts import dispatch_alerts, Alert
             alerts = [

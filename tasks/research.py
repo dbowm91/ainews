@@ -12,11 +12,9 @@ logger = get_task_logger(__name__)
 
 
 def _is_degenerate_research(brief: ResearchBrief) -> bool:
-    """Check if research brief is degenerate (fails quality gate).
+    """Return True when the brief fails the quality gate.
 
-    Returns True if:
-    - No key claims (empty list or all with empty content)
-    - Impact score is very low (< 10)
+    Degenerate means no substantive key claims or an impact score below 10.
     """
     if not brief.key_claims:
         return True
@@ -28,10 +26,8 @@ def _is_degenerate_research(brief: ResearchBrief) -> bool:
         return True
     return not has_valid_claims
 
-# Error response convention:
-# - Leaf tasks: re-raise for Celery retry
-# - Pipeline stages (select, research, write, edit): re-raise for Celery retry
-# - Orchestration tasks: return error dict with aggregated results
+# Error convention: leaf tasks and pipeline stages re-raise for Celery retry;
+# orchestration tasks return an error dict with aggregated results.
 
 
 def _format_web_results(web_results: list[dict]) -> str:
@@ -180,7 +176,14 @@ def _perform_web_search_and_synthesis(article, rc):
     web_synthesis = web_synthesis_result.synthesis
     from services.metrics import get_metrics
 
-    get_metrics().counter_inc("pipeline.optional_subagent", labels={"stage": "research", "decision": "called", "reason": "evidence_complexity" if optimization_config.conditional_research_synthesis_enabled else "legacy_policy"})
+    get_metrics().counter_inc(
+        "pipeline.optional_subagent",
+        labels={
+            "stage": "research",
+            "decision": "called",
+            "reason": "evidence_complexity" if optimization_config.conditional_research_synthesis_enabled else "legacy_policy",
+        },
+    )
     if web_synthesis_result.used_fallback:
         logger.warning(
             "Research web synthesis subagent failed, proceeding without synthesis",
@@ -333,7 +336,6 @@ def _handle_quality_gate_and_transition(brief, article, run_id, article_id, db):
         _dispatch_next(article_id, run_id=run_id, next_status=PipelineStatus.REVIEW)
         return {"article_id": article_id, "quality_gate": "review"}
 
-    # Quality gate passed
     _transition_article_status(article, PipelineStatus.WRITING)
     try:
         db.session.commit()
@@ -384,13 +386,10 @@ def research_article(self, article_id: int, run_id=None, _signature=None, task_n
             db.session.rollback()
             raise
 
-        # Web search + synthesis
         web_results, web_synthesis = _perform_web_search_and_synthesis(article, rc)
 
-        # Related articles + context
         related, topic_notes, trend_memory = _get_related_and_context(article, rc)
 
-        # Generate research brief
         brief = _generate_research_brief(
             article=article,
             rc=rc,
@@ -434,7 +433,6 @@ def research_article(self, article_id: int, run_id=None, _signature=None, task_n
         article.research_brief = brief.model_dump_json()
         article.impact_score = brief.impact_score
 
-        # Quality assessment
         _perform_quality_assessment(article, brief)
 
         if ledger["status"] != "verified":
@@ -452,7 +450,6 @@ def research_article(self, article_id: int, run_id=None, _signature=None, task_n
             _dispatch_next(article_id, run_id=run_id, next_status=PipelineStatus.REVIEW)
             return {"article_id": article_id, "quality_gate": "hold", "evidence_status": ledger["status"]}
 
-        # Quality gate and transition
         return _handle_quality_gate_and_transition(
             brief=brief,
             article=article,

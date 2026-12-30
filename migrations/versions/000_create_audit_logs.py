@@ -74,7 +74,6 @@ def upgrade() -> None:
     )
     op.create_index("ix_webhook_active", "webhooks", ["active"])
 
-    # webhook_events
     op.create_table(
         "webhook_events",
         sa.Column("id", sa.Integer(), nullable=False),
@@ -105,7 +104,6 @@ def upgrade() -> None:
     op.create_index("ix_search_queries_query", "search_queries", ["query"])
     op.create_index("ix_search_queries_clicked_article_id", "search_queries", ["clicked_article_id"])
 
-    # quality_reports
     op.create_table(
         "quality_reports",
         sa.Column("id", sa.Integer(), nullable=False),

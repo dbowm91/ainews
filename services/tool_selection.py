@@ -15,30 +15,14 @@ class ToolSelector(Protocol):
         available_tools: Sequence[ToolDefinition],
         context: dict[str, Any] | None = None,
     ) -> list[ToolDefinition]:
-        """Select tools based on strategy.
-
-        Args:
-            available_tools: All available tool definitions.
-            context: Optional context for selection (e.g., stage name, query).
-
-        Returns:
-            List of selected tool definitions.
-        """
+        """Return the subset of ``available_tools`` selected for ``context``."""
         ...
 
 
 class StageAwareToolSelector:
-    """Select tools based on stage configuration.
-
-    Builds on existing initialize_tool_registry() pattern.
-    """
+    """Select tools allowed by the configured stage tool names."""
 
     def __init__(self, tool_names: list[str] | None = None) -> None:
-        """Initialize with optional tool name filter.
-
-        Args:
-            tool_names: List of tool names to include. If None, all tools included.
-        """
         self.tool_names = tool_names
 
     def select_tools(
@@ -46,15 +30,7 @@ class StageAwareToolSelector:
         available_tools: Sequence[ToolDefinition],
         context: dict[str, Any] | None = None,
     ) -> list[ToolDefinition]:
-        """Select tools based on configured tool names.
-
-        Args:
-            available_tools: All available tool definitions.
-            context: Optional context (unused by this selector).
-
-        Returns:
-            Filtered list of tools.
-        """
+        """Return tools in the configured allowlist, or all tools when unset."""
         if self.tool_names is None:
             return list(available_tools)
 
@@ -63,24 +39,13 @@ class StageAwareToolSelector:
 
 
 class KeywordToolSelector:
-    """Select tools based on keyword relevance in tool descriptions.
-
-    Simple implementation that boosts tools whose descriptions
-    match keywords in the query context.
-    """
+    """Select tools by matching query keywords through a keyword-to-tool map."""
 
     def __init__(
         self,
         keyword_map: dict[str, list[str]] | None = None,
         default_tools: list[str] | None = None,
     ) -> None:
-        """Initialize with keyword mappings.
-
-        Args:
-            keyword_map: Map of keywords to tool names.
-                e.g., {"search": ["web_search"], "article": ["get_article_by_id"]}
-            default_tools: Tools to include if no keywords match.
-        """
         self.keyword_map = keyword_map or {}
         self.default_tools = default_tools or []
 
@@ -89,15 +54,7 @@ class KeywordToolSelector:
         available_tools: Sequence[ToolDefinition],
         context: dict[str, Any] | None = None,
     ) -> list[ToolDefinition]:
-        """Select tools based on keyword matching.
-
-        Args:
-            available_tools: All available tool definitions.
-            context: Dict that may contain 'query' key for keyword matching.
-
-        Returns:
-            List of selected tools based on keyword relevance.
-        """
+        """Return tools matched by query keywords, falling back to default tools."""
         if not context or "query" not in context:
             return self._get_default_tools(available_tools)
 
@@ -117,7 +74,6 @@ class KeywordToolSelector:
         self,
         available_tools: Sequence[ToolDefinition],
     ) -> list[ToolDefinition]:
-        """Get default tools if no keywords match."""
         if not self.default_tools:
             return list(available_tools)
         return [t for t in available_tools if t.name in self.default_tools]

@@ -20,8 +20,6 @@ def _make_pipeline_mock(role_system_prompt="yaml-prompt", experiments=None):
 
 
 class TestGetWriterSystemPrompt:
-    """Tests for get_writer_system_prompt."""
-
     def test_returns_default_when_no_article(self):
         mock_pipeline, mock_prompts = _make_pipeline_mock()
         mock_prompts.get_system_prompt.return_value = "default-prompt"
@@ -111,8 +109,6 @@ class TestGetWriterSystemPrompt:
 
 
 class TestBuildWriterPrompt:
-    """Tests for build_writer_prompt."""
-
     def test_returns_xml_wrapped_input_data(self):
         result = build_writer_prompt(
             title="Test Title",
@@ -184,8 +180,6 @@ class TestBuildWriterPrompt:
 
 
 class TestGetResearcherSystemPrompt:
-    """Tests for get_researcher_system_prompt."""
-
     def test_returns_system_prompt(self):
         mock_pipeline, mock_prompts = _make_pipeline_mock()
         mock_prompts.get_system_prompt.return_value = "researcher-prompt"
@@ -199,8 +193,6 @@ class TestGetResearcherSystemPrompt:
 
 
 class TestBuildResearchPrompt:
-    """Tests for build_research_prompt."""
-
     def test_returns_source_article_xml(self):
         result = build_research_prompt(
             title="Art Title",

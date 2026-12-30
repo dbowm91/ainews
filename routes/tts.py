@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 from datetime import datetime, timezone
 
@@ -35,10 +36,18 @@ def _current_ready(public_id: str) -> NarrationJob | None:
         if identity is None:
             continue
         recipe = _recipe()
-        recipe_hash = hashlib.sha256(__import__("json").dumps(recipe, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        job = db.session.scalar(select(NarrationJob).where(NarrationJob.target_kind == kind,
-            NarrationJob.target_id == target.id, NarrationJob.source_revision == identity[1],
-            NarrationJob.recipe_sha256 == recipe_hash, NarrationJob.state == "ready"))
+        recipe_hash = hashlib.sha256(
+            json.dumps(recipe, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        job = db.session.scalar(
+            select(NarrationJob).where(
+                NarrationJob.target_kind == kind,
+                NarrationJob.target_id == target.id,
+                NarrationJob.source_revision == identity[1],
+                NarrationJob.recipe_sha256 == recipe_hash,
+                NarrationJob.state == "ready",
+            )
+        )
         if job and job.target_public_id == public_id and verify_stored_asset(job):
             return job
     return None
@@ -60,7 +69,10 @@ def heartbeat(job_id: int):
         abort(409)
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     from datetime import timedelta
-    job.state = "encoding"; job.heartbeat_at = now; job.claim_deadline = now + timedelta(minutes=10); job.updated_at = now
+    job.state = "encoding"
+    job.heartbeat_at = now
+    job.claim_deadline = now + timedelta(minutes=10)
+    job.updated_at = now
     db.session.commit()
     return jsonify({"ok": True})
 
@@ -76,7 +88,8 @@ def fail(job_id: int):
     retry_budget = max(1, min(int(value("retry_budget", 5)), 10))
     job.state = "failed" if job.attempt_count >= retry_budget else "pending"
     job.error_code = str(payload.get("error_code", "worker_failed"))[:64]
-    job.claim_token_hash = None; job.claim_deadline = None
+    job.claim_token_hash = None
+    job.claim_deadline = None
     db.session.commit()
     return jsonify({"ok": True})
 
@@ -98,15 +111,24 @@ def result(job_id: int):
     if not target_still_current(job) or not recipe_still_current(job) or not owns_claim(job, token):
         path.unlink(missing_ok=True)
         abort(409)
-    job.state = "ready"; job.storage_key = key; job.audio_sha256 = metadata["sha256"]
-    job.duration_seconds = metadata["duration_seconds"]; job.channels = metadata["channels"]
-    job.sample_rate = metadata["sample_rate"]; job.codec = metadata["codec"]; job.byte_size = metadata["byte_size"]
-    job.ready_at = datetime.now(timezone.utc).replace(tzinfo=None); job.updated_at = job.ready_at
-    job.claim_token_hash = None; job.claim_deadline = None
+    job.state = "ready"
+    job.storage_key = key
+    job.audio_sha256 = metadata["sha256"]
+    job.duration_seconds = metadata["duration_seconds"]
+    job.channels = metadata["channels"]
+    job.sample_rate = metadata["sample_rate"]
+    job.codec = metadata["codec"]
+    job.byte_size = metadata["byte_size"]
+    job.ready_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    job.updated_at = job.ready_at
+    job.claim_token_hash = None
+    job.claim_deadline = None
     try:
         db.session.commit()
     except Exception:
-        db.session.rollback(); path.unlink(missing_ok=True); raise
+        db.session.rollback()
+        path.unlink(missing_ok=True)
+        raise
     try:
         from services.publication import invalidate_publication_cache
         invalidate_publication_cache()

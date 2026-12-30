@@ -1,11 +1,7 @@
-"""Tests for URL normalization and title normalization."""
-
 from services.url import normalize_title, normalize_url
 
 
 class TestNormalizeUrl:
-    """Test URL normalization for deduplication."""
-
     def test_lowercase_scheme_and_host(self):
         assert normalize_url("HTTPS://Example.COM/path") == "https://example.com/path"
 
@@ -89,8 +85,6 @@ class TestNormalizeUrl:
 
 
 class TestNormalizeTitle:
-    """Test title normalization for dedup."""
-
     def test_lowercase_and_trim(self):
         assert normalize_title("  Hello World  ") == "hello world"
 

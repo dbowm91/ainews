@@ -1,4 +1,4 @@
-"""Tests for content extractor ↔ safe fetch integration (plan §9)."""
+"""Tests for content extractor integration with safe fetch."""
 
 from unittest.mock import MagicMock, patch
 
@@ -17,7 +17,6 @@ from services.safe_fetch import (
 
 
 def _make_safe_result(html: str = "<html><body>content</body></html>") -> MagicMock:
-    """Return a mock SafeFetchResult with the given HTML text."""
     result = MagicMock(spec=SafeFetchResult)
     result.text = html
     result.final_url = "https://example.com"
@@ -56,7 +55,6 @@ class TestSafeFetchIntegration:
     @patch("services.content_extractor.trafilatura.bare_extraction")
     @patch("services.safe_fetch.safe_fetch_url")
     def test_static_html_extracts_without_network(self, mock_safe, mock_bare):
-        """Mock safe_fetch returns HTML; extraction succeeds with no real I/O."""
         html = "<html><body><p>Article body</p></body></html>"
         mock_safe.return_value = _make_safe_result(html)
         mock_bare.return_value = {"text": LONG_TEXT, "title": "Static Page", "author": None}
@@ -116,8 +114,6 @@ class TestExceptionMapping:
 
 
 class TestFetchWithTimeoutLimits:
-    """Verify SafeFetchLimits construction in _fetch_with_timeout."""
-
     @patch("services.safe_fetch.safe_fetch_url")
     def test_limits_computed_correctly(self, mock_safe):
         mock_safe.return_value = _make_safe_result()
@@ -141,8 +137,6 @@ class TestFetchWithTimeoutLimits:
 
 
 class TestNoneReturn:
-    """When safe_fetch_url returns None, extraction returns FETCH_ERROR."""
-
     @patch("services.safe_fetch.safe_fetch_url")
     def test_none_result_maps_to_fetch_error(self, mock_safe):
         mock_safe.return_value = None

@@ -49,10 +49,8 @@ class APIAdapter(BaseSourceAdapter):
             for item in items:
                 if len(all_items) >= cfg.max_items:
                     break
-                # When a list endpoint returns IDs and item_url fetches
-                # records separately, the configured filters describe the
-                # detail records, not the ID values. Defer those filters
-                # until after each record has been fetched below.
+                # When item_url fetches detail records separately, filters apply
+                # to those records, so defer them until after fetching.
                 if cfg.item_url or self._passes_filters(item, cfg.filters):
                     all_items.append(item)
 
@@ -124,7 +122,6 @@ class APIAdapter(BaseSourceAdapter):
         if not title:
             return None
 
-        # Published_at handling
         published = None
         pub_raw = self._resolve_path(raw, cfg.fields.get("published_at", "$.time"))
         if pub_raw:
@@ -141,21 +138,19 @@ class APIAdapter(BaseSourceAdapter):
                 except (ValueError, TypeError):
                     pass
 
-        # Score
         score_raw = self._resolve_path(raw, cfg.fields.get("raw_score", "$.score"))
         try:
             score = float(score_raw) if score_raw is not None else 0.0
         except (ValueError, TypeError):
             score = 0.0
 
-        # Metadata
         raw_meta = {}
         for meta_key, meta_path in (cfg.metadata or {}).items():
             val = self._resolve_path(raw, meta_path)
             if val is not None:
                 raw_meta[meta_key] = val
 
-        # Velocity calculation for time-based scoring
+        # Freshness-weighted velocity for time-sensitive ranking.
         if published and score > 0:
             age_hours = max(
                 (datetime.now(timezone.utc) - published).total_seconds() / 3600, 0.1
@@ -182,7 +177,6 @@ class APIAdapter(BaseSourceAdapter):
         return item.title
 
     def _fetch_item(self, item_id: Any) -> Optional[dict[str, Any]]:
-        # Note: Sequential fetching - could benefit from async/threaded fetching for large item counts
         cfg = self.adapter_config
         try:
             url = cfg.item_url.format(id=item_id)

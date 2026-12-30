@@ -20,8 +20,6 @@ def register_commands(  # noqa: C901
     migrations_app = typer.Typer(help="Database migration management commands")
     main_app.add_typer(migrations_app, name="migrations")
 
-    # ── backup create ──────────────────────────────────────────────
-
     @backup_app.command("create")
     def backup_create(
         include_logs: bool = typer.Option(False, "--include-logs", help="Include log files"),
@@ -51,8 +49,6 @@ def register_commands(  # noqa: C901
             out.info(f"  Location: {manifest.path}")
             if tag:
                 out.info(f"  Tag: {tag}")
-
-    # ── backup list ────────────────────────────────────────────────
 
     @backup_app.command("list")
     def backup_list_cmd() -> None:
@@ -101,8 +97,6 @@ def register_commands(  # noqa: C901
                 ])
             out.table(headers, rows)
 
-    # ── backup show ────────────────────────────────────────────────
-
     @backup_app.command("show")
     def backup_show(
         backup_id: str = typer.Argument(help="Backup ID to show"),
@@ -144,8 +138,6 @@ def register_commands(  # noqa: C901
                 ("Tag", manifest.tag or "(none)"),
             ])
 
-    # ── backup verify ──────────────────────────────────────────────
-
     @backup_app.command("verify")
     def backup_verify(
         backup_id: str = typer.Argument(help="Backup ID to verify"),
@@ -179,8 +171,6 @@ def register_commands(  # noqa: C901
                     f"Backup {backup_id} is invalid: {result.reason}",
                     exit_codes.VALIDATION_ERROR,
                 )
-
-    # ── backup prune ───────────────────────────────────────────────
 
     @backup_app.command("prune")
     def backup_prune(
@@ -232,8 +222,6 @@ def register_commands(  # noqa: C901
 
             if dry_run:
                 out.info("\nDry run — no changes were made.")
-
-    # ── restore (top-level) ────────────────────────────────────────
 
     @main_app.command("restore")
     def restore_cmd(
@@ -303,8 +291,6 @@ def register_commands(  # noqa: C901
         else:
             out.success(f"Restored backup {backup_id}")
 
-    # ── migrations status ──────────────────────────────────────────
-
     @migrations_app.command("status")
     def migrations_status_cmd() -> None:
         """Show current database migration status."""
@@ -338,8 +324,6 @@ def register_commands(  # noqa: C901
             if status.needs_migration:
                 out.warning("Database has pending migrations. Run: ainews migrations apply")
 
-    # ── migrations plan ────────────────────────────────────────────
-
     @migrations_app.command("plan")
     def migrations_plan_cmd() -> None:
         """Show planned database migrations."""
@@ -370,8 +354,6 @@ def register_commands(  # noqa: C901
             out.info(f"Migrations from {plan.from_revision} to {plan.to_revision}:")
             for step in plan.steps:
                 out.info(f"  {step.from_version} -> {step.to_version}: {step.description}")
-
-    # ── migrations apply ───────────────────────────────────────────
 
     @migrations_app.command("apply")
     def migrations_apply_cmd(

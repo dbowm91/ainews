@@ -176,17 +176,7 @@ def _load_subscriber_counts_by_type(all_types: list[str]) -> tuple[dict[str, int
 @admin_api_bp.route("/newsletters/performance", methods=["GET"])
 @require_auth
 def newsletter_performance():
-    """Return newsletter performance metrics for a given time window.
-
-    Query params:
-        days: Number of days to look back (default 30, max 365)
-
-    Returns:
-        - sent count, failed count, retry count, click count
-        - top clicked articles
-        - click-through by topic/newsletter type
-        - subscriber count by newsletter type/topic preference
-    """
+    """Return newsletter performance metrics for the requested day window (max 365)."""
     days = request.args.get("days", 30, type=int)
     days = max(1, min(days, 365))
 

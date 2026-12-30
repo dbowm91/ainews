@@ -1,20 +1,4 @@
-"""Contract tests for the public page layout.
-
-These lock in the defects that made the site feel broken rather than merely
-plain:
-
-* the article page opened with 563px of blank space above the headline,
-  because a loading skeleton was rendered with ``opacity: 0`` -- invisible
-  but still occupying its box,
-* only the index carried the sidebar, so the page frame jumped when the
-  reader moved between the index, a topic tab and an article,
-* the subscribe form sat in the sidebar, competing with the discovery
-  links instead of living in the footer,
-* "what to watch" was hidden behind a disclosure, which buried the most
-  forward-looking part of a summary,
-* the skip link was offset with ``top: -40px`` and so left a 3px sliver of
-  accent colour along the top edge of every page.
-"""
+"""Contract tests for the public page layout."""
 
 from __future__ import annotations
 
@@ -40,22 +24,15 @@ def _css(filename: str) -> str:
 
 
 def _strip_css_comments(text: str) -> str:
-    """Remove CSS ``/* ... */`` comments.
-
-    The rules carry comments that explain the defect they fix, and those
-    comments quote the old markup. Without stripping them a check for
-    ``top: -40px`` finds the comment that says why it was removed.
-    """
+    """Strip CSS comments so assertions ignore text quoted inside them."""
     return re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
 
 
 def _strip_jinja_comments(text: str) -> str:
-    """Remove Jinja ``{# ... #}`` comments."""
     return re.sub(r"\{#.*?#\}", "", text, flags=re.DOTALL)
 
 
 def _css_rule(css: str, selector: str) -> str:
-    """Return the body of the first rule for ``selector``."""
     match = re.search(re.escape(selector) + r"\s*\{([^}]*)\}", _strip_css_comments(css))
     assert match, f"the {selector} rule is missing"
     return match.group(1)
@@ -65,12 +42,7 @@ class TestNoInvisibleLayoutPlaceholders:
     """Nothing may be invisible but still occupy space."""
 
     def test_the_article_fragment_has_no_loading_skeleton(self):
-        """A skeleton inside the response can never be seen.
-
-        It ships with the response that arrives *after* the request it was
-        meant to cover has finished. It was only ever an invisible box, and
-        at 476px tall it pushed the headline 563px down the page.
-        """
+        """A skeleton in the response arrives after the request it covers, so it only reserves space."""
         html = _strip_jinja_comments(
             _read(TEMPLATES_DIR / "partials" / "article_detail.html")
         )
@@ -102,11 +74,7 @@ class TestNoInvisibleLayoutPlaceholders:
         )
 
     def test_the_skip_link_is_hidden_by_a_transform(self):
-        """A negative offset left a sliver of accent colour on the page.
-
-        The link's own height is unknown, so `top: -40px` did not reliably
-        move it off screen.
-        """
+        """Transform hiding avoids a visible sliver because the link height is unknown."""
         body = _css_rule(_css("critical.css"), ".skip-link")
         assert "translateY(-100%)" in body, (
             ".skip-link must be hidden with a transform, not with a "
@@ -120,11 +88,7 @@ class TestTheRailIsOnEveryPublicPage:
     """The page frame must not change when the reader navigates."""
 
     def test_every_public_route_asks_for_the_rail(self):
-        """``show_rail`` has to be set by the route, not just the template.
-
-        The rail block lives in ``base.html`` now, so a route that forgets
-        ``show_rail`` silently loses the sidebar.
-        """
+        """Routes must set show_rail; base.html renders the rail for pages that request it."""
         for module in ("routes/public/feeds.py", "routes/public/links.py"):
             source = _read(REPO_ROOT / module)
             contexts = re.findall(r'ctx\s*=\s*\{.*?\n    \}', source, re.DOTALL)
@@ -219,14 +183,12 @@ class TestSubscribeLivesInTheFooter:
         ["404.html", "429.html", "500.html"],
     )
     def test_the_error_pages_suppress_the_subscribe_form(self, name):
-        """An error page is not a place to sell a subscription."""
         html = _read(TEMPLATES_DIR / "errors" / name)
         assert "footer_subscribe" in html, (
             f"the {name} error page inherits the footer's subscribe form"
         )
 
     def test_the_unsubscribe_page_suppresses_the_subscribe_form(self):
-        """Inviting a subscription on the unsubscribe page is absurd."""
         html = _read(TEMPLATES_DIR / "unsubscribe.html")
         assert "footer_subscribe" in html
 
@@ -314,7 +276,7 @@ class TestTheNavigationIsTheSameOnEveryPage:
 
 
 class TestFeedToolbarLayout:
-    """The sort control used to be stranded on a line of its own."""
+    """The sort control belongs in the search row."""
 
     def test_the_sort_control_sits_in_the_search_row(self):
         html = _read(TEMPLATES_DIR / "partials" / "feed.html")
@@ -399,7 +361,7 @@ class TestThemesStillDriveThePalette:
             )
 
     def test_the_theme_stylesheet_is_still_palette_only(self):
-        """The theme output contract: a :root block of custom properties."""
+        """Theme CSS output is a :root block of custom properties only."""
         source = _read(REPO_ROOT / "services" / "themes" / "translate.py")
         assert "color-mix" not in source, (
             "the theme translation layer must not derive colours: the theme "

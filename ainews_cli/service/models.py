@@ -50,7 +50,6 @@ class ServiceUnitSpec:
     wants: list[str] = field(default_factory=list)
     binds_to: list[str] = field(default_factory=list)
     documentation: str | None = None
-    # Hardening
     no_new_privileges: bool = True
     private_tmp: bool = True
     protect_system: str | None = "strict"
@@ -72,7 +71,6 @@ class ServiceUnitSpec:
     protect_clock: bool = True
     restrict_address_families: str | None = "AF_INET AF_INET6 AF_UNIX"
     system_call_filter: str | None = None  # e.g., "@system-service"
-    # Logging
     standard_output: str = "journal"
     standard_error: str = "journal"
     syslog_identifier: str | None = None
@@ -104,7 +102,7 @@ class RenderedUnit:
     spec: ServiceUnitSpec
     content: str
     filename: str
-    install_path: Path  # Where it would be installed
+    install_path: Path
 
 
 @dataclass(frozen=True)

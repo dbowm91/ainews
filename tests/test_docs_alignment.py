@@ -1,14 +1,10 @@
-"""Tests that documentation stays aligned with production requirements.
-
-These tests verify that key docs reference all production-required environment
-variables and configuration, preventing documentation drift.
-"""
+"""Tests that documentation stays aligned with production requirements."""
 
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Production-required env vars as validated by ProductionConfig.validate()
+# Required by ProductionConfig.validate().
 REQUIRED_PRODUCTION_ENV_KEYS = [
     "SECRET_KEY",
     "ADMIN_PASSWORD",
@@ -19,7 +15,6 @@ REQUIRED_PRODUCTION_ENV_KEYS = [
     "FLASK_CONFIG",
 ]
 
-# Secrets that must never appear as plaintext examples
 FORBIDDEN_PLAINTEXT_EXAMPLES = [
     "SECRET_KEY=change-me",
     "SECRET_KEY=changeme",
@@ -30,8 +25,6 @@ FORBIDDEN_PLAINTEXT_EXAMPLES = [
 
 
 class TestEnvExampleAlignment:
-    """Verify .env.example contains all required production variables."""
-
     def test_env_example_exists(self):
         assert (ROOT / ".env.example").exists(), ".env.example is missing"
 
@@ -54,8 +47,6 @@ class TestEnvExampleAlignment:
 
 
 class TestReadmeAlignment:
-    """Verify README quickstart mentions all required secrets."""
-
     def test_readme_exists(self):
         assert (ROOT / "README.md").exists(), "README.md is missing"
 
@@ -70,8 +61,6 @@ class TestReadmeAlignment:
 
 
 class TestDeploymentDocsAlignment:
-    """Verify deployment docs are consistent with actual Docker setup."""
-
     def test_deployment_docs_exist(self):
         assert (ROOT / "docs" / "deployment.md").exists(), "docs/deployment.md is missing"
 
@@ -93,14 +82,11 @@ class TestDeploymentDocsAlignment:
 
 
 class TestConfigurationDocsAlignment:
-    """Verify configuration docs match production validation."""
-
     def test_configuration_docs_exist(self):
         assert (ROOT / "docs" / "configuration.md").exists(), "docs/configuration.md is missing"
 
     def test_configuration_docs_required_section_has_celery_task_secret(self):
         text = (ROOT / "docs" / "configuration.md").read_text()
-        # Find the Required section and verify CELERY_TASK_SECRET is in it
         assert "CELERY_TASK_SECRET" in text, (
             "docs/configuration.md is missing CELERY_TASK_SECRET"
         )
@@ -111,8 +97,6 @@ class TestConfigurationDocsAlignment:
 
 
 class TestSecurityDocsAlignment:
-    """Verify security docs match implemented behavior."""
-
     def test_security_docs_exist(self):
         assert (ROOT / "docs" / "security.md").exists(), "docs/security.md is missing"
 
@@ -131,7 +115,6 @@ class TestSecurityDocsAlignment:
     def test_security_docs_no_wrong_password_format(self):
         """Password hash format should match werkzeug output, not a stale format."""
         text = (ROOT / "docs" / "security.md").read_text()
-        # The old docs said pbkdf2:sha256:600000 but actual output is scrypt
         assert "pbkdf2:sha256:600000" not in text, (
             "docs/security.md has stale password hash format"
         )

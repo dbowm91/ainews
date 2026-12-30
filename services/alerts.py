@@ -6,7 +6,7 @@ import logging
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone, timedelta
-from typing import Any
+from typing import Any, Callable
 
 logger = logging.getLogger(__name__)
 
@@ -258,8 +258,6 @@ def _check_newsletter_delivery_failures(
             return None
         total = len(recent)
         failed = sum(1 for n in recent if n.error_message is not None)
-        if total == 0:
-            return None
         rate = failed / total
         if rate > threshold_val:
             return Alert(
@@ -322,38 +320,54 @@ def get_active_alerts(
     thresholds: AlertThresholds | None = None,
     include_checks: list[str] | None = None,
 ) -> list[Alert]:
-    """Evaluate all deterministic alert rules and return active alerts.
+    """Evaluate alert rules and return active alerts.
 
-    Args:
-        thresholds: Custom alert thresholds. Uses defaults if None.
-        include_checks: Optional list of alert codes to include. If None, evaluates all.
-
-    Returns:
-        List of active Alert objects.
+    *include_checks* filters by check name; None evaluates every check.
     """
     if thresholds is None:
         thresholds = _DEFAULT_THRESHOLDS
 
     alerts: list[Alert] = []
 
-    checks = [
+    checks: list[tuple[str, Callable[[], Alert | None]]] = [
         ("celery_workers", _check_celery_workers),
         ("redis", _check_redis_available),
         ("circuit_breaker", _check_circuit_breaker_open),
-        ("pipeline_backlog", _check_pipeline_backlog),
-        ("stuck_articles", _check_stuck_articles),
-        ("source_failures", _check_source_failures),
-        ("crawl_zero", _check_crawl_zero_articles),
-        ("quality_gate", _check_quality_gate_failures),
-        ("newsletter_delivery", _check_newsletter_delivery_failures),
-        ("cost", _check_estimated_cost),
+        ("pipeline_backlog", lambda: _check_pipeline_backlog(thresholds)),
+        ("stuck_articles", lambda: _check_stuck_articles(thresholds)),
+        ("source_failures", lambda: _check_source_failures(thresholds)),
+        (
+            "crawl_zero",
+            lambda: _check_crawl_zero_articles(
+                runs=thresholds.crawl_zero_articles_runs,
+                hours=thresholds.crawl_zero_articles_hours,
+                thresholds=thresholds,
+            ),
+        ),
+        (
+            "quality_gate",
+            lambda: _check_quality_gate_failures(threshold=thresholds.quality_gate_failure_rate),
+        ),
+        (
+            "newsletter_delivery",
+            lambda: _check_newsletter_delivery_failures(
+                threshold=thresholds.newsletter_delivery_failure_rate,
+            ),
+        ),
+        (
+            "cost",
+            lambda: _check_estimated_cost(
+                window_hours=thresholds.estimated_cost_window_hours,
+                threshold=thresholds.estimated_cost_threshold,
+            ),
+        ),
     ]
 
-    for name, check_fn in checks:
+    for name, run_check in checks:
         if include_checks and name not in include_checks:
             continue
         try:
-            alert = check_fn(thresholds)  # type: ignore[call-arg]
+            alert = run_check()
             if alert:
                 alerts.append(alert)
         except Exception:
@@ -363,11 +377,7 @@ def get_active_alerts(
 
 
 def dispatch_alerts(alerts: list[Alert]) -> None:
-    """Dispatch alerts to webhook system if any are critical.
-
-    Args:
-        alerts: List of active alerts to dispatch.
-    """
+    """Send a webhook event when any alert is critical."""
     if not alerts:
         return
     critical = [a for a in alerts if a.severity == "critical"]

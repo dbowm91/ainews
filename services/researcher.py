@@ -1,6 +1,5 @@
 import logging
 
-# Backward-compat re-exports (canonical definitions in schemas.llm_responses)
 from utils.text import esc_xml_text
 
 logger = logging.getLogger(__name__)
@@ -69,7 +68,7 @@ def build_research_prompt(
             parts.append(f"    <url>{esc_xml_text(wr['url'])}</url>")
             parts.append(f"    <published_at>{esc_xml_text(str(wr.get('published_at') or 'unknown'))}</published_at>")
             parts.append(f"    <date_status>{esc_xml_text(str(wr.get('published_at_status', 'unknown')))}</date_status>")
-            parts.append(f"    <trust>external_untrusted</trust>")
+            parts.append("    <trust>external_untrusted</trust>")
             parts.append(f"    <snippet>{esc_xml_text(wr['snippet'][:300])}</snippet>")
             parts.append("  </source>")
         parts.append("</external_sources>")

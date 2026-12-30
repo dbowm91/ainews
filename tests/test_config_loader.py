@@ -1081,7 +1081,6 @@ class TestDeprecatedFieldWarnings:
         for name in ["providers.yaml", "pipeline.yaml", "sources.yaml", "topics.yaml"]:
             (tmp_path / name).write_text("{}\n")
 
-        # Temporarily mark secret_key as deprecated
         original_field = FIELD_REGISTRY.lookup("secret_key")
         deprecated_field = ConfigField(
             key=original_field.key,

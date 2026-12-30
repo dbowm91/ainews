@@ -13,14 +13,15 @@ logger = get_task_logger(__name__)
     retry_backoff_max=300,
     retry_jitter=True)
 def cleanup_inactive_subscribers(self):
-    """Flag or remove inactive subscribers based on bounce count or inactivity.
+    """Flag inactive subscribers based on bounce count or inactivity.
 
     Runs daily via Celery Beat. Subscribers are flagged inactive if:
     - bounce_count >= SUBSCRIBER_MAX_BOUNCES (default 5)
     - last_active_at or subscribed_at > SUBSCRIBER_INACTIVITY_DAYS days ago (default 180)
 
     Returns:
-        Dict with flagged and removed counts.
+        Dict with flagged and removed counts; removal is not implemented yet,
+        so removed is always zero.
     """
     from extensions import db
     from services.subscribers import cleanup_inactive_subscribers as _cleanup

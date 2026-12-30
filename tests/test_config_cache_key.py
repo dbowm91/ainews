@@ -1,11 +1,7 @@
 """Tests for the configuration cache key.
 
-The configuration cache is shared: every process on the host reads and
-writes the same entries. A key that names only the kind of configuration
-lets one file be served in place of another — a process that points
-``LLM_PROVIDERS_FILE`` at a different providers.yaml is then served the
-repository's, and the production startup validation rejects a configuration
-the operator never wrote.
+The cache is shared by every process on the host, so a key must identify the
+source file and not only the kind of configuration.
 """
 
 from __future__ import annotations
@@ -71,7 +67,6 @@ class TestProvidersLoaderHonoursTheEnvironment:
         assert [p.id for p in config.providers] == ["fixture-provider"]
 
     def test_two_files_do_not_share_a_cache_entry(self, tmp_path, monkeypatch):
-        """Two providers files must not overwrite each other in the cache."""
         from schemas.llm import load_providers_config
 
         first = tmp_path / "first.yaml"

@@ -16,11 +16,6 @@ from services.quality_report_service import get_quality_report
 from services.stage_cost import estimate_stage_cost
 
 
-
-# ---------------------------------------------------------------------------
-# services/date_utils.py
-# ---------------------------------------------------------------------------
-
 class TestFormatDate:
     def test_returns_empty_string_for_none(self):
         assert format_date(None) == ""
@@ -97,10 +92,6 @@ class TestFormatDate:
         dt = now - timedelta(seconds=60)
         assert format_date(dt) == "just now"
 
-
-# ---------------------------------------------------------------------------
-# services/stage_cost.py
-# ---------------------------------------------------------------------------
 
 class TestEstimateStageCost:
     def test_returns_error_for_unknown_stage(self):
@@ -191,10 +182,6 @@ class TestEstimateStageCost:
                 assert result["stage"] == stage
 
 
-# ---------------------------------------------------------------------------
-# services/dedup_service.py
-# ---------------------------------------------------------------------------
-
 class TestFindDedupeCandidates:
     @patch("services.dedup_service.normalize_url", return_value="https://example.com/article")
     @patch("services.dedup_service.db")
@@ -257,10 +244,6 @@ class TestFindDedupeCandidates:
         assert result == []
 
 
-# ---------------------------------------------------------------------------
-# schemas/search.py
-# ---------------------------------------------------------------------------
-
 class TestSearchConfig:
     def test_search_config_defaults(self):
         cfg = SearchConfig()
@@ -311,10 +294,6 @@ class TestSearchConfig:
         assert result.default_provider == "duckduckgo"
         assert result.providers == []
 
-
-# ---------------------------------------------------------------------------
-# schemas/webhook.py
-# ---------------------------------------------------------------------------
 
 class TestWebhookCreate:
     def test_valid_create(self):
@@ -372,10 +351,6 @@ class TestWebhookResponse:
         )
         assert resp.name is None
 
-
-# ---------------------------------------------------------------------------
-# services/quality_report_service.py
-# ---------------------------------------------------------------------------
 
 class TestGetQualityReport:
     @patch("services.quality_report_service.db")

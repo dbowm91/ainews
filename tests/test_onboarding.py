@@ -9,11 +9,6 @@ from typing import Any
 import pytest
 
 
-# ---------------------------------------------------------------------------
-# Secrets tests
-# ---------------------------------------------------------------------------
-
-
 class TestSecretGeneration:
     def test_generate_returns_required_keys(self):
         from ainews_cli.secrets import generate_application_secrets
@@ -107,11 +102,6 @@ class TestPasswordHashing:
         h = hash_admin_password("SecureP@ss1")
         assert check_password_hash(h, "SecureP@ss1")
         assert not check_password_hash(h, "wrongpassword")
-
-
-# ---------------------------------------------------------------------------
-# Profile tests
-# ---------------------------------------------------------------------------
 
 
 class TestDeploymentProfiles:
@@ -282,11 +272,6 @@ class TestSourceProfiles:
         assert len(profiles) == 6
 
 
-# ---------------------------------------------------------------------------
-# Bootstrap schema tests
-# ---------------------------------------------------------------------------
-
-
 class TestBootstrapSchema:
     def _valid_data(self) -> dict[str, Any]:
         return {
@@ -402,10 +387,8 @@ class TestBootstrapSchema:
 
         data = self._valid_data()
         data["admin"]["password_env"] = "ADMIN_PASSWORD"
-        # The _check_embedded_secrets only checks string values that contain
-        # sensitive patterns without ${} wrapper. password_env is an env var
-        # name reference, not an embedded secret.
-        # Let's test with an actual embedded secret in a value field:
+        # password_env is an env-var reference; a value field exercises the
+        # embedded-secret scanner instead.
         data["admin"]["embedded_secret"] = "my-super-secret-key"
         result = validate_bootstrap(data)
         assert result["version"] == 1
@@ -484,11 +467,6 @@ sources:
             parse_bootstrap_file(f)
 
 
-# ---------------------------------------------------------------------------
-# Onboarding state tests
-# ---------------------------------------------------------------------------
-
-
 class TestOnboardingState:
     def test_state_roundtrip(self):
         from ainews_cli.onboard import OnboardingState
@@ -519,11 +497,6 @@ class TestOnboardingState:
         assert state.completed_stages == []
         assert state.selected_profiles == {}
         assert state.admin_username == ""
-
-
-# ---------------------------------------------------------------------------
-# OnboardingService tests
-# ---------------------------------------------------------------------------
 
 
 class TestOnboardingService:
@@ -563,7 +536,7 @@ class TestOnboardingService:
         from ainews_cli.onboard import OnboardingService
 
         svc = OnboardingService(config_dir=tmp_path, install_dir=tmp_path)
-        result = svc.run_stage(
+        svc.run_stage(
             svc.get_next_stage(),
             inputs={},
         )
@@ -591,24 +564,11 @@ class TestOnboardingService:
         from ainews_cli.onboard import OnboardingService, OnboardingStage
 
         svc = OnboardingService(config_dir=tmp_path, install_dir=tmp_path)
-        # Run through all stages with proper inputs to reach generate_secrets
-        all_inputs = {
-            "deployment_profile": "docker-local",
-            "admin_username": "admin",
-            "password_env": "",
-            "password_file": "",
-            "provider_type": "ollama",
-            "provider_id": "ollama-local",
-            "pipeline_profile": "balanced",
-            "source_profile": "minimal",
-        }
-        # First run resolve_paths, deployment_profile, and init_directories
         svc.run_stage(OnboardingStage.RESOLVE_PATHS, inputs={}, non_interactive=True)
         svc.run_stage(OnboardingStage.SELECT_DEPLOYMENT_PROFILE, inputs={"deployment_profile": "docker-local"}, non_interactive=True)
         svc.run_stage(OnboardingStage.INITIALIZE_DIRECTORIES, inputs={}, non_interactive=True)
 
-        # For configure_admin in non-interactive mode, we need a password env var
-        # Set up a temp env var for the test
+        # Non-interactive configure_admin reads the password from an env var.
         os.environ["TEST_ADMIN_PASSWORD"] = "SecureP@ss1"
         try:
             result = svc.run_stage(
@@ -618,7 +578,6 @@ class TestOnboardingService:
             )
             assert result.success is True
 
-            # Now run generate_secrets
             result = svc.run_stage(OnboardingStage.GENERATE_SECRETS, inputs={}, non_interactive=True)
             assert result.success is True
             assert "keys_generated" in result.outputs
@@ -630,10 +589,8 @@ class TestOnboardingService:
         from ainews_cli.onboard import OnboardingService, OnboardingStage
 
         svc = OnboardingService(config_dir=tmp_path, install_dir=tmp_path)
-        # Set up a temp env var for the test
         os.environ["TEST_ADMIN_PASSWORD"] = "SecureP@ss1"
         try:
-            # Run through all stages with proper inputs
             while True:
                 stage = svc.get_next_stage()
                 if stage is None:
@@ -652,7 +609,6 @@ class TestOnboardingService:
                 if not result.success:
                     break
 
-            # Check that stages were completed
             assert len(svc._state.completed_stages) > 0
         finally:
             os.environ.pop("TEST_ADMIN_PASSWORD", None)
@@ -702,7 +658,7 @@ class TestOnboardingService:
         from ainews_cli.onboard import OnboardingService
 
         svc = OnboardingService(config_dir=tmp_path, install_dir=tmp_path)
-        result = svc.run_stage(
+        svc.run_stage(
             svc.get_next_stage(),
             inputs={},
         )
@@ -718,12 +674,10 @@ class TestOnboardingService:
         from ainews_cli.onboard import OnboardingService
 
         svc = OnboardingService(config_dir=tmp_path, install_dir=tmp_path)
-        # Run through resolve_paths and select_deployment_profile first
         svc.run_stage(svc.get_next_stage(), inputs={})
         svc.run_stage(svc.get_next_stage(), inputs={"deployment_profile": "docker-local"}, non_interactive=True)
         svc.run_stage(svc.get_next_stage(), inputs={}, non_interactive=True)
 
-        # Now run configure_admin without password env or file
         result = svc.run_stage(
             svc.get_next_stage(),
             inputs={"admin_username": "admin"},
@@ -758,3 +712,23 @@ class TestOnboardingService:
         d = svc._state.to_dict()
         serialized = json.dumps(d)
         assert "password" not in serialized.lower() or "password_env" in serialized
+
+
+def test_onboarding_configure_provider_persists_api_key_env(tmp_path):
+    from ainews_cli.onboard import OnboardingService
+
+    svc = OnboardingService(config_dir=tmp_path, install_dir=tmp_path)
+    result = svc._stage_configure_provider(
+        {
+            "provider_type": "openai",
+            "provider_id": "openai-main",
+            "base_url": "https://api.openai.com/v1",
+            "api_key_env": "OPENAI_API_KEY",
+            "default_model": "gpt-4o",
+        },
+        dry_run=False,
+        non_interactive=True,
+    )
+    assert result.success is True
+    provider = svc._staged_providers["providers"]["openai-main"]
+    assert provider["config"]["api_key_env"] == "OPENAI_API_KEY"

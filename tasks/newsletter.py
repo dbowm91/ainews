@@ -64,10 +64,8 @@ def newsletter_slot_tick(self) -> dict:
         queued += 1
     return {"queued": queued}
 
-# Error response convention:
-# - Leaf tasks (e.g., send_single_email): re-raise for Celery retry
-# - Pipeline stages: re-raise for Celery retry
-# - Orchestration tasks (generate_daily_newsletters): return error dict
+# Error convention: leaf tasks and pipeline stages re-raise for Celery retry;
+# orchestration tasks (generate_daily_newsletters) return an error dict.
 
 
 def _fetch_articles_for_newsletter(
@@ -141,7 +139,7 @@ def _generate_newsletters_impl(task_id, dry_run_email, run_id):
 
 
 def _generate_daily_newsletters_core(task_id, dry_run_email, run_id):
-    """Occurrence-keyed publication supersedes the old Redis once-per-day lock."""
+    """Run occurrence-keyed generation and mark the run failed on error."""
     try:
         return _generate_newsletters_impl(task_id, dry_run_email, run_id)
     except Exception:

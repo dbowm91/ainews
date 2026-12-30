@@ -87,7 +87,6 @@ class BaseProviderAdapter:
     ) -> ProviderProbeResult:
         ct = connect_timeout or TIMEOUT_DEFAULTS["connect"]
         rt = read_timeout or TIMEOUT_DEFAULTS["read"]
-        tt = total_timeout or TIMEOUT_DEFAULTS["total"]
 
         start = time.monotonic()
         try:

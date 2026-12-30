@@ -1,8 +1,4 @@
-"""Centralized health check service.
-
-Consolidates health checks for database, Redis, Celery, and rate limiter
-into a single service used by both public and admin health endpoints.
-"""
+"""Centralized health checks for database, Redis, Celery, and the rate limiter."""
 
 import logging
 import os
@@ -42,10 +38,7 @@ class HealthResult:
 
 
 def check_database() -> tuple[str, Any]:
-    """Check database connectivity and pool stats.
-
-    Returns (check_name, status) tuple.
-    """
+    """Check database connectivity and pool stats; return (name, result)."""
     try:
         from sqlalchemy import text
 
@@ -76,10 +69,7 @@ def check_database() -> tuple[str, Any]:
 
 
 def check_redis() -> tuple[str, Any]:
-    """Check Redis connectivity.
-
-    Returns (check_name, status) tuple.
-    """
+    """Check Redis connectivity; return (name, status)."""
     try:
         from extensions import get_redis
 
@@ -92,10 +82,7 @@ def check_redis() -> tuple[str, Any]:
 
 
 def check_celery() -> tuple[str, Any]:
-    """Check Celery worker availability.
-
-    Returns (check_name, status) tuple.
-    """
+    """Check Celery worker availability; return (name, status)."""
     try:
         from celery_app import celery_app
 
@@ -117,10 +104,7 @@ def check_celery() -> tuple[str, Any]:
 
 
 def check_limiter() -> tuple[str, Any]:
-    """Check rate limiter health.
-
-    Returns (check_name, status) tuple.
-    """
+    """Check rate limiter health; return (name, status)."""
     try:
         from services.limiter import get_limiter
 
@@ -134,14 +118,9 @@ def check_limiter() -> tuple[str, Any]:
 def run_health_checks(
     include_celery: bool = True, detailed: bool = False,
 ) -> HealthResult:
-    """Run all health checks and return consolidated result.
+    """Run all health checks and return the consolidated HealthResult.
 
-    Args:
-        include_celery: Whether to check Celery workers (can be slow).
-        detailed: Whether to include version info and expanded pool stats.
-
-    Returns:
-        HealthResult with overall status and individual checks.
+    *include_celery* controls the slow worker probe; *detailed* adds version info.
     """
     checks = {}
     overall = "ok"
@@ -179,10 +158,7 @@ def run_health_checks(
 
 
 def get_version_info() -> dict[str, str]:
-    """Get version information for health response.
-
-    Returns dict with commit hash and build time if available.
-    """
+    """Return commit hash and build time when available."""
     version_info: dict[str, str] = {}
 
     try:

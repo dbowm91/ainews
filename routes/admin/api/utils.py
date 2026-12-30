@@ -11,17 +11,7 @@ def api_response(
     status: int = 200,
     meta: dict[str, Any] | None = None,
 ) -> tuple[Response, int]:
-    """Standardize JSON API responses with consistent envelope.
-
-    Args:
-        data: The main response data (will be wrapped in {"data": ...})
-        error: Error message string (will be wrapped in {"error": ...})
-        status: HTTP status code
-        meta: Optional metadata dict (will be wrapped in {"meta": ...})
-
-    Returns:
-        Tuple of (jsonified response, status code)
-    """
+    """Return a JSON response envelope with ``data``, ``meta``, or ``error`` and the status."""
     payload: dict[str, Any] = {}
     if data is not None:
         payload["data"] = data

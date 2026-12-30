@@ -27,7 +27,6 @@ def subscribers() -> str:
     per_page = PER_PAGE_ADMIN_SUBSCRIBERS
     subs, has_next, next_page = paginate_query(q, page, per_page)
 
-    # Get distinct newsletter types for filter
     types = [
         r[0]
         for r in Subscriber.query.filter(Subscriber.deleted_at.is_(None))

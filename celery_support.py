@@ -8,10 +8,8 @@ _app_cache_lock = threading.Lock()
 def clear_app_cache():
     """Clear cached Flask app instances. Call after config changes.
 
-    The cache is emptied in place rather than rebound. Modules that imported
-    the name directly — ``celery_app`` does — would otherwise keep a
-    reference to the old dictionary and continue to serve the stale
-    application after the cache was cleared.
+    Emptied in place: modules that imported ``_app_cache`` directly would
+    keep a reference to a rebound dict and serve the stale application.
     """
     with _app_cache_lock:
         _app_cache.clear()

@@ -8,7 +8,6 @@ from services.url import UnsafeURLError, validate_url_safe
 
 
 class TestValidateUrlSafe:
-    """Tests for validate_url_safe() SSRF prevention."""
 
     def test_localhost_blocked(self):
         with pytest.raises(UnsafeURLError, match="private/reserved"):
@@ -62,8 +61,7 @@ class TestValidateUrlSafe:
         with pytest.raises(ValueError, match="no hostname"):
             validate_url_safe("http://")
 
-    def test_dns_rebind_private_after_resolution(self):
-        """URL that resolves to public IP initially but would resolve to private later is blocked."""
+    def test_accepts_public_ip_resolution(self):
         with patch("services.url.socket.getaddrinfo") as mock_getaddrinfo:
             mock_getaddrinfo.return_value = [
                 (2, 1, 6, "", ("93.184.216.34", 80)),

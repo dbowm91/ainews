@@ -51,11 +51,13 @@ def test_disabled_by_default_and_enabled_publication_job_is_idempotent(app):
     with app.app_context():
         db.create_all()
         source = Source(source_key="tts-test", name="Test", source_type="rss")
-        db.session.add(source); db.session.flush()
+        db.session.add(source)
+        db.session.flush()
         article = Article(source_id=source.id, pipeline_status="done", publicly_visible=True,
             final_article=json.dumps({"headline": "A test", "tldr": "A summary.", "body": "A detailed body."}),
             published_at=datetime.now(timezone.utc).replace(tzinfo=None))
-        db.session.add(article); db.session.commit()
+        db.session.add(article)
+        db.session.commit()
         app.config.update(TTS_ENABLED=False, TTS_ARTICLES_ENABLED=False)
         assert ensure_narration_job_for_published(article) is None
         db.session.add(TTSSettings(id=1, enabled=True, articles_enabled=True, license_accepted=True))
@@ -89,10 +91,12 @@ def test_worker_claim_is_single_owner_for_current_job(app):
         app.config.update(TTS_ENABLED=False)
         db.session.add(TTSSettings(id=1, enabled=True, articles_enabled=True, license_accepted=True))
         source = Source(source_key="tts-claim-test", name="Test", source_type="rss")
-        db.session.add(source); db.session.flush()
+        db.session.add(source)
+        db.session.flush()
         article = Article(source_id=source.id, pipeline_status="done", publicly_visible=True,
             final_article=json.dumps({"headline": "Claim", "tldr": "Test."}), published_at=datetime.now(timezone.utc).replace(tzinfo=None))
-        db.session.add(article); db.session.commit()
+        db.session.add(article)
+        db.session.commit()
         job = ensure_narration_job_for_published(article)
         assert job
         claim = claim_next()
@@ -113,7 +117,8 @@ def test_published_edition_job_uses_frozen_ordered_snapshot_without_email_depend
         app.config.update(NEWSLETTER_ARCHIVE_ENABLED=True, TTS_ENABLED=False)
         profile = NewsletterProfile(key="main", scope="global", title="AInews")
         settings = TTSSettings(id=1, enabled=True, editions_enabled=True, license_accepted=True)
-        db.session.add_all([profile, settings]); db.session.flush()
+        db.session.add_all([profile, settings])
+        db.session.flush()
         edition = NewsletterEdition(profile_id=profile.id, profile_key="main", profile_title="AInews",
             occurrence_key="tts-edition-fixture", status="published", subject="Weekly briefing",
             summary="The week's developments.", published_at=datetime.now(timezone.utc).replace(tzinfo=None),
@@ -123,7 +128,8 @@ def test_published_edition_job_uses_frozen_ordered_snapshot_without_email_depend
                 headline="Frozen headline", why_it_matters="Frozen context.", paragraph="Frozen paragraph.",
                 canonical_url="https://example.test/story", source_url="https://source.test/story"),
         ]
-        db.session.add(edition); db.session.commit()
+        db.session.add(edition)
+        db.session.commit()
 
         job = ensure_narration_job_for_published(edition, kind="edition")
         assert job is not None

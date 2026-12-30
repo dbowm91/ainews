@@ -15,8 +15,6 @@ from services.prompts import (
 
 
 class TestEscXmlText:
-    """Test XML text escaping."""
-
     def test_empty_string(self):
         assert esc_xml_text("") == ""
 
@@ -36,14 +34,11 @@ class TestEscXmlText:
         assert esc_xml_text("a & b < c > d") == "a &amp; b &lt; c &gt; d"
 
     def test_non_string_input(self):
-        # Should convert to string first
         assert esc_xml_text(123) == "123"
         assert esc_xml_text(None) == "None"
 
 
 class TestEscXmlAttr:
-    """Test XML attribute escaping."""
-
     def test_empty_string(self):
         assert esc_xml_attr("") == ""
 
@@ -77,8 +72,6 @@ class TestEscXmlAttr:
 
 
 class TestSlidingWindowTruncate:
-    """Test sliding window truncation function."""
-
     def test_no_truncation_needed(self):
         text = "short text"
         assert sliding_window_truncate(text, max_chars=100) == text
@@ -106,8 +99,6 @@ class TestSlidingWindowTruncate:
 
 
 class TestSmartTruncateContext:
-    """Test smart_truncate_context function."""
-
     def test_no_truncation_needed(self):
         text = "short text"
         result, truncated = smart_truncate_context(text, max_chars=100)
@@ -195,8 +186,6 @@ class TestSmartTruncateContext:
 
 
 class TestCountTokens:
-    """Test token counting function."""
-
     def test_empty_string(self):
         assert count_tokens("") == 0
 
@@ -207,7 +196,6 @@ class TestCountTokens:
         assert tokens >= 1
 
     def test_tiktoken_fallback(self):
-        """Test that fallback works when tiktoken unavailable."""
         with patch("builtins.__import__", side_effect=ImportError("no tiktoken")):
             text = "a" * 100
             tokens = count_tokens(text)
@@ -221,8 +209,6 @@ class TestCountTokens:
 
 
 class TestMaxTokensForModel:
-    """Test max tokens for model function."""
-
     def test_unknown_model(self):
         assert max_tokens_for_model("unknown") == 4096
 
@@ -243,8 +229,6 @@ class TestMaxTokensForModel:
 
 
 class TestImportanceWeightedTruncate:
-    """Test importance-weighted truncation function."""
-
     def test_no_truncation_needed(self):
         text = "short text"
         result = importance_weighted_truncate(text, max_chars=100)
@@ -288,7 +272,6 @@ class TestImportanceWeightedTruncate:
     def test_fallback_to_sliding_window_when_nothing_selected(self):
         text = "a" * 200
         result = importance_weighted_truncate(text, max_chars=100, key_topics=["nonexistent"])
-        # Should fall back to sliding window
         assert len(result) <= 100
 
     def test_key_topics_case_insensitive(self):
@@ -308,8 +291,6 @@ class TestImportanceWeightedTruncate:
 
 
 class TestSlidingWindowTruncateWithModel:
-    """Test sliding window truncation with model parameter."""
-
     def test_model_param_no_effect_if_under_limit(self):
         text = "short text"
         result = sliding_window_truncate(text, max_chars=100, model="gpt-4")
@@ -318,7 +299,6 @@ class TestSlidingWindowTruncateWithModel:
     def test_model_param_truncation(self):
         text = "a" * 10000
         result = sliding_window_truncate(text, max_chars=8000, model="gpt-4")
-        # Should still truncate since text is long
         assert len(result) <= 8000
         assert "[... truncated ...]" in result
 

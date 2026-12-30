@@ -1,17 +1,9 @@
-"""Tests for admin route authentication enforcement.
-
-Verifies that:
-- Unauthenticated requests to admin routes are denied
-- Blueprint-level auth guard works on api_tokens_bp
-- Route registration regression: every admin route is classified
-"""
+"""Tests for admin route authentication enforcement and route classification."""
 
 import pytest
 
 
-# ---------------------------------------------------------------------------
 # Route classification allowlists
-# ---------------------------------------------------------------------------
 
 # Routes that are intentionally public (no auth required)
 PUBLIC_ROUTES = {
@@ -237,9 +229,7 @@ TTS_WORKER_ROUTES = {
 }
 
 
-# ---------------------------------------------------------------------------
 # Route registration regression test
-# ---------------------------------------------------------------------------
 
 
 class TestRouteRegistration:
@@ -275,13 +265,12 @@ class TestRouteRegistration:
             pytest.fail(msg)
 
     def test_admin_api_token_routes_exist(self, app):
-        """Verify the expected api_tokens endpoints are registered."""
         endpoints = {rule.endpoint for rule in app.url_map.iter_rules()}
         for expected in ADMIN_API_TOKEN_ROUTES:
             assert expected in endpoints, f"Missing endpoint: {expected}"
 
     def test_admin_api_token_paths_are_api_prefixed(self, app):
-        """Verify /api-tokens paths start with /api for JSON 401 behavior."""
+        """Non-/api paths redirect instead of returning JSON 401."""
         for rule in app.url_map.iter_rules():
             if rule.endpoint in ADMIN_API_TOKEN_ROUTES:
                 assert rule.rule.startswith("/api"), (
@@ -290,9 +279,7 @@ class TestRouteRegistration:
                 )
 
 
-# ---------------------------------------------------------------------------
 # Unauthenticated denial tests — /api-tokens
-# ---------------------------------------------------------------------------
 
 
 class TestApiTokensUnauthenticated:
@@ -325,9 +312,7 @@ class TestApiTokensUnauthenticated:
         assert resp.status_code == 401
 
 
-# ---------------------------------------------------------------------------
 # Unauthenticated denial tests — /api/v1 admin API
-# ---------------------------------------------------------------------------
 
 
 class TestAdminApiUnauthenticated:
@@ -366,9 +351,7 @@ class TestAdminApiUnauthenticated:
         assert resp.status_code == 401
 
 
-# ---------------------------------------------------------------------------
 # Unauthenticated denial tests — /admin HTML pages
-# ---------------------------------------------------------------------------
 
 
 class TestAdminPagesUnauthenticated:
@@ -405,14 +388,10 @@ class TestAdminPagesUnauthenticated:
         assert "/admin/login" in resp.headers["Location"]
 
 
-# ---------------------------------------------------------------------------
 # Public routes remain accessible
-# ---------------------------------------------------------------------------
 
 
 class TestPublicRoutesAccessible:
-    """Verify public routes are still accessible without auth."""
-
     def test_health_endpoint(self, client):
         resp = client.get("/health")
         assert resp.status_code in (200, 503)  # 503 if deps are down
@@ -426,14 +405,10 @@ class TestPublicRoutesAccessible:
         assert resp.status_code == 200
 
 
-# ---------------------------------------------------------------------------
 # Authenticated access still works
-# ---------------------------------------------------------------------------
 
 
 class TestAuthenticatedAccess:
-    """Verify authenticated requests succeed."""
-
     def test_api_tokens_with_session(self, auth_client):
         resp = auth_client.get("/api-tokens")
         assert resp.status_code == 200

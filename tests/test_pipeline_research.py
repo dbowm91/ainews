@@ -5,10 +5,7 @@ from unittest.mock import patch
 
 
 class TestResearchStage:
-    """Test research stage degradation behavior."""
-
     def test_research_graceful_degradation(self, app, create_article):
-        """When research fails, article should degrade to writing stage."""
         with app.app_context():
             article = create_article(
                 pipeline_status="researching",
@@ -27,7 +24,6 @@ class TestResearchStage:
             assert "Research stage failed" in brief["context_notes"]
 
     def test_research_degrade_resets_retry_state(self, app, create_article):
-        """Degrading research should reset retry_count and last_error."""
         with app.app_context():
             article = create_article(
                 pipeline_status="researching",
@@ -45,7 +41,6 @@ class TestResearchStage:
             assert article.last_error is None
 
     def test_research_uses_extracted_text_on_degrade(self, app, create_article):
-        """Degraded research should use source text as summary."""
         with app.app_context():
             article = create_article(
                 pipeline_status="researching",
@@ -76,7 +71,6 @@ class TestResearchStage:
             assert article.pipeline_status == "writing"
 
     def test_research_degrade_empty_claims(self, app, create_article):
-        """Degraded research brief should have empty key_claims."""
         with app.app_context():
             article = create_article(
                 pipeline_status="researching",

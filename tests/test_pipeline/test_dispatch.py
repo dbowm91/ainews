@@ -2,8 +2,6 @@ from unittest.mock import MagicMock, patch
 
 
 class TestDispatchNextCache:
-    """Test _task_fn_cache population and clear_task_fn_cache()."""
-
     @staticmethod
     def _get_cache():
         import services.pipeline_utils as pu

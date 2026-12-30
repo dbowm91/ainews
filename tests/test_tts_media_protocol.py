@@ -22,11 +22,13 @@ def test_authenticated_result_becomes_current_range_playable_media(app, client):
         token = "test-tts-worker-token-" + "x" * 32
         credential = TTSWorkerCredential(label="test worker", secret_hash=hashlib.sha256(token.encode()).hexdigest())
         source = Source(source_key="tts-protocol", name="Test source", source_type="rss")
-        db.session.add_all([settings, credential, source]); db.session.flush()
+        db.session.add_all([settings, credential, source])
+        db.session.flush()
         article = Article(source_id=source.id, pipeline_status="done", publicly_visible=True,
             final_article='{"headline":"Test story","tldr":"A test summary."}',
             published_at=datetime.now(timezone.utc).replace(tzinfo=None))
-        db.session.add(article); db.session.commit()
+        db.session.add(article)
+        db.session.commit()
         job = ensure_narration_job_for_published(article, kind="article")
         assert job is not None
         job_id = job.id
@@ -39,7 +41,8 @@ def test_authenticated_result_becomes_current_range_playable_media(app, client):
     claim = claim_response.get_json()
     assert claim["job_id"] == job_id
 
-    backend = FakeBackend(); backend.load()
+    backend = FakeBackend()
+    backend.load()
     wav_bytes, _sample_rate = backend.synthesize("A valid narration sample.")
     with tempfile.TemporaryDirectory() as directory:
         wav_path = Path(directory) / "narration.wav"

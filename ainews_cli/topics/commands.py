@@ -12,7 +12,6 @@ from ainews_cli.output import OutputFormatter
 
 def _normalize_topic_id(name: str) -> str:
     """Normalize a display name into a stable topic ID."""
-    # Lowercase, replace spaces/special chars with underscores, collapse runs
     tid = name.lower().strip()
     tid = re.sub(r"[^a-z0-9]+", "_", tid)
     tid = tid.strip("_")

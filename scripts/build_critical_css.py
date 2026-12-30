@@ -1,11 +1,8 @@
 #!/usr/bin/env python3
 """Build critical CSS by minifying static/css/critical.css into templates/partials/critical_css.html.
 
-Usage:
-    python scripts/build_critical_css.py [--check]
-
-Options:
-    --check   Verify the generated stylesheet is structurally sound without writing
+Run with ``--check`` to verify the generated stylesheet is structurally sound
+without writing.
 """
 
 import re
@@ -46,11 +43,8 @@ def extract_tokens(css_text: str) -> dict[str, str]:
 def check_token_match() -> bool:
     """Verify critical.css does not redefine the fallback palette.
 
-    The fallback palette lives in exactly one shipped source: the
-    ``variables`` layer of ``static/css/variables.css``. The critical
-    stylesheet may *reference* palette tokens but must never define them,
-    because an unlayered definition outranks the layered fallback and the
-    theme palette alike.
+    The fallback palette lives only in static/css/variables.css; an unlayered
+    palette token in critical.css outranks the layered fallback and theme.
     """
     critical_css = CRITICAL_SRC.read_text()
     variable_tokens = {
@@ -75,14 +69,7 @@ def check_token_match() -> bool:
 
 
 def minify_css(css: str) -> str:
-    """Remove comments and unnecessary whitespace from CSS.
-
-    The trailing-semicolon cleanup uses a lookahead. The previous
-    implementation matched ``([{};])\\s*}`` and replaced the whole match with
-    ``}``, which collapsed an adjacent ``}}`` into a single ``}`` and silently
-    dropped a closing brace from every nested block whose last declaration
-    had no trailing semicolon.
-    """
+    """Remove comments and unnecessary whitespace from CSS."""
     css = re.sub(r"/\*[^*]*\*+(?:[^/*][^*]*\*+)*/", "", css)
     css = re.sub(r"\s+", " ", css)
     css = re.sub(r"\s*([{}:;,])\s*", r"\1", css)
@@ -92,13 +79,7 @@ def minify_css(css: str) -> str:
 
 
 def split_top_level_rules(css: str) -> list[str]:
-    """Split a stylesheet into its top-level rules.
-
-    A rule is either a statement terminated by ``;`` (for example
-    ``@import url("...");``) or a block ``prelude{...}``. Quoted strings are
-    honoured so that a brace inside a value does not affect the nesting
-    depth.
-    """
+    """Split a stylesheet into the top-level rules, honoring quoted strings."""
     rules: list[str] = []
     buf: list[str] = []
     depth = 0
@@ -141,16 +122,8 @@ def split_top_level_rules(css: str) -> list[str]:
 def format_css(minified: str) -> str:
     """Format minified CSS one rule per line, preserving every brace.
 
-    Splitting the minified text on ``}`` and re-emitting exactly one closing
-    brace per fragment silently drops a brace for every adjacent ``}}``
-    sequence — the closing brace of a nested block that directly follows the
-    closing brace of its last child. The result is a stylesheet that is no
-    longer brace-balanced, so the browser truncates it at the first unbalanced
-    rule and every later rule is discarded.
-
-    An empty fragment therefore carries an extra closing brace that belongs
-    to the preceding rule, and the trailing fragment (the text after the last
-    ``}``) is emitted verbatim.
+    Splitting on ``}`` yields empty fragments for adjacent ``}}`` sequences;
+    each carries the extra closing brace that belongs to the preceding rule.
     """
     parts = minified.split("}")
     lines: list[str] = []
@@ -174,11 +147,8 @@ def format_css(minified: str) -> str:
 def validate_generated_css(source: str, minified: str, generated: str) -> None:
     """Raise ``ValueError`` if the generated stylesheet lost structure.
 
-    The generator must never write a stylesheet that differs structurally
-    from its source, because the difference is invisible in the file and only
-    surfaces as missing styles in the browser. All three stages -- source,
-    minified text and generated output -- must agree on the brace counts and
-    on the number of top-level rules.
+    Source, minified text, and generated output must agree on brace counts and
+    top-level rule count.
     """
     if generated.count("{") != generated.count("}"):
         raise ValueError(

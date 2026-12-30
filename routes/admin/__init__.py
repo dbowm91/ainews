@@ -24,10 +24,9 @@ def _admin_navigation_context() -> dict[str, list[str]]:
 def verify_api_token(token_str):
     """Verify an API token and return True if valid.
 
-    Uses constant-time comparison via services.api_tokens. Does not leak
-    whether the prefix exists — returns False on any failure.
-
-    Handles prefix collisions by checking all matching rows.
+    Constant-time verification via services.api_tokens; returns False on any
+    failure so prefix existence is not leaked, and checks prefix collisions
+    across every matching row.
     """
     from datetime import datetime, timezone
 
@@ -66,21 +65,18 @@ def verify_api_token(token_str):
 
 from routes.decorators import require_auth  # noqa: F401, E402
 
-# Login attempt lockout
 _LOGIN_MAX_ATTEMPTS = 5
 _LOGIN_LOCKOUT_SECONDS = 900  # 15 minutes
 _LOGIN_ATTEMPT_PREFIX = "ainews:login_attempts:"
 
 
 def _get_login_max_attempts() -> int:
-    """Get max login attempts from Flask config, falling back to default."""
     from services.config_utils import get_config_with_default
 
     return get_config_with_default("LOGIN_MAX_ATTEMPTS", _LOGIN_MAX_ATTEMPTS)
 
 
 def _get_login_lockout_seconds() -> int:
-    """Get login lockout seconds from Flask config, falling back to default."""
     from services.config_utils import get_config_with_default
 
     return get_config_with_default("LOGIN_LOCKOUT_SECONDS", _LOGIN_LOCKOUT_SECONDS)
@@ -128,14 +124,12 @@ return 0
 
 
 def _get_redis():
-    """Get Redis client for login attempt tracking."""
     from extensions import get_redis
 
     return get_redis()
 
 
 def _verify_password(stored: str, provided: str) -> bool:
-    """Verify a password against a stored hash."""
     if not stored:
         return False
     if _is_password_hash(stored):
@@ -150,17 +144,16 @@ def _verify_password(stored: str, provided: str) -> bool:
 
 
 def _admin_categories():
-    """Get category names from pipeline config, with fallback."""
     from services.utils import get_admin_categories
 
     return get_admin_categories()
 
 
 def _is_locked_out(ip: str) -> bool:
-    """Check if an IP is locked out due to too many failed login attempts.
+    """Return whether an IP is locked out.
 
-    Uses Redis for multi-worker safety. Falls back to in-memory tracking
-    when Redis is unavailable (provides per-worker protection).
+    Uses Redis for multi-worker safety, falling back to per-worker memory
+    when Redis is unavailable.
     """
     try:
         r = _get_redis()
@@ -172,13 +165,11 @@ def _is_locked_out(ip: str) -> bool:
         return count >= _get_login_max_attempts()
     except redis.exceptions.RedisError as e:
         logger.warning("Redis error checking lockout for %s: %s", ip, e)
-        # Fallback to in-memory tracking
         return _is_locked_out_memory(ip)
 
 
 def _is_locked_out_memory(ip: str) -> bool:
-    """In-memory fallback for lockout check."""
-    _cleanup_stale_entries()  # Periodic cleanup
+    _cleanup_stale_entries()
     with _memory_lock:
         entry = _login_attempts_memory.get(ip)
         if entry is None:
@@ -191,12 +182,10 @@ def _is_locked_out_memory(ip: str) -> bool:
 
 
 def _check_and_record_attempt(ip: str) -> bool:
-    """Atomically check if locked out AND record a failed attempt.
+    """Record a failed attempt and return True when the IP is now locked out.
 
-    Returns True if locked out (attempt was recorded but threshold exceeded).
-    Uses Redis Lua script for atomicity — eliminates TOCTOU race condition
-    between separate check and record calls.
-    Falls back to in-memory tracking when Redis is unavailable.
+    Redis Lua runs check and record atomically; falls back to memory when
+    Redis is unavailable.
     """
     try:
         r = _get_redis()
@@ -218,11 +207,9 @@ def _check_and_record_attempt(ip: str) -> bool:
 
 
 def _record_failed_attempt(ip: str) -> None:
-    """Record a failed login attempt for an IP in Redis.
+    """Record a failed login attempt in Redis, falling back to memory.
 
-    Uses a pipeline for atomic operations. HINCRBY and HSETNX run
-    inside the pipeline to avoid race conditions on concurrent requests.
-    Falls back to in-memory tracking when Redis is unavailable.
+    HINCRBY and HSETNX share a pipeline so concurrent requests cannot race.
     """
     try:
         r = _get_redis()
@@ -239,8 +226,7 @@ def _record_failed_attempt(ip: str) -> None:
 
 
 def _record_failed_attempt_memory(ip: str) -> None:
-    """In-memory fallback for recording failed attempts."""
-    _cleanup_stale_entries()  # Periodic cleanup
+    _cleanup_stale_entries()
     with _memory_lock:
         now = time.monotonic()
         entry = _login_attempts_memory.get(ip)
@@ -255,10 +241,7 @@ def _record_failed_attempt_memory(ip: str) -> None:
 
 
 def _clear_attempts(ip: str) -> None:
-    """Clear failed login attempts for an IP after successful login.
-
-    Clears both Redis and in-memory fallback.
-    """
+    """Clear failed login attempts in both Redis and the memory fallback."""
     try:
         r = _get_redis()
         r.delete(f"{_LOGIN_ATTEMPT_PREFIX}{ip}")

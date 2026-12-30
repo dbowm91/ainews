@@ -142,15 +142,10 @@ def validate_cross_file(config: dict[str, Any]) -> ValidationResult:
 
 
 def _get_providers(config: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return provider definitions as a list of ``{"id": ..., ...}`` entries.
+    """Return provider definitions as ``{"id": ..., ...}`` entries.
 
-    Two on-disk shapes are supported:
-
-    * the legacy list shape ``providers: [{id, type, enabled, config}]``;
-    * the ID-keyed mapping shape ``providers: {id: {type, enabled, config}}``
-      that the shared config engine normalizes to and that the CLI writes.
-
-    The mapping key is authoritative for the provider ID.
+    Accepts the legacy list shape and the ID-keyed mapping shape the shared
+    config engine writes; the mapping key is authoritative for the provider ID.
     """
     providers = config.get("providers", {})
     if not isinstance(providers, dict):

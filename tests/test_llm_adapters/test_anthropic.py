@@ -146,7 +146,6 @@ class TestAnthropicProvider:
 
 
 class TestAnthropicConfig:
-    """Tests for AnthropicConfig schema validation."""
 
     def test_anthropic_config_valid(self):
         from schemas.llm import AnthropicConfig
@@ -158,7 +157,6 @@ class TestAnthropicConfig:
 
 
 class TestAnthropicRegistry:
-    """Tests for Anthropic provider registry."""
 
     def test_anthropic_registered(self):
         from services.llm.anthropic import AnthropicProvider

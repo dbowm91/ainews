@@ -3,8 +3,6 @@
 
 
 class TestSubagentResponse:
-    """Test SubagentResponse model."""
-
     def test_subagent_response_defaults(self):
         from schemas.llm_responses import SubagentResponse
 
@@ -15,8 +13,6 @@ class TestSubagentResponse:
 
 
 class TestResearchSynthesisResponse:
-    """Test ResearchSynthesisResponse model."""
-
     def test_research_synthesis_response(self):
         from schemas.llm_responses import ResearchSynthesisResponse
 
@@ -25,8 +21,6 @@ class TestResearchSynthesisResponse:
 
 
 class TestEditContextualizationResponse:
-    """Test EditContextualizationResponse model."""
-
     def test_edit_contextualization_response(self):
         from schemas.llm_responses import EditContextualizationResponse
 

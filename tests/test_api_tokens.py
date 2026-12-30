@@ -1,9 +1,4 @@
-"""Tests for API token generation, hashing, parsing, and lifecycle.
-
-Covers:
-- Unit tests for services/api_tokens.py (generation, hashing, verification, parsing)
-- Integration tests for token CRUD routes and Bearer auth enforcement
-"""
+"""Tests for API token generation, hashing, parsing, and lifecycle."""
 
 from __future__ import annotations
 
@@ -20,14 +15,7 @@ from services.api_tokens import (
 )
 
 
-# ---------------------------------------------------------------------------
-# Unit tests: services/api_tokens.py
-# ---------------------------------------------------------------------------
-
-
 class TestGenerateApiToken:
-    """Tests for generate_api_token()."""
-
     def test_generate_api_token_format(self):
         """Token starts with ak_, contains dot, prefix matches first 12 chars of secret."""
         public_token, prefix, raw_secret = generate_api_token()
@@ -38,39 +26,30 @@ class TestGenerateApiToken:
         assert public_token == f"{TOKEN_PREFIX}{prefix}.{raw_secret}"
 
     def test_generate_api_token_unique(self):
-        """Two calls produce different tokens."""
         token1, _, _ = generate_api_token()
         token2, _, _ = generate_api_token()
         assert token1 != token2
 
 
 class TestHashAndVerify:
-    """Tests for hash_api_token_secret() and verify_api_token_secret()."""
-
     def test_hash_and_verify_secret(self):
-        """Round-trip: hash then verify returns True."""
         raw_secret = "test-secret-value"
         hashed = hash_api_token_secret(raw_secret)
         assert verify_api_token_secret(hashed, raw_secret) is True
 
     def test_verify_wrong_secret(self):
-        """Wrong secret returns False."""
         hashed = hash_api_token_secret("correct-secret")
         assert verify_api_token_secret(hashed, "wrong-secret") is False
 
     def test_verify_empty_secret(self):
-        """Empty string returns False."""
         hashed = hash_api_token_secret("something")
         assert verify_api_token_secret(hashed, "") is False
 
     def test_verify_empty_stored_hash(self):
-        """Empty stored hash returns False."""
         assert verify_api_token_secret("", "secret") is False
 
 
 class TestParseApiToken:
-    """Tests for parse_api_token()."""
-
     def test_parse_valid_token(self):
         """Parses ak_<12chars>.<secret> correctly."""
         _, prefix, raw_secret = generate_api_token()
@@ -87,7 +66,6 @@ class TestParseApiToken:
         "randomstring",
     ])
     def test_parse_no_dot(self, bad_token):
-        """No dot returns None."""
         assert parse_api_token(bad_token) is None
 
     @pytest.mark.parametrize("bad_token", [
@@ -96,15 +74,12 @@ class TestParseApiToken:
         "AB_abcdef1234.secret",
     ])
     def test_parse_wrong_prefix(self, bad_token):
-        """Wrong prefix returns None."""
         assert parse_api_token(bad_token) is None
 
     def test_parse_empty_string(self):
-        """Empty returns None."""
         assert parse_api_token("") is None
 
     def test_parse_whitespace_only(self):
-        """Whitespace-only returns None."""
         assert parse_api_token("   ") is None
 
     @pytest.mark.parametrize("bad_token", [
@@ -112,7 +87,6 @@ class TestParseApiToken:
         "ak_a.b.c.d",
     ])
     def test_parse_too_many_dots(self, bad_token):
-        """More than one dot returns None."""
         assert parse_api_token(bad_token) is None
 
     @pytest.mark.parametrize("bad_token", [
@@ -120,25 +94,16 @@ class TestParseApiToken:
         "ak_abcdef1234.",
     ])
     def test_parse_empty_components(self, bad_token):
-        """Empty prefix or secret component returns None."""
         assert parse_api_token(bad_token) is None
 
     def test_parse_prefix_too_short(self):
-        """Prefix shorter than 12 chars returns None."""
         assert parse_api_token("ak_abc.secret") is None
 
     def test_parse_prefix_too_long(self):
-        """Prefix longer than 12 chars returns None."""
         assert parse_api_token("ak_abcdefghijklmnop.secret") is None
 
 
-# ---------------------------------------------------------------------------
-# Integration tests: token lifecycle via Flask test client
-# ---------------------------------------------------------------------------
-
-
 def _create_token_via_api(auth_client, name="test-token", expires_in=None):
-    """Helper to create a token via the API and return the response."""
     payload = {"name": name}
     if expires_in is not None:
         payload["expires_in"] = expires_in
@@ -146,13 +111,10 @@ def _create_token_via_api(auth_client, name="test-token", expires_in=None):
 
 
 def _get_auth_header(token: str) -> dict[str, str]:
-    """Return Authorization header for a Bearer token."""
     return {"Authorization": f"Bearer {token}"}
 
 
 class TestCreateToken:
-    """Tests for POST /api-tokens."""
-
     def test_create_token_returns_token_once(self, auth_client):
         """POST returns token in response body with 201 status."""
         resp = _create_token_via_api(auth_client, name="my-api-key")
@@ -191,7 +153,6 @@ class TestCreateToken:
         assert resp.status_code == 201
 
     def test_create_token_sets_expires_at(self, auth_client):
-        """expires_in sets an expiry timestamp in the future."""
         resp = _create_token_via_api(auth_client, expires_in=3600)
         data = resp.get_json()
         assert data["expires_at"] is not None
@@ -202,7 +163,6 @@ class TestCreateToken:
         assert expires > now_utc
 
     def test_create_token_stores_hash_not_secret(self, auth_client):
-        """Database stores hashed secret, not the raw token."""
         from extensions import db
         from models import ApiToken
 
@@ -214,16 +174,12 @@ class TestCreateToken:
 
 
 class TestListTokens:
-    """Tests for GET /api-tokens."""
-
     def test_list_tokens_empty(self, auth_client):
-        """Empty list returns empty array."""
         resp = auth_client.get("/api-tokens")
         assert resp.status_code == 200
         assert resp.get_json() == []
 
     def test_list_tokens_includes_created(self, auth_client):
-        """Created tokens appear in the list."""
         _create_token_via_api(auth_client, name="listed-token")
         resp = auth_client.get("/api-tokens")
         data = resp.get_json()
@@ -231,7 +187,6 @@ class TestListTokens:
         assert data[0]["name"] == "listed-token"
 
     def test_list_tokens_excludes_revoked(self, auth_client):
-        """Revoked tokens are not returned."""
         from datetime import datetime, timezone
         from extensions import db
         from models import ApiToken
@@ -246,7 +201,6 @@ class TestListTokens:
         assert len(data) == 0
 
     def test_list_tokens_hides_hash(self, auth_client):
-        """List response does not include token_hash."""
         _create_token_via_api(auth_client)
         resp = auth_client.get("/api-tokens")
         data = resp.get_json()
@@ -254,10 +208,7 @@ class TestListTokens:
 
 
 class TestDeleteToken:
-    """Tests for DELETE /api-tokens/<id>."""
-
     def test_delete_token_removes_it(self, auth_client):
-        """Deleted token is removed from the database."""
         from extensions import db
         from models import ApiToken
 
@@ -268,16 +219,12 @@ class TestDeleteToken:
         assert db.session.get(ApiToken, token_id) is None
 
     def test_delete_nonexistent_returns_404(self, auth_client):
-        """Deleting a non-existent token returns 404."""
         resp = auth_client.delete("/api-tokens/99999")
         assert resp.status_code == 404
 
 
 class TestBearerAuth:
-    """Tests for Bearer token authentication on protected endpoints."""
-
     def test_bearer_auth_with_valid_token(self, auth_client, client):
-        """Valid token accesses a protected endpoint."""
         resp = _create_token_via_api(auth_client, name="bearer-test")
         token = resp.get_json()["token"]
         protected_resp = client.get(
@@ -287,7 +234,6 @@ class TestBearerAuth:
         assert protected_resp.status_code == 200
 
     def test_bearer_auth_with_invalid_token(self, client):
-        """Invalid token gets 401."""
         resp = client.get(
             "/api/v1/health",
             headers=_get_auth_header("ak_faketokenfaket.notarealsecret"),
@@ -295,7 +241,6 @@ class TestBearerAuth:
         assert resp.status_code == 401
 
     def test_bearer_auth_with_expired_token(self, auth_client, client):
-        """Expired token gets 401."""
         from extensions import db
         from models import ApiToken
 
@@ -312,7 +257,6 @@ class TestBearerAuth:
         assert protected_resp.status_code == 401
 
     def test_bearer_auth_with_revoked_token(self, auth_client, client):
-        """Revoked token gets 401."""
         from extensions import db
         from models import ApiToken
 
@@ -329,7 +273,6 @@ class TestBearerAuth:
         assert protected_resp.status_code == 401
 
     def test_bearer_auth_with_empty_token(self, client):
-        """Empty bearer value gets 401."""
         resp = client.get(
             "/api/v1/health",
             headers={"Authorization": "Bearer "},
@@ -337,12 +280,10 @@ class TestBearerAuth:
         assert resp.status_code == 401
 
     def test_bearer_auth_no_auth_header(self, client):
-        """Missing Authorization header gets 401 on /api routes."""
         resp = client.get("/api/v1/health")
         assert resp.status_code == 401
 
     def test_bearer_auth_with_api_tokens_endpoint(self, auth_client, client):
-        """Valid token also works on /api-tokens endpoints."""
         resp = _create_token_via_api(auth_client, name="multi-use")
         token = resp.get_json()["token"]
         tokens_resp = client.get(
@@ -353,10 +294,7 @@ class TestBearerAuth:
 
 
 class TestLastUsedAt:
-    """Tests for last_used_at timestamp tracking."""
-
     def test_last_used_at_updates_on_success(self, auth_client, client):
-        """Successful auth updates last_used_at."""
         from extensions import db
         from models import ApiToken
 
@@ -378,7 +316,6 @@ class TestLastUsedAt:
         assert last_used <= now_utc
 
     def test_last_used_at_no_update_on_failure(self, auth_client, client):
-        """Failed auth doesn't update last_used_at."""
         from extensions import db
         from models import ApiToken
 
@@ -395,7 +332,6 @@ class TestLastUsedAt:
         assert api_token.last_used_at is None
 
     def test_last_used_at_updates_on_repeated_requests(self, auth_client, client):
-        """Repeated bearer requests update last_used_at, not create duplicates."""
         from extensions import db
         from models import ApiToken
 
@@ -423,10 +359,7 @@ class TestLastUsedAt:
 
 
 class TestTokenPrefix:
-    """Tests for token_prefix storage and lookup."""
-
     def test_token_prefix_is_stored(self, auth_client):
-        """Creating a token stores the prefix in the database."""
         from extensions import db
         from models import ApiToken
 
@@ -437,7 +370,6 @@ class TestTokenPrefix:
         assert len(api_token.token_prefix) >= 12
 
     def test_token_prefix_used_for_lookup(self, auth_client, client):
-        """Auth uses prefix to look up token, then verifies secret."""
         from models import ApiToken
 
         resp = _create_token_via_api(auth_client, name="lookup-test")
@@ -457,10 +389,7 @@ class TestTokenPrefix:
 
 
 class TestTokenUniqueness:
-    """Tests for token uniqueness guarantees."""
-
     def test_two_tokens_different_hashes(self, auth_client):
-        """Two created tokens have different hashes."""
         from extensions import db
         from models import ApiToken
 
@@ -471,7 +400,6 @@ class TestTokenUniqueness:
         assert t1.token_hash != t2.token_hash
 
     def test_two_tokens_different_prefixes(self, auth_client):
-        """Two created tokens have different prefixes."""
         from extensions import db
         from models import ApiToken
 
@@ -482,7 +410,6 @@ class TestTokenUniqueness:
         assert t1.token_prefix != t2.token_prefix
 
     def test_prefix_collision_retries_and_succeeds(self, auth_client):
-        """When prefix collides, create endpoint retries and succeeds."""
         from models import ApiToken
 
         existing_token = ApiToken.query.first()
@@ -514,14 +441,10 @@ class TestTokenUniqueness:
 
 
 class TestSessionAuthStillWorks:
-    """Ensure session-based admin auth is not broken by token changes."""
-
     def test_session_auth_still_works(self, auth_client):
-        """Session-based auth still grants access to /api-tokens."""
         resp = auth_client.get("/api-tokens")
         assert resp.status_code == 200
 
     def test_no_auth_returns_401(self, client):
-        """Unauthenticated request to /api-tokens returns 401."""
         resp = client.get("/api-tokens")
         assert resp.status_code == 401

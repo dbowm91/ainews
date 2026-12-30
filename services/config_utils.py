@@ -16,29 +16,13 @@ def get_config_with_default(
     converter: Callable[[Any], T] | None = None,
     log_missing: bool = True,
 ) -> T:
-    """Get a configuration value from Flask config with a fallback default.
-
-    This helper avoids repetitive patterns like::
-        def _get_foo() -> int:
-            try:
-                from flask import current_app
-                return current_app.config.get("FOO", FOO_DEFAULT)
-            except RuntimeError:
-                return FOO_DEFAULT
+    """Return a Flask config value, falling back to *default* outside an app context.
 
     Args:
-        key: Configuration key to look up in ``current_app.config``.
-        default: Default value to return when not in config or Flask is
-            not active (e.g., in unit tests).
-        converter: Optional callable to transform the retrieved value (e.g.,
-            ``int`` or ``float``). If the conversion fails, ``default`` is
-            returned.
-        log_missing: If ``True``, log a warning when the key is not found
-            in the config.
-
-    Returns:
-        The configuration value, converted, or ``default`` if not found or
-        conversion failed.
+        key: Configuration key in ``current_app.config``.
+        default: Value returned when the key is absent or conversion fails.
+        converter: Optional callable applied to the value; failures return *default*.
+        log_missing: Log a warning when the key is absent.
     """
     try:
         from flask import current_app

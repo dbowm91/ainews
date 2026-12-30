@@ -1,5 +1,3 @@
-"""Tests for URL SSRF validation (validate_url_safe)."""
-
 import socket
 from unittest.mock import patch
 
@@ -9,8 +7,6 @@ from services.url import UnsafeURLError, validate_url_safe
 
 
 class TestValidateUrlSafe:
-    """Test SSRF protection in validate_url_safe."""
-
     def test_rejects_localhost(self):
         with pytest.raises(UnsafeURLError, match="private/reserved"):
             validate_url_safe("http://127.0.0.1/")
@@ -87,7 +83,6 @@ class TestValidateUrlSafe:
 
     @patch("services.url.socket.getaddrinfo")
     def test_dns_rebinding_rejected(self, mock_resolve):
-        """Simulate DNS returning a private IP (rebinding attack)."""
         mock_resolve.return_value = [
             (socket.AF_INET, socket.SOCK_STREAM, 0, "", ("127.0.0.1", 0))
         ]
@@ -95,7 +90,6 @@ class TestValidateUrlSafe:
             validate_url_safe("http://attacker-controlled.com/")
 
     def test_passes_https_url(self):
-        """HTTPS scheme is accepted (actual resolution depends on hostname)."""
         with patch("services.url.socket.getaddrinfo") as mock_resolve:
             mock_resolve.return_value = [
                 (socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", 0))
@@ -104,18 +98,15 @@ class TestValidateUrlSafe:
             assert result == "https://example.com/path?q=1"
 
     def test_rejects_localhost_with_port(self):
-        """Localhost with port should still be rejected."""
         with pytest.raises(UnsafeURLError, match="private/reserved"):
             validate_url_safe("http://localhost:8080/")
 
     def test_rejects_localhost_ipv6_with_port(self):
-        """IPv6 localhost with port should be rejected."""
         with pytest.raises(UnsafeURLError, match="private/reserved"):
             validate_url_safe("http://[::1]:8080/")
 
     @patch("services.url.socket.getaddrinfo")
     def test_passes_public_url_with_port(self, mock_resolve):
-        """Public URL with custom port should pass validation."""
         mock_resolve.return_value = [
             (socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", 0))
         ]
@@ -124,11 +115,9 @@ class TestValidateUrlSafe:
 
     @patch("services.url.socket.getaddrinfo")
     def test_mixed_case_hostname(self, mock_resolve):
-        """Hostname case should not affect validation."""
         mock_resolve.return_value = [
             (socket.AF_INET, socket.SOCK_STREAM, 0, "", ("93.184.216.34", 0))
         ]
         result = validate_url_safe("http://EXAMPLE.COM/")
         assert result == "http://EXAMPLE.COM/"
-        # Verify hostname was resolved (mock called)
         mock_resolve.assert_called_once()

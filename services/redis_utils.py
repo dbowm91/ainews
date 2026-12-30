@@ -29,17 +29,7 @@ _script_cache: weakref.WeakValueDictionary[int, Any] = weakref.WeakValueDictiona
 
 
 def acquire_lock(redis_client, lock_key: str, lock_value: str, ttl: int) -> bool:
-    """Atomically acquire a Redis lock using SET NX EX.
-
-    Args:
-        redis_client: Redis client instance.
-        lock_key: The lock key.
-        lock_value: The lock value (typically task_id).
-        ttl: TTL in seconds.
-
-    Returns:
-        True if lock was acquired, False if already held by another.
-    """
+    """Acquire a Redis lock with SET NX EX; return False if held or Redis fails."""
     try:
         acquired = redis_client.set(lock_key, lock_value, nx=True, ex=ttl)
         return bool(acquired)
@@ -49,18 +39,9 @@ def acquire_lock(redis_client, lock_key: str, lock_value: str, ttl: int) -> bool
 
 
 def release_lock(redis_client, lock_key: str, lock_value: str) -> bool:
-    """Atomically release a Redis lock only if we own it.
+    """Release the lock only if its value matches, atomically via Lua.
 
-    Uses a Lua script for atomic check-and-delete to prevent race conditions
-    where another task acquires the lock between GET and DEL.
-
-    Args:
-        redis_client: Redis client instance.
-        lock_key: The lock key.
-        lock_value: The expected lock value (typically task_id).
-
-    Returns:
-        True if the lock was released, False if it wasn't held by us.
+    Returns True when released and False when not held by us or Redis fails.
     """
     try:
         client_id = id(redis_client)
@@ -76,19 +57,9 @@ def release_lock(redis_client, lock_key: str, lock_value: str) -> bool:
 
 
 def refresh_lock(redis_client, lock_key: str, lock_value: str, ttl: int) -> bool:
-    """Atomically refresh a Redis lock only if we own it.
+    """Refresh the lock TTL only if its value matches, atomically via Lua.
 
-    Uses a Lua script for atomic check-and-expire to prevent race conditions
-    where another task acquires the lock between GET and EXPIRE.
-
-    Args:
-        redis_client: Redis client instance.
-        lock_key: The lock key.
-        lock_value: The expected lock value (typically task_id).
-        ttl: New TTL in seconds.
-
-    Returns:
-        True if the lock was refreshed, False if it wasn't held by us.
+    Returns True when refreshed and False when not held by us or Redis fails.
     """
     try:
         client_id = id(redis_client)

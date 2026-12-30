@@ -20,7 +20,6 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     """Create initial schema."""
-    # Create sources table
     op.create_table(
         "sources",
         sa.Column("id", sa.Integer(), nullable=False),
@@ -36,7 +35,6 @@ def upgrade() -> None:
         sa.UniqueConstraint("source_key"),
     )
 
-    # Create tags table
     op.create_table(
         "tags",
         sa.Column("id", sa.Integer(), nullable=False),
@@ -49,7 +47,6 @@ def upgrade() -> None:
     )
     op.create_index("ix_tags_slug", "tags", ["slug"])
 
-    # Create articles table
     op.create_table(
         "articles",
         sa.Column("id", sa.Integer(), nullable=False),
@@ -88,7 +85,6 @@ def upgrade() -> None:
         "ix_articles_status_created", "articles", ["pipeline_status", "created_at"]
     )
 
-    # Create citations table
     op.create_table(
         "citations",
         sa.Column("id", sa.Integer(), nullable=False),
@@ -102,7 +98,6 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
     )
 
-    # Create article_tags association table
     op.create_table(
         "article_tags",
         sa.Column("article_id", sa.Integer(), nullable=False),
@@ -112,7 +107,6 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("article_id", "tag_id"),
     )
 
-    # Create newsletters table
     op.create_table(
         "newsletters",
         sa.Column("id", sa.Integer(), nullable=False),
@@ -126,7 +120,6 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
     )
 
-    # Create subscribers table
     op.create_table(
         "subscribers",
         sa.Column("id", sa.Integer(), nullable=False),
@@ -147,7 +140,6 @@ def upgrade() -> None:
         unique=True,
     )
 
-    # Create article_metrics table
     op.create_table(
         "article_metrics",
         sa.Column("id", sa.Integer(), nullable=False),
@@ -162,7 +154,6 @@ def upgrade() -> None:
     )
     op.create_index("ix_article_metrics_article_id", "article_metrics", ["article_id"])
 
-    # Create share_configs table
     op.create_table(
         "share_configs",
         sa.Column("id", sa.Integer(), nullable=False),
@@ -176,7 +167,6 @@ def upgrade() -> None:
         sa.UniqueConstraint("platform_key"),
     )
 
-    # Create pipeline_runs table
     op.create_table(
         "pipeline_runs",
         sa.Column("id", sa.Integer(), nullable=False),
@@ -193,7 +183,6 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
     )
 
-    # Create pipeline_logs table
     op.create_table(
         "pipeline_logs",
         sa.Column("id", sa.Integer(), nullable=False),

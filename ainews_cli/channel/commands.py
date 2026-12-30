@@ -92,12 +92,7 @@ def register_commands(  # noqa: C901
         ),
         json_output: bool = typer.Option(False, "--json", "-j", help="Output in JSON format"),
     ) -> None:
-        """Set the release channel.
-
-        By default only changes the channel metadata without triggering an
-        update. Use --apply to immediately check for and apply updates on
-        the new channel. Use --version to pin to a specific version.
-        """
+        """Set the release channel; metadata only unless --apply runs an update."""
         channel = channel.lower().strip()
 
         if channel not in VALID_CHANNELS:
@@ -152,7 +147,6 @@ def register_commands(  # noqa: C901
                 out.info("No files modified (--dry-run).")
             return
 
-        # Apply version pin if provided
         if pinned_version:
             clean_version = pinned_version.lstrip("v")
             meta["pinned_version"] = clean_version

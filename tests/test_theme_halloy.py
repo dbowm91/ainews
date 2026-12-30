@@ -159,7 +159,7 @@ background_hover = "#444444"
             parse_halloy_toml(b"[[[")
 
     def test_file_too_large(self) -> None:
-        # Build valid TOML large enough to exceed the limit
+        # Valid TOML ensures the size check is what rejects it.
         section_blocks = []
         for i in range(20000):
             section_blocks.append(f'[section{i}]\nkey = "#{i:06x}"')
@@ -240,7 +240,7 @@ class TestLoadHalloyTheme:
 
     def test_file_too_large(self, tmp_path: Path) -> None:
         theme_file = tmp_path / "big.toml"
-        # Generate valid TOML that exceeds the limit
+        # Valid TOML ensures the size check is what rejects it.
         lines = ["[general]", 'background = "#000000"']
         for i in range(20000):
             lines.append(f"[unknown{i}]")

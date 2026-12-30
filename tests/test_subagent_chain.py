@@ -6,10 +6,7 @@ import pytest
 
 
 class TestSubagentChain:
-    """Test run_subagent_chain function."""
-
     def test_chain_execution_returns_results(self, app):
-        """Chain steps execute and return results."""
         with app.app_context():
             mock_resp = MagicMock()
             mock_resp.text = "chain result"
@@ -61,7 +58,6 @@ class TestSubagentChain:
                     assert result["used_fallback"] is False
 
     def test_step_skipped_on_condition(self, app):
-        """Step is skipped when condition evaluates to False."""
         with app.app_context():
             with patch("schemas.pipeline.load_pipeline_config") as mock_load:
                 with patch("services.llm.get_provider_by_id") as mock_get_provider:
@@ -108,7 +104,6 @@ class TestSubagentChain:
                     assert step_result["synthesis"] == ""
 
     def test_chain_continues_on_step_failure(self, app):
-        """Chain continues to next step when one step fails."""
         with app.app_context():
             from services.llm.errors import ProviderServerError
 
@@ -172,7 +167,6 @@ class TestSubagentChain:
                     assert "test_chain_step_1" in result["results"]
 
     def test_disabled_chain_returns_fallback(self, app):
-        """Disabled chain returns fallback without executing steps."""
         with app.app_context():
             with patch("schemas.pipeline.load_pipeline_config") as mock_load:
                 mock_config = MagicMock()
@@ -191,8 +185,7 @@ class TestSubagentChain:
                 assert result["used_fallback"] is True
                 assert "chain" in result["fallback_stages"]
 
-    def test_chain_step_condition_evaluation_error_skips_step(self, app):
-        """Step is skipped when condition evaluation raises ValueError."""
+    def test_chain_step_condition_unknown_variable_skips_step(self, app):
         with app.app_context():
             with patch("schemas.pipeline.load_pipeline_config") as mock_load:
                 with patch("services.llm.get_provider_by_id") as mock_get_provider:
@@ -209,7 +202,7 @@ class TestSubagentChain:
                                 task_type="research_synthesis",
                                 prompt_data_template="{title}",
                                 response_model=None,
-                                condition="unknown_var == 1",  # Will raise ValueError
+                                condition="unknown_var == 1",
                             ),
                         ],
                         max_length=10,
@@ -234,10 +227,7 @@ class TestSubagentChain:
 
 
 class TestEvaluateCondition:
-    """Test _evaluate_condition function."""
-
     def test_evaluate_condition_ast(self):
-        """Condition evaluation uses AST-based parsing."""
         from services.subagent import _evaluate_condition
 
         context = {"results": {"key": "value", "count": 5}}
@@ -248,7 +238,6 @@ class TestEvaluateCondition:
         assert _evaluate_condition("results['count'] < 3", context) is False
 
     def test_evaluate_condition_with_and_or(self):
-        """Condition evaluation supports AND/OR operators."""
         from services.subagent import _evaluate_condition
 
         context = {"results": {"a": True, "b": False}}
@@ -259,7 +248,6 @@ class TestEvaluateCondition:
         assert _evaluate_condition("results['b'] or False", context) is False
 
     def test_evaluate_condition_with_not(self):
-        """Condition evaluation supports NOT operator."""
         from services.subagent import _evaluate_condition
 
         context = {"results": {"flag": False}}
@@ -268,7 +256,6 @@ class TestEvaluateCondition:
         assert _evaluate_condition("not True", {"results": {}}) is False
 
     def test_evaluate_condition_invalid_syntax(self):
-        """Invalid syntax returns False."""
         from services.subagent import _evaluate_condition
 
         context = {"results": {}}
@@ -276,7 +263,6 @@ class TestEvaluateCondition:
         assert _evaluate_condition("this is not valid python syntax !!!", context) is False
 
     def test_evaluate_condition_unknown_identifier(self):
-        """Unknown identifier raises ValueError."""
         from services.subagent import _evaluate_condition
 
         context = {"results": {}}
@@ -284,7 +270,6 @@ class TestEvaluateCondition:
         assert _evaluate_condition("unknown_var == 1", context) is False
 
     def test_evaluate_condition_with_in(self):
-        """Condition evaluation supports 'in' operator."""
         from services.subagent import _evaluate_condition
 
         context = {"results": {"items": [1, 2, 3]}}
@@ -293,7 +278,7 @@ class TestEvaluateCondition:
         assert _evaluate_condition("5 in results['items']", context) is False
 
     def test_condition_evaluator_blocks_function_calls(self):
-        """Function calls in conditions raise ValueError for security."""
+        """Function calls raise ValueError to block arbitrary code execution."""
         from services.subagent import _evaluate_condition
 
         context = {"results": {"items": [1, 2, 3]}}
@@ -308,7 +293,6 @@ class TestEvaluateCondition:
             _evaluate_condition("max(results['items'])", context)
 
     def test_condition_evaluator_dict_access_works(self):
-        """Dict access + boolean comparisons still work."""
         from services.subagent import _evaluate_condition
 
         context = {"results": {"key": "value", "count": 5, "active": True}}
@@ -319,7 +303,6 @@ class TestEvaluateCondition:
         assert _evaluate_condition("results['key'] != 'wrong'", context) is True
 
     def test_evaluate_condition_protected_attribute(self):
-        """Accessing protected attributes raises ValueError."""
         from services.subagent import _evaluate_condition
 
         class Obj:
@@ -330,14 +313,12 @@ class TestEvaluateCondition:
             _evaluate_condition("results['obj']._private == 'value'", context)
 
     def test_evaluate_condition_subscript_non_dict(self):
-        """Subscript on non-dict/list returns False."""
         from services.subagent import _evaluate_condition
 
         context = {"results": {"items": "not a list"}}
         assert _evaluate_condition("results['items'][0] == 'a'", context) is False
 
     def test_evaluate_condition_attribute_access(self):
-        """Attribute access on objects works."""
         from services.subagent import _evaluate_condition
 
         class Obj:
@@ -347,7 +328,6 @@ class TestEvaluateCondition:
         assert _evaluate_condition("results['obj'].attr == 'test'", context) is True
 
     def test_evaluate_condition_lambda_blocked(self):
-        """Lambda expressions in conditions raise ValueError."""
         from services.subagent import _evaluate_condition
 
         context = {"results": {}}
@@ -355,7 +335,6 @@ class TestEvaluateCondition:
             _evaluate_condition("lambda x: x", context)
 
     def test_evaluate_condition_not_in_operator(self):
-        """'not in' operator works correctly."""
         from services.subagent import _evaluate_condition
 
         context = {"results": {"items": [1, 2, 3]}}
@@ -364,8 +343,6 @@ class TestEvaluateCondition:
 
 
 class TestResolveTemplateVariables:
-    """Test _resolve_template_variables function."""
-
     def test_resolves_simple_variables(self):
         from services.subagent import _resolve_template_variables
 

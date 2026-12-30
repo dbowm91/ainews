@@ -1,8 +1,4 @@
-"""Timeout enforcement utilities.
-
-Provides decorators and context managers for enforcing timeouts
-on long-running operations (HTTP fetches, LLM calls, DB queries).
-"""
+"""Timeout enforcement decorators and budget helpers."""
 
 import functools
 import logging
@@ -23,21 +19,9 @@ class OperationTimeoutError(TimeoutError):
 
 
 def timeout(seconds: float, operation: Optional[str] = None):
-    """Decorator to enforce a timeout on a function.
+    """Run ``func`` in a daemon thread and raise OperationTimeoutError after ``seconds``.
 
-    The decorated function runs in a daemon thread and is abandoned
-    if it exceeds the timeout. The thread continues in the background
-    but its result is discarded. Daemon threads do not prevent
-    interpreter shutdown.
-
-    Args:
-        seconds: Maximum execution time in seconds.
-        operation: Descriptive name for logging (defaults to function name).
-
-    Usage:
-        @timeout(30, operation="fetch_url")
-        def fetch_url(url):
-            ...
+    The abandoned thread continues in the background; its result is discarded.
     """
 
     def decorator(func):
@@ -72,15 +56,7 @@ def timeout(seconds: float, operation: Optional[str] = None):
 
 
 class TimeoutBudget:
-    """Tracks remaining time budget across multiple operations.
-
-    Useful when multiple sequential operations share an overall timeout.
-
-    Usage:
-        budget = TimeoutBudget(total=60)
-        result1 = step1(timeout=budget.remaining)
-        result2 = step2(timeout=budget.remaining)
-    """
+    """Track a shared monotonic time budget across sequential operations."""
 
     def __init__(self, total: float):
         self._total = total
@@ -88,20 +64,15 @@ class TimeoutBudget:
 
     @property
     def remaining(self) -> float:
-        """Get remaining time budget in seconds."""
+        """Remaining budget in seconds."""
         elapsed = time.monotonic() - self._start
         return self._total - elapsed
 
     @property
     def is_expired(self) -> bool:
-        """Check if the time budget is exhausted."""
         return self.remaining <= 0
 
     def check(self, operation: Optional[str] = None) -> None:
-        """Raise OperationTimeoutError if budget is exhausted.
-
-        Args:
-            operation: Name of the operation for error message.
-        """
+        """Raise OperationTimeoutError when the budget is exhausted."""
         if self.is_expired:
             raise OperationTimeoutError(operation or "operation", self._total)

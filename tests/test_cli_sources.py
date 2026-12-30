@@ -48,7 +48,6 @@ def _fresh_ctx(tmp_path: Path) -> None:
 
 
 def _setup_base_files(tmp_path: Path) -> None:
-    """Write minimal config files for CLI context."""
     (tmp_path / ".env").write_text("SECRET_KEY=test-secret\n")
     (tmp_path / "providers.yaml").write_text(
         yaml.dump(
@@ -71,18 +70,13 @@ def _setup_base_files(tmp_path: Path) -> None:
 
 
 def _write_sources(tmp_path: Path, sources_list: list[dict[str, Any]]) -> None:
-    """Write a sources list to the sources.yaml file."""
     (tmp_path / "sources.yaml").write_text(yaml.dump(sources_list))
 
 
 def _write_topics(tmp_path: Path, topics_dict: dict[str, Any]) -> None:
-    """Write a topics dict to the topics.yaml file (wrapped in 'topics:' key)."""
     (tmp_path / "topics.yaml").write_text(yaml.dump({"topics": topics_dict}))
 
 
-# ---------------------------------------------------------------------------
-# Sources List
-# ---------------------------------------------------------------------------
 class TestSourcesList:
     def test_list_empty(self, tmp_path: Path) -> None:
         _setup_base_files(tmp_path)
@@ -125,9 +119,6 @@ class TestSourcesList:
         assert "test_rss" in result.output
 
 
-# ---------------------------------------------------------------------------
-# Sources Show
-# ---------------------------------------------------------------------------
 class TestSourcesShow:
     def test_show_not_found(self, tmp_path: Path) -> None:
         _setup_base_files(tmp_path)
@@ -152,9 +143,6 @@ class TestSourcesShow:
         assert "test_rss" in result.output
 
 
-# ---------------------------------------------------------------------------
-# Sources Enable / Disable
-# ---------------------------------------------------------------------------
 class TestSourcesEnableDisable:
     def test_enable_already_enabled(self, tmp_path: Path) -> None:
         _setup_base_files(tmp_path)
@@ -235,9 +223,6 @@ class TestSourcesEnableDisable:
         assert result.exit_code != 0
 
 
-# ---------------------------------------------------------------------------
-# Sources Remove
-# ---------------------------------------------------------------------------
 class TestSourcesRemove:
     def test_remove_not_found(self, tmp_path: Path) -> None:
         _setup_base_files(tmp_path)
@@ -262,9 +247,6 @@ class TestSourcesRemove:
         assert "removed" in result.output.lower()
 
 
-# ---------------------------------------------------------------------------
-# Sources Update
-# ---------------------------------------------------------------------------
 class TestSourcesUpdate:
     def test_update_not_found(self, tmp_path: Path) -> None:
         _setup_base_files(tmp_path)
@@ -309,10 +291,30 @@ class TestSourcesUpdate:
         assert result.exit_code == 0
         assert "updated" in result.output.lower()
 
+    def test_update_url(self, tmp_path: Path) -> None:
+        _setup_base_files(tmp_path)
+        _write_sources(tmp_path, [
+            {
+                "id": "test_rss",
+                "name": "Test RSS",
+                "type": "rss",
+                "enabled": True,
+                "schedule_minutes": 30,
+                "config": {"feed_url": "https://example.com/feed.xml"},
+            }
+        ])
 
-# ---------------------------------------------------------------------------
-# Sources Test
-# ---------------------------------------------------------------------------
+        result = runner.invoke(
+            app,
+            ["sources-update", "test_rss", "--url", "https://example.com/new.xml"],
+            env={"HOME": str(tmp_path)},
+        )
+        assert result.exit_code == 0
+        written = yaml.safe_load((tmp_path / "sources.yaml").read_text())
+        sources = written["sources"] if isinstance(written, dict) else written
+        assert sources[0]["config"]["feed_url"] == "https://example.com/new.xml"
+
+
 class TestSourcesTest:
     def test_test_no_sources(self, tmp_path: Path) -> None:
         _setup_base_files(tmp_path)
@@ -326,9 +328,6 @@ class TestSourcesTest:
         assert result.exit_code != 0
 
 
-# ---------------------------------------------------------------------------
-# Topics List
-# ---------------------------------------------------------------------------
 class TestTopicsList:
     def test_list_empty(self, tmp_path: Path) -> None:
         _setup_base_files(tmp_path)
@@ -365,9 +364,6 @@ class TestTopicsList:
         assert "ai" in result.output
 
 
-# ---------------------------------------------------------------------------
-# Topics Show
-# ---------------------------------------------------------------------------
 class TestTopicsShow:
     def test_show_not_found(self, tmp_path: Path) -> None:
         _setup_base_files(tmp_path)
@@ -389,9 +385,6 @@ class TestTopicsShow:
         assert "AI" in result.output
 
 
-# ---------------------------------------------------------------------------
-# Topics Remove
-# ---------------------------------------------------------------------------
 class TestTopicsRemove:
     def test_remove_not_found(self, tmp_path: Path) -> None:
         _setup_base_files(tmp_path)
@@ -413,9 +406,6 @@ class TestTopicsRemove:
         assert "removed" in result.output.lower()
 
 
-# ---------------------------------------------------------------------------
-# Topics Update
-# ---------------------------------------------------------------------------
 class TestTopicsUpdate:
     def test_update_not_found(self, tmp_path: Path) -> None:
         _setup_base_files(tmp_path)
@@ -439,9 +429,6 @@ class TestTopicsUpdate:
         assert "updated" in result.output.lower()
 
 
-# ---------------------------------------------------------------------------
-# Pipeline Show
-# ---------------------------------------------------------------------------
 class TestPipelineShow:
     def test_show_empty(self, tmp_path: Path) -> None:
         _setup_base_files(tmp_path)
@@ -449,9 +436,6 @@ class TestPipelineShow:
         assert result.exit_code == 0
 
 
-# ---------------------------------------------------------------------------
-# Pipeline Assign
-# ---------------------------------------------------------------------------
 class TestPipelineAssign:
     def test_assign_invalid_role(self, tmp_path: Path) -> None:
         _setup_base_files(tmp_path)
@@ -477,9 +461,6 @@ class TestPipelineAssign:
         assert "assigned" in result.output.lower() or "ollama-local" in result.output
 
 
-# ---------------------------------------------------------------------------
-# Pipeline Unassign
-# ---------------------------------------------------------------------------
 class TestPipelineUnassign:
     def test_unassign_invalid_role(self, tmp_path: Path) -> None:
         _setup_base_files(tmp_path)
@@ -492,9 +473,6 @@ class TestPipelineUnassign:
         assert result.exit_code != 0
 
 
-# ---------------------------------------------------------------------------
-# OPML Import
-# ---------------------------------------------------------------------------
 class TestOPMLImport:
     def test_import_file_not_found(self) -> None:
         result = import_opml("/nonexistent/file.opml")
@@ -550,9 +528,6 @@ class TestOPMLImport:
         assert any("parse" in e.lower() for e in result.errors)
 
 
-# ---------------------------------------------------------------------------
-# OPML Export
-# ---------------------------------------------------------------------------
 class TestOPMLExport:
     def test_export_empty(self) -> None:
         result = export_opml([])
@@ -652,9 +627,6 @@ class TestOPMLExport:
         assert "no_url" not in result
 
 
-# ---------------------------------------------------------------------------
-# OPML Helpers
-# ---------------------------------------------------------------------------
 class TestOPMLHelpers:
     def test_normalize_url(self) -> None:
         assert _normalize_url("https://example.com/") == "https://example.com"
@@ -689,9 +661,22 @@ class TestOPMLHelpers:
         assert _strip_credentials("https://user:pass@example.com/feed?q=@other") == "https://example.com/feed?q=@other"
 
 
-# ---------------------------------------------------------------------------
-# Source Models
-# ---------------------------------------------------------------------------
+class TestSourcesAdd:
+    def test_add_rss_source_persists(self, tmp_path: Path) -> None:
+        _setup_base_files(tmp_path)
+        result = runner.invoke(
+            app,
+            ["sources-add", "--type", "rss"],
+            input="my_feed\nMy Feed\nhttps://example.com/feed.xml\n\n\n\n",
+            env={"HOME": str(tmp_path)},
+        )
+        assert result.exit_code == 0, result.output
+        data = yaml.safe_load((tmp_path / "sources.yaml").read_text())
+        sources = data["sources"] if isinstance(data, dict) else data
+        assert sources[0]["id"] == "my_feed"
+        assert sources[0]["config"]["feed_url"] == "https://example.com/feed.xml"
+
+
 class TestSourceModels:
     def test_source_definition_defaults(self) -> None:
         defn = SourceDefinition(id="test", name="Test", type="rss")

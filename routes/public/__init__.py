@@ -39,7 +39,6 @@ def _agent_access_template_flags() -> dict[str, bool]:
 
 
 def _render_feed_or_page(ctx: dict, full_template: str) -> str:
-    """Render HTMX partial or full page based on request type."""
     if request.headers.get("HX-Request"):
         if ctx.get("page", 1) > 1:
             return render_template("partials/cards.html", **ctx)
@@ -50,8 +49,8 @@ def _render_feed_or_page(ctx: dict, full_template: str) -> str:
 def _request_variant() -> str:
     """Return the HTML representation requested by the client.
 
-    Full pages and HTMX fragments share the same route and query parameters,
-    but they are not interchangeable cache values.
+    Full pages and HTMX fragments share a route and parameters but are distinct
+    cache values.
     """
     return "fragment" if request.headers.get("HX-Request") else "page"
 
@@ -115,10 +114,7 @@ def _get_tag_cloud() -> list[dict]:
 def _get_feed_stats():
     """Return the feed rail view model, or ``None`` if it cannot be built.
 
-    The rail is a discovery surface that now appears on every public page --
-    the index, the topic and tag feeds, and the article page -- so its
-    aggregates are assembled in one place. A failure here degrades to a page
-    without a rail rather than to a 500.
+    A failure degrades to a page without a rail rather than to a 500.
     """
     from services.feed_stats import get_feed_stats
 
@@ -130,12 +126,10 @@ def _get_feed_stats():
 
 
 def _rail_stats():
-    """Return the feed rail's aggregates, or ``None`` when there is no rail.
+    """Return the feed rail's aggregates, or ``None`` for HTMX fragments.
 
-    An HTMX request answers with a fragment -- the feed, the cards or the
-    article detail -- and none of those fragments carries the rail. Building
-    the aggregates for them would run three grouped queries whose result is
-    thrown away.
+    Fragments carry no rail, so building the aggregates would run three
+    grouped queries whose result is discarded.
     """
     if request.headers.get("HX-Request"):
         return None

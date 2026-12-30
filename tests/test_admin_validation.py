@@ -10,7 +10,6 @@ from models import Article, Source
 
 @pytest.fixture
 def admin_article(app):
-    """Create a source and article for admin edit tests."""
     with app.app_context():
         source = Source(source_key="edit-test", name="Edit Test", source_type="rss")
         db.session.add(source)
@@ -43,8 +42,6 @@ def admin_article(app):
 
 
 class TestAdminArticleEditValidation:
-    """Test input validation on article edit."""
-
     def test_invalid_pipeline_status_rejected(
         self, client, app, admin_article, hashed_password
     ):
@@ -108,7 +105,6 @@ class TestAdminArticleEditValidation:
 
         with app.app_context():
             article = db.session.get(Article, admin_article)
-            # Category should remain unchanged
             assert article.category == "ai"
 
     def test_impact_score_clamped_above(

@@ -1,23 +1,8 @@
 """Rendering and sanitization for LLM-authored article content.
 
-The writer stage produces the article body as Markdown, but some models emit
-HTML instead. Both have to end up as safe, structured HTML:
-
-* A Markdown body that is rendered as plain text shows the reader literal
-  ``**bold**`` and ``### heading`` markers.
-* An HTML body that is rendered as plain text shows the reader ``<p>`` tags.
-
-Two failure modes had to be fixed together:
-
-1. **Rendering.** The body was emitted into the template verbatim, so the
-   reader saw raw Markdown.
-2. **Structure.** ``sanitize_final_article`` used an allowlist that did not
-   include block level tags. When a model emitted ``<p>`` paragraphs, bleach
-   stripped the tags and kept the text, welding every paragraph into one
-   unreadable wall of text.
-
-``render_body`` therefore guarantees paragraph structure before rendering and
-``sanitize_html`` keeps block level elements so the structure survives.
+Bodies may arrive as Markdown or HTML. ``render_body`` guarantees paragraph
+structure and ``sanitize_html`` keeps block-level elements while neutralising
+everything outside the allowlist.
 """
 
 from __future__ import annotations
@@ -30,8 +15,7 @@ import markdown as markdown_lib  # type: ignore[import-untyped]
 
 logger = logging.getLogger(__name__)
 
-#: Tags that survive sanitization. Block level elements are included so that
-#: paragraph structure is preserved rather than welded together.
+#: Tags that survive sanitization; block elements preserve paragraph structure.
 ALLOWED_TAGS = [
     "p",
     "br",
@@ -76,7 +60,6 @@ ALLOWED_TAGS = [
     "caption",
 ]
 
-#: Attributes allowed per tag.
 ALLOWED_ATTRIBUTES: dict[str, list[str]] = {
     "a": ["href", "title"],
     "td": ["colspan", "rowspan"],
@@ -86,10 +69,9 @@ ALLOWED_ATTRIBUTES: dict[str, list[str]] = {
     "ol": ["start"],
 }
 
-#: URI schemes allowed in ``href``.
 ALLOWED_PROTOCOLS = ["http", "https", "mailto"]
 
-#: Elements whose *content* must be discarded, not just their tags.
+#: Elements whose content must be discarded, not just their tags.
 _DANGEROUS_BLOCKS = re.compile(
     r"<\s*(script|style|iframe|object|embed|noscript|template|svg|math|form)\b"
     r".*?<\s*/\s*\1\s*>",
@@ -100,22 +82,18 @@ _DANGEROUS_SELF_CLOSING = re.compile(
     re.IGNORECASE,
 )
 
-#: Signals that a body is HTML rather than Markdown.
 _HTML_SIGNALS = re.compile(
     r"<\s*(p|div|h[1-6]|ul|ol|li|blockquote|pre|br|table|section|article|figure)\b",
     re.IGNORECASE,
 )
 
-#: Sentence boundary used when splitting a wall of text into paragraphs.
 _SENTENCE_BOUNDARY = re.compile(r"(?<=[.!?])[\"')\]]*\s+(?=[\"'(\[]*[A-Z0-9])")
 
-#: Paragraph shaping for text that has no paragraph breaks at all.
 _SENTENCES_PER_PARAGRAPH = 4
 _MAX_PARAGRAPH_CHARS = 700
 
 
 def _strip_dangerous_blocks(text: str) -> str:
-    """Remove dangerous elements together with their content."""
     text = _DANGEROUS_BLOCKS.sub("", text)
     return _DANGEROUS_SELF_CLOSING.sub("", text)
 
@@ -146,7 +124,6 @@ def looks_like_html(text: str) -> bool:
 
 
 def _split_sentences(text: str) -> list[str]:
-    """Split ``text`` into sentences."""
     parts = [part.strip() for part in _SENTENCE_BOUNDARY.split(text)]
     return [part for part in parts if part]
 
@@ -176,11 +153,10 @@ def _paragraphs_from_blob(text: str) -> str:
 
 
 def paragraphize(text: str) -> str:
-    """Ensure ``text`` is broken into paragraphs.
+    """Ensure ``text`` has paragraph breaks.
 
-    Text that already has blank line separated blocks is returned unchanged.
-    Hard wrapped text (single newlines) is split on those newlines. A single
-    unbroken run of text is split into sentences and grouped into paragraphs.
+    Existing blank-line blocks are preserved; hard-wrapped lines become
+    paragraphs, and unbroken text is split on sentences.
     """
     if not text:
         return ""
@@ -224,12 +200,7 @@ def render_inline(text: str) -> str:
 
 
 def render_body(text: str) -> str:
-    """Render an article body to sanitized HTML.
-
-    Handles both a Markdown body and an HTML body, and guarantees that the
-    result has paragraph structure even when the source was a single
-    uninterrupted run of text.
-    """
+    """Render a Markdown or HTML article body to sanitized HTML with paragraphs."""
     if not text:
         return ""
     stripped = text.strip()

@@ -150,11 +150,7 @@ def update_newsletter_profile(key: str):
         parsed = _parse_schedules(data)
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
-    schedules = data.get("schedules") if "schedules" in data else None
     previous_schedules = sorted((s.local_time, s.weekdays, s.enabled) for s in profile.schedules)
-    for field in ("enabled", "email_enabled"):
-        if field in data and not isinstance(data[field], bool):
-            return jsonify({"error": f"{field} must be a boolean"}), 400
     changed = db.session.execute(update(NewsletterProfile).where(
         NewsletterProfile.id == profile.id, NewsletterProfile.policy_revision == revision
     ).values(enabled=data.get("enabled", profile.enabled),

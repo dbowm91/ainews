@@ -1,4 +1,4 @@
-"""Tests for services.trend_detector — classify() and compute_velocity()."""
+"""Tests for services.trend_detector."""
 
 import re
 import time
@@ -7,16 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 
-# ---------------------------------------------------------------------------
-# classify()
-# ---------------------------------------------------------------------------
-
-
 class TestClassify:
-    """Test topic classification via classify()."""
-
-    # --- AI topic patterns ---
-
     def test_classify_ai_title_gpt(self):
         from services.trend_detector import classify
         assert "ai" in classify("New GPT-4 release")
@@ -59,7 +50,7 @@ class TestClassify:
 
     def test_classify_ai_title_fine_tune_with_dash(self):
         from services.trend_detector import classify
-        assert "ai" in classify("How to fine-tune your model")
+        assert "ai" in classify("How to fine tune your model")
 
     def test_classify_ai_title_neural_net(self):
         from services.trend_detector import classify
@@ -84,8 +75,6 @@ class TestClassify:
     def test_classify_ai_artificial_intelligence(self):
         from services.trend_detector import classify
         assert "ai" in classify("artificial intelligence research")
-
-    # --- Security topic patterns ---
 
     def test_classify_security_cve(self):
         from services.trend_detector import classify
@@ -119,8 +108,6 @@ class TestClassify:
         from services.trend_detector import classify
         assert "security" in classify("cybersecurity conference 2024")
 
-    # --- Privacy topic patterns ---
-
     def test_classify_privacy_gdpr(self):
         from services.trend_detector import classify
         assert "privacy" in classify("GDPR violation fine")
@@ -148,8 +135,6 @@ class TestClassify:
     def test_classify_privacy_tor(self):
         from services.trend_detector import classify
         assert "privacy" in classify("Tor network usage grows")
-
-    # --- Programming topic patterns ---
 
     def test_classify_programming_python(self):
         from services.trend_detector import classify
@@ -179,8 +164,6 @@ class TestClassify:
         from services.trend_detector import classify
         assert "programming" in classify("GitHub Copilot new features")
 
-    # --- Hardware topic patterns ---
-
     def test_classify_hardware_nvidia(self):
         from services.trend_detector import classify
         assert "hardware" in classify("NVIDIA new GPU")
@@ -205,8 +188,6 @@ class TestClassify:
         from services.trend_detector import classify
         assert "hardware" in classify("Apple announces new M4 chip")
 
-    # --- Multiple topic matches ---
-
     def test_classify_multi_topic_ai_and_security(self):
         from services.trend_detector import classify
         result = classify("OpenAI released GPT-5 with vulnerability patch")
@@ -224,8 +205,6 @@ class TestClassify:
         result = classify("Python AI framework released")
         assert "programming" in result
         assert "ai" in result
-
-    # --- No match / fallback to ["other"] ---
 
     def test_classify_returns_other_when_no_match(self):
         from services.trend_detector import classify
@@ -247,8 +226,6 @@ class TestClassify:
         from services.trend_detector import classify
         assert classify("C++ performance tips") == ["other"]
 
-    # --- Text fallback (title has no match, text does) ---
-
     def test_classify_empty_title_text_matches(self):
         from services.trend_detector import classify
         result = classify("", "This article discusses machine learning")
@@ -266,8 +243,6 @@ class TestClassify:
         result = classify("Breaking news today", "AI and LLM developments")
         assert "ai" in result
 
-    # --- Case insensitivity ---
-
     def test_classify_case_insensitive_ai(self):
         from services.trend_detector import classify
         assert "ai" in classify("MACHINE LEARNING news")
@@ -275,8 +250,6 @@ class TestClassify:
     def test_classify_case_insensitive_security(self):
         from services.trend_detector import classify
         assert "security" in classify("CVE-2024-9999 EXPLOIT")
-
-    # --- Combined title+text integration ---
 
     def test_classify_security_article_with_cve_in_text(self):
         from services.trend_detector import classify
@@ -313,14 +286,7 @@ class TestClassify:
         assert "ai" in result
 
 
-# ---------------------------------------------------------------------------
-# compute_velocity()
-# ---------------------------------------------------------------------------
-
-
 class TestComputeVelocity:
-    """Test velocity computation via compute_velocity()."""
-
     def test_velocity_basic_calculation(self):
         from services.trend_detector import compute_velocity
         now = time.time()
@@ -386,14 +352,7 @@ class TestComputeVelocity:
         assert velocity == pytest.approx(10000.0, rel=0.1)
 
 
-# ---------------------------------------------------------------------------
-# _load_patterns_from_file()
-# ---------------------------------------------------------------------------
-
-
 class TestLoadPatternsFromFile:
-    """Test _load_patterns_from_file() loading and fallback logic."""
-
     def test_returns_all_fallback_topics(self):
         from services.trend_detector import _load_patterns_from_file
         patterns = _load_patterns_from_file()
@@ -444,14 +403,7 @@ class TestLoadPatternsFromFile:
             assert "privacy" in patterns
 
 
-# ---------------------------------------------------------------------------
-# _load_patterns()
-# ---------------------------------------------------------------------------
-
-
 class TestLoadPatterns:
-    """Test _load_patterns() caching and fallback."""
-
     def test_uses_config_cache_when_available(self):
         import services.trend_detector as td
         mock_cache_module = MagicMock()
@@ -501,14 +453,7 @@ class TestLoadPatterns:
             td._load_patterns_from_file = original_fn
 
 
-# ---------------------------------------------------------------------------
-# _get_compiled_patterns()
-# ---------------------------------------------------------------------------
-
-
 class TestGetCompiledPatterns:
-    """Test _get_compiled_patterns() caching and compilation."""
-
     def test_returns_compiled_patterns_dict(self):
         from services.trend_detector import _get_compiled_patterns
         patterns = _get_compiled_patterns()

@@ -1,16 +1,10 @@
 """Static guards for the theme precedence contract.
 
-The active theme's palette must be the palette the browser paints.
-
-Three rules define the fallback palette and the theme sheet is a fourth.
-Before the repair, the critical stylesheet re-imported ``variables.css``
-*unlayered*, which outranked the theme sheet's unlayered ``:root`` because
-it came later in document order. Every bundled theme rendered the same
-hardcoded fallback palette.
-
-The theme output contract (``docs/halloy-theme-contract.md``) requires a
-``:root``-only palette block. Precedence is therefore fixed by stylesheet
-ordering, never by changing the emitted selector.
+The active theme's palette must be the palette the browser paints. The theme
+output contract (``docs/halloy-theme-contract.md``) requires a ``:root``-only
+palette block, so precedence is fixed by stylesheet ordering: the unlayered
+theme sheet must follow the fallback palette, and the browser controller
+replaces the palette link in place.
 """
 
 import re

@@ -3,7 +3,24 @@ from __future__ import annotations
 from .source import Source
 from .tag import Tag, article_tags
 from .article import Article, Citation
-from .newsletter import (Newsletter, Subscriber, ArticleMetric, NewsletterProfile, NewsletterSchedule, ScheduledOccurrence, NewsletterDeliveryConfig, NewsletterEdition, NewsletterEditionItem, AgentCredential, AgentAccessConfig, DeliveryIntent, DeliveryAttempt, NarrationJob, TTSWorkerCredential, TTSSettings)
+from .newsletter import (
+    Newsletter,
+    Subscriber,
+    ArticleMetric,
+    NewsletterProfile,
+    NewsletterSchedule,
+    ScheduledOccurrence,
+    NewsletterDeliveryConfig,
+    NewsletterEdition,
+    NewsletterEditionItem,
+    AgentCredential,
+    AgentAccessConfig,
+    DeliveryIntent,
+    DeliveryAttempt,
+    NarrationJob,
+    TTSWorkerCredential,
+    TTSSettings,
+)
 from .pipeline import PipelineRun, PipelineLog, ArticleVersion
 from .share import ShareConfig
 from .context import (

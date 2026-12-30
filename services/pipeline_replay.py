@@ -14,8 +14,7 @@ logger = logging.getLogger(__name__)
 
 VALID_REPLAY_STAGES = frozenset(["select", "research", "write", "edit"])
 
-# Field clearing map: stage -> fields to clear
-# Be conservative - do not delete citations unless task explicitly regenerates them
+# Only clear fields the stage regenerates; citations are never cleared here.
 STAGE_FIELD_CLEAR_MAP = {
     "select": [
         "selector_result",
@@ -39,7 +38,6 @@ STAGE_FIELD_CLEAR_MAP = {
     ],
 }
 
-# Pre-stage status for each replay stage
 PRE_STAGE_STATUS = {
     "select": "pending",
     "research": "selected",
@@ -49,17 +47,10 @@ PRE_STAGE_STATUS = {
 
 
 def get_article_pipeline_history(article_id: int) -> list[dict[str, Any]]:
-    """Get pipeline history for an article from pipeline logs.
-
-    Args:
-        article_id: The article ID
-
-    Returns:
-        List of history entries sorted by created_at descending
-    """
+    """Return an article's pipeline history, newest first (limited to 100 entries)."""
     logs = (
         PipelineLog.query.filter_by(article_id=article_id)
-        .order_by(PipelineLog.created_at.desc())
+        .order_by(PipelineLog.created_at.desc(), PipelineLog.id.desc())
         .limit(100)
         .all()
     )
@@ -89,24 +80,11 @@ def replay_article_stage(
     model: str | None = None,
     changed_by: str = "admin",
 ) -> dict[str, Any]:
-    """Replay an article from a specific stage.
+    """Replay an article from ``stage`` and return task and cleared-field info.
 
-    Creates a version snapshot, clears downstream fields, sets the correct
-    pre-stage status, and dispatches the relevant task.
-
-    Args:
-        article_id: The article ID
-        stage: Stage to replay ("select", "research", "write", "edit")
-        reason: Reason for replay (e.g., "manual_replay_after_quality_failure")
-        provider_id: Optional provider override (ignored if not supported)
-        model: Optional model override (ignored if not supported)
-        changed_by: User or system initiating the replay
-
-    Returns:
-        Dict with result info including task_id and cleared fields
-
-    Raises:
-        ValueError: If article doesn't exist or stage is invalid
+    Snapshots the current version, clears downstream fields, sets the pre-stage
+    status, and dispatches the stage task. Raises ValueError for unknown
+    articles or stages.
     """
     if stage not in VALID_REPLAY_STAGES:
         raise ValueError(f"Invalid stage: {stage}. Must be one of: {', '.join(VALID_REPLAY_STAGES)}")
@@ -115,28 +93,20 @@ def replay_article_stage(
     if not article:
         raise ValueError(f"Article {article_id} not found")
 
-    # Create version snapshot before destructive modifications
     _create_replay_version(article, stage, reason, changed_by)
-
-    # Clear downstream fields for the stage
     fields_cleared = _clear_stage_fields(article, stage)
 
-    # Set pre-stage status
     from constants import PipelineStatus
     article.pipeline_status = getattr(PipelineStatus, PRE_STAGE_STATUS[stage].upper())
     article.publicly_visible = False
     from services.publication import invalidate_publication_cache
     invalidate_publication_cache()
 
-    # Clear last_error since we're re-running
     article.last_error = None
-
-    # Clear retry count for fresh start
     article.retry_count = 0
 
     db.session.commit()
 
-    # Dispatch the relevant task
     task_id = _dispatch_stage_task(article_id, stage, provider_id, model)
 
     logger.info(
@@ -156,7 +126,6 @@ def replay_article_stage(
         "new_status": article.pipeline_status,
     }
 
-    # Warn if provider/model override was requested but not used
     if provider_id is not None or model is not None:
         result["warning"] = "provider/model override not yet implemented in replay"
 
@@ -168,22 +137,11 @@ def restore_article_version(
     version_id: int,
     changed_by: str = "admin",
 ) -> dict[str, Any]:
-    """Restore an article to a previous version.
+    """Restore an article to a previous version and return restored version info.
 
-    Creates a version snapshot of current state before restoring,
-    then restores the final_article and original_ai_article from
-    the specified version.
-
-    Args:
-        article_id: The article ID
-        version_id: The ArticleVersion ID to restore
-        changed_by: User or system initiating the restore
-
-    Returns:
-        Dict with result info including restored version number
-
-    Raises:
-        ValueError: If article or version doesn't exist
+    Snapshots the current state first, then restores the final and AI article
+    and resets the status to review. Raises ValueError if article or version is
+    missing or mismatched.
     """
     article = db.session.get(Article, article_id)
     if not article:
@@ -196,7 +154,6 @@ def restore_article_version(
     if version.article_id != article_id:
         raise ValueError(f"Version {version_id} does not belong to article {article_id}")
 
-    # Create version snapshot before restoring
     _create_replay_version(
         article,
         "restore",
@@ -204,11 +161,9 @@ def restore_article_version(
         changed_by,
     )
 
-    # Restore fields from version
     article.final_article = version.final_article
     article.original_ai_article = version.original_ai_article
 
-    # Reset pipeline status to review for re-editing
     from constants import PipelineStatus
     article.pipeline_status = PipelineStatus.REVIEW
     article.publicly_visible = False
@@ -307,17 +262,13 @@ def _dispatch_stage_task(
     provider_id: str | None,
     model: str | None,
 ) -> str:
-    """Dispatch the appropriate Celery task for the stage.
-
-    Returns the task ID.
-    """
+    """Dispatch the Celery task for the stage and return its task ID."""
     from tasks.select import select_article
     from tasks.research import research_article
     from tasks.write import write_article
     from tasks.edit import edit_article
 
-    # Note: provider_id and model overrides are not yet implemented.
-    # The current pipeline resolves provider at task execution time.
+    # Provider/model overrides are resolved by tasks at execution time.
 
     task_map = {
         "select": select_article,

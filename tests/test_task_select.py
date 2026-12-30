@@ -22,8 +22,6 @@ def test_selection_result_bounds_reason_length():
 
 
 class TestSelectArticle:
-    """Tests for select_article task through run_stage."""
-
     @patch("extensions.get_redis")
     @patch("services.llm.record_provider_success")
     @patch("services.pipeline_monitor.record_stage_result")
@@ -54,7 +52,6 @@ class TestSelectArticle:
         mock_breaker.can_execute.return_value = True
         mock_get_breaker.return_value = mock_breaker
 
-        # Mock get_config to return experiment config
         mock_get_config.return_value = {
             "experiments": {
                 "enabled": True,
@@ -112,13 +109,10 @@ class TestSelectArticle:
             with patch.object(pipeline_module, "get_provider_chain", mock_chain_fn):
                 result = select_article.__wrapped__(article_id=article_id, run_id=None)
 
-        # Article selected: should transition to RESEARCHING (or REVIEW if low confidence)
-        # and dispatch to next stage - result should be None since dispatch happens
+        # Dispatch runs instead of returning, so the task returns None
         assert result is None
-        # Verify transition was called
         mock_transition.assert_called_once()
         call_args = mock_transition.call_args
-        # First arg should be article, second should be PipelineStatus.RESEARCHING or REVIEW
         assert call_args[0][1] in (PipelineStatus.RESEARCHING, PipelineStatus.REVIEW)
 
     @patch("extensions.get_redis")
@@ -162,7 +156,6 @@ class TestSelectArticle:
         rc.temperature = 0.0
         mock_get_rc.return_value = rc
 
-        # Mock get_config to return experiment config
         mock_get_config.return_value = {
             "experiments": {
                 "enabled": True,
@@ -337,7 +330,6 @@ class TestSelectArticle:
         mock_breaker.can_execute.return_value = True
         mock_get_breaker.return_value = mock_breaker
 
-        # Mock get_config to return experiment config
         mock_get_config.return_value = {
             "experiments": {
                 "enabled": True,
@@ -394,12 +386,8 @@ class TestSelectArticle:
             with patch.object(pipeline_module, "get_provider_chain", mock_chain_fn):
                 result = select_article.__wrapped__(article_id=article_id, run_id=None)
 
-        # Score equal to threshold: should select (>= comparison)
-        # Article selected: should transition to RESEARCHING (or REVIEW if low confidence)
-        # and dispatch to next stage - result should be None since dispatch happens
+        # Dispatch runs instead of returning, so the task returns None
         assert result is None
-        # Verify transition was called
         mock_transition.assert_called_once()
         call_args = mock_transition.call_args
-        # First arg should be article, second should be PipelineStatus.RESEARCHING or REVIEW
         assert call_args[0][1] in (PipelineStatus.RESEARCHING, PipelineStatus.REVIEW)

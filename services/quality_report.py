@@ -1,8 +1,4 @@
-"""Persisted quality reporting service for editorial quality verification.
-
-Provides deterministic quality checks for citation verification, claim verification,
-and direct quote validation against research briefs and sources.
-"""
+"""Quality report building and persistence for citation, claim, and quote checks."""
 
 from __future__ import annotations
 
@@ -17,7 +13,7 @@ from pydantic import ValidationError as PydanticValidationError
 
 from schemas.llm_responses import ResearchBrief
 from services.article_validation import validate_final_article
-from services.quality import QualityScore, lightweight_quality_signals
+from services.quality import lightweight_quality_signals
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +28,9 @@ class QualityFinding:
     """A single quality finding from verification checks."""
 
     severity: str  # error|warning|info
-    code: str  # unsupported_claim|missing_citation|unknown_citation_url|quote_mismatch|stale_date|unsafe_content|schema_error
+    # Stable codes: schema_error, stale_date, unsafe_content, missing_citation,
+    # unknown_citation_url, quote_mismatch, unsupported_claim.
+    code: str
     message: str
     field: str  # body|citations|key_points|headline|research_brief
     evidence: dict[str, Any] = dc_field(default_factory=dict)
@@ -56,10 +54,7 @@ class QualityReportResult:
 
 
 def _parse_final_article(final_article: str | None) -> tuple[dict | None, list[QualityFinding]]:
-    """Parse final_article JSON and check for schema errors.
-
-    Returns parsed dict and any schema findings.
-    """
+    """Parse final_article JSON, returning the parsed dict and any schema findings."""
     findings = []
     if not final_article:
         findings.append(
@@ -108,10 +103,7 @@ def _parse_final_article(final_article: str | None) -> tuple[dict | None, list[Q
 
 
 def _parse_research_brief(research_brief: str | None) -> tuple[ResearchBrief | None, list[QualityFinding]]:
-    """Parse research_brief JSON as ResearchBrief.
-
-    Returns parsed ResearchBrief and any parse findings.
-    """
+    """Parse research_brief JSON as ResearchBrief, returning it with any parse findings."""
     findings: list[QualityFinding] = []
     if not research_brief:
         return None, findings
@@ -170,7 +162,7 @@ def _build_known_url_set(
                     known_urls.add(quote.source_url)
 
     for citation in existing_citations:
-        url = citation.get("url") or citation.get("url")
+        url = citation.get("url")
         if url:
             known_urls.add(url)
 
@@ -193,11 +185,7 @@ def _verify_citations(
     original_url: str | None,
     existing_citations: list[dict],
 ) -> list[QualityFinding]:
-    """Verify that all citations in final article are from known sources.
-
-    Citations must appear in research_brief.external_sources, key_claims.source,
-    original_url, or existing Citation rows.
-    """
+    """Verify citation URLs appear in research sources, original URL, or existing citations."""
     findings = []
     citations = parsed_article.get("citations", [])
     known_urls = _build_known_url_set(research_brief, original_url, existing_citations)
@@ -247,10 +235,7 @@ def _extract_text_fields(parsed_article: dict) -> str:
 
 
 def _claim_overlaps_source(claim_text: str, source_text: str) -> bool:
-    """Check if claim text shares meaningful overlap with source text.
-
-    Uses conservative word overlap: at least 3 non-stopwords must appear in source.
-    """
+    """Return True when at least three non-stopword claim words overlap the source."""
     stopwords = {
         "the", "a", "an", "and", "or", "but", "in", "on", "at", "to", "for",
         "of", "with", "by", "is", "are", "was", "were", "be", "been", "being",
@@ -272,11 +257,7 @@ def _check_unsupported_claims(
     article_text: str,
     research_brief: ResearchBrief | None,
 ) -> list[QualityFinding]:
-    """Check for numeric/date/entity claims without supporting source overlap.
-
-    Uses conservative approach: flags claims with numbers, dates, or specific entities
-    that don't appear to be supported by key claims or source text.
-    """
+    """Flag sentences with numeric, date, or entity claims lacking source overlap."""
     findings = []
 
     date_pattern = re.compile(
@@ -340,11 +321,7 @@ def _check_direct_quotes(
     parsed_article: dict,
     research_brief: ResearchBrief | None,
 ) -> list[QualityFinding]:
-    """Verify that quoted text in article appears in ResearchBrief.direct_quotes.
-
-    Looks for text enclosed in double quotes in article body and checks if they
-    appear in the research brief's direct quotes.
-    """
+    """Flag quoted body text that does not appear in ResearchBrief.direct_quotes."""
     findings: list[QualityFinding] = []
     if not research_brief:
         return findings
@@ -375,15 +352,10 @@ def _check_direct_quotes(
 
 
 def _compute_scores(
-    quality_signals: QualityScore,
     citation_findings: list[QualityFinding],
     claim_findings: list[QualityFinding],
 ) -> tuple[float, float]:
-    """Compute citation and claim scores from findings.
-
-    citation_score: 1.0 minus ratio of citation warnings to total citations
-    claim_score: 1.0 minus ratio of claim warnings to total key claims
-    """
+    """Return (citation_score, claim_score) after penalizing findings."""
     citation_errors = sum(1 for f in citation_findings if f.severity == "error")
     citation_warnings = sum(1 for f in citation_findings if f.severity == "warning")
 
@@ -404,19 +376,10 @@ def _should_fail_or_review(
     safety: float,
     overall_score: float = 1.0,
 ) -> tuple[bool, bool]:
-    """Determine if article should fail quality or just needs review.
+    """Return (should_fail, needs_review) for the given findings and scores.
 
-    Fails (passed=False) on:
-    - Any error-level finding
-    - overall_score below 0.5
-    - citation_score below 0.3
-    - claim_score below 0.3
-    - safety below 0.3
-
-    Needs review (needs_review=True) on:
-    - citation_score below 0.6
-    - claim_score below 0.6
-    - Any warning finding
+    Fails on any error finding, overall below 0.5, or a domain score below 0.3.
+    Needs review on any warning or citation/claim score below 0.6.
     """
     has_error = any(f.severity == "error" for f in findings)
     if has_error:
@@ -438,15 +401,7 @@ def _should_fail_or_review(
 
 
 def build_quality_report(article: "Article") -> QualityReportResult:
-    """Build a quality report for an article with full citation and claim verification.
-
-    Args:
-        article: Article model instance with final_article, research_brief,
-                 original_url, and citations.
-
-    Returns:
-        QualityReportResult with scores, findings, and pass/review flags.
-    """
+    """Build a quality report with citation, claim, and quote verification."""
     findings: list[QualityFinding] = []
 
     parsed_article, schema_findings = _parse_final_article(article.final_article)
@@ -493,7 +448,7 @@ def build_quality_report(article: "Article") -> QualityReportResult:
 
     quality_signals = lightweight_quality_signals(article_text)
     citation_score, claim_score = _compute_scores(
-        quality_signals, citation_findings, claim_findings,
+        citation_findings, claim_findings,
     )
 
     overall_score = (
@@ -535,16 +490,7 @@ def persist_quality_report(
     result: QualityReportResult,
     stage: str = "edit",
 ) -> "QualityReport":
-    """Persist a quality report result to the database.
-
-    Args:
-        article: Article model instance.
-        result: QualityReportResult from build_quality_report.
-        stage: Pipeline stage name (default "edit").
-
-    Returns:
-        Persisted QualityReport model instance.
-    """
+    """Persist a quality report result and return the QualityReport row."""
     from extensions import db
     from models.quality import QualityReport
 
@@ -611,14 +557,9 @@ def article_passes_quality(
     result: QualityReportResult,
     thresholds: QualityThresholds | None = None,
 ) -> bool:
-    """Check if a quality report result passes configured thresholds.
+    """Return True when the result meets all thresholds and has no error findings.
 
-    Args:
-        result: QualityReportResult from build_quality_report.
-        thresholds: Optional QualityThresholds instance. Uses defaults if None.
-
-    Returns:
-        True if article passes all thresholds. Defaults are conservative fail-open.
+    Default thresholds are conservative and fail open.
     """
     if thresholds is None:
         thresholds = QualityThresholds()

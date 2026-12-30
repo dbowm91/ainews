@@ -135,15 +135,7 @@ def initialize_tool_registry(
 ) -> list[ToolDefinition]:
     """Initialize the tool registry with built-in tools, optionally filtered.
 
-    Uses cached tool definitions to avoid rebuilding on every call.
-
-    Args:
-        tool_names: Optional list of tool names to include (backward compatible).
-        selector: Optional ToolSelector for advanced selection strategies.
-        context: Optional context dict passed to selector if provided.
-
-    Returns:
-        List of selected ToolDefinition objects.
+    Uses cached tool definitions and returns the selected ToolDefinition list.
     """
     global _TOOL_REGISTRY
 

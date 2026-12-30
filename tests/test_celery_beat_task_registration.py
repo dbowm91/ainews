@@ -1,13 +1,8 @@
 """Every task named in the beat schedule must be registered on the worker.
 
-The Celery worker bootstraps with ``from celery_app import celery_app``
-followed by ``import tasks``. A task whose defining module is never imported
-never registers, and the beat dispatch then fails at runtime with
-"Received unregistered task of type ...". That failure only appears when the
-beat actually fires, so it is invisible to ordinary unit tests.
-
-This module asserts the invariant directly: every ``task`` string in the
-beat schedule resolves to a registered task.
+The worker bootstraps with ``from celery_app import celery_app`` then
+``import tasks``; a task whose module is never imported fails only when beat
+dispatches it, which ordinary unit tests do not exercise.
 """
 
 import importlib
@@ -37,7 +32,6 @@ def test_beat_schedule_is_not_empty(registered_task_names: set[str]) -> None:
 
 
 def test_all_beat_scheduled_tasks_are_registered(registered_task_names: set[str]) -> None:
-    """Every beat-scheduled task name must resolve to a registered task."""
     from config import Config
 
     schedule = Config.get_beat_schedule()
@@ -50,7 +44,6 @@ def test_all_beat_scheduled_tasks_are_registered(registered_task_names: set[str]
 
 
 def test_previously_unregistered_task_modules_are_imported() -> None:
-    """The task modules behind the beat schedule must be importable from `tasks`."""
     import tasks
 
     for name in (
@@ -70,7 +63,6 @@ def test_previously_unregistered_task_modules_are_imported() -> None:
 
 
 def test_celery_cli_app_import_registers_tasks_without_manual_import() -> None:
-    """The actual ``celery -A celery_app:celery_app worker`` bootstrap must register tasks."""
     code = (
         "from celery_app import celery_app; "
         "assert 'tasks.crawl.run_all_sources' in celery_app.tasks; "

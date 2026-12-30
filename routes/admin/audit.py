@@ -1,19 +1,7 @@
-"""Admin pipeline audit surfaces.
+"""Admin read-only pipeline audit views.
 
-Two views over the same audit trail:
-
-``/admin/pipeline-audit``
-    The pipeline's activity feed -- every stage event, filterable. This is
-    the page that answers "what is the pipeline doing right now, and what
-    has it been doing today?"
-
-``/admin/articles/<id>/audit``
-    The full trail for a single article -- the stage timeline plus the
-    provenance the pipeline recorded on the article itself. This is the page
-    that answers "why does this article look the way it does?"
-
-Both are read-only. They read the ``PipelineLog``, ``PipelineRun`` and
-``AuditLog`` tables that the pipeline and the admin actions already write.
+``/admin/pipeline-audit`` is the filterable activity feed;
+``/admin/articles/<id>/audit`` is the full trail for one article.
 """
 
 import logging

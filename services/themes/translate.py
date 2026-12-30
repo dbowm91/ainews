@@ -91,74 +91,52 @@ def classify_contrast_findings(theme: AinewsTheme) -> list[ThemeDiagnostic]:
     succ = parse_hex_color(theme.success)
     link = parse_hex_color(theme.link)
 
-    # 1. Primary text vs page background (normal text — 4.5 AA, 7.0 AAA)
     _check_contrast(findings, tp, bg, 4.5, "text_primary", "contrast.primary_text",
                     "Primary text vs bg_primary", Severity.ERROR)
     _check_contrast(findings, tp, bg, 7.0, "text_primary", "contrast.primary_text",
                     "Primary text vs bg_primary")
 
-    # 2. Secondary text vs content background (normal text — 4.5 AA)
     _check_contrast(findings, ts, bg2, 4.5, "text_secondary", "contrast.secondary_text",
                     "Secondary text vs bg_secondary")
 
-    # 3. Muted text vs content background (normal text — 4.5 AA)
     _check_contrast(findings, tm, bg2, 4.5, "text_muted", "contrast.muted_text",
                     "Muted text vs bg_secondary")
 
-    # 4. Accent/link color vs page background (normal text — 4.5 AA)
     _check_contrast(findings, accent, bg, 4.5, "accent", "contrast.accent_link",
                     "Accent vs bg_primary")
 
-    # 5. Link vs page background (normal text — 4.5 AA)
     _check_contrast(findings, link, bg, 4.5, "link", "contrast.link",
                     "Link vs bg_primary")
 
-    # 6. Link vs content background (normal text — 4.5 AA)
     _check_contrast(findings, link, bg2, 4.5, "link", "contrast.link",
                     "Link vs bg_secondary")
 
-    # 7. Button text (primary text on accent) — normal text — 4.5 AA
     _check_contrast(findings, tp, accent, 4.5, "accent", "contrast.button_text",
                     "Primary text on accent (button)")
 
-    # 8. Focus ring vs page background (non-text control — 3.0 AA)
     _check_contrast(findings, fr, bg, 3.0, "focus_ring", "contrast.focus_ring",
                     "Focus ring vs bg_primary")
 
-    # 9. Focus ring vs content background (non-text control — 3.0 AA)
     _check_contrast(findings, fr, bg2, 3.0, "focus_ring", "contrast.focus_ring",
                     "Focus ring vs bg_secondary")
 
-    # 10. Focus ring vs input background (non-text control — 3.0 AA)
     _check_contrast(findings, fr, bg_input, 3.0, "focus_ring", "contrast.focus_ring",
                     "Focus ring vs bg_input")
 
-    # 11. Error vs page background (normal text — 4.5 AA)
     _check_contrast(findings, err, bg, 4.5, "error", "contrast.error",
                     "Error vs bg_primary")
 
-    # 12. Success vs page background (normal text — 4.5 AA)
     _check_contrast(findings, succ, bg, 4.5, "success", "contrast.success",
                     "Success vs bg_primary")
 
-    # 13. Input text vs input background (normal text — 4.5 AA)
     _check_contrast(findings, tp, bg_input, 4.5, "bg_input", "contrast.input_text",
                     "Input text vs bg_input")
 
-    # 14. Selected text vs selected surface (normal text — 4.5 AA)
     _check_contrast(findings, tp, bg_selected, 4.5, "bg_selected", "contrast.selection",
                     "Selected text vs bg_selected")
 
-    # 15. Extended AA matrix for the surfaces the public UI actually paints.
-    #
-    # The public pages render secondary and muted text on the page surface,
-    # the raised surface and the elevated surface, and they render accent and
-    # link colours as text on all three. The checks above only covered
-    # bg_secondary for secondary and muted text, so a theme could satisfy
-    # them and still render unreadable body copy.
-    #
-    # These findings use their own diagnostic codes so that the strict
-    # policy can promote them without promoting every AAA advisory.
+    # Secondary, muted, and link text on every painted surface; separate codes
+    # let --strict promote these AA failures without promoting AAA advisories.
     for surface_name, surface in (
         ("bg_primary", bg),
         ("bg_secondary", bg2),
@@ -200,7 +178,6 @@ def classify_accessibility_findings(theme: AinewsTheme) -> list[ThemeDiagnostic]
     bg_input = parse_hex_color(theme.bg_input)
     fr = parse_hex_color(theme.focus_ring)
 
-    # Category badge colors — non-text controls, 3:1 threshold
     category_fields = [
         ("category_ai", "AI"),
         ("category_privacy", "Privacy"),
@@ -214,14 +191,12 @@ def classify_accessibility_findings(theme: AinewsTheme) -> list[ThemeDiagnostic]
         _check_contrast(findings, cat_color, bg, 3.0, field_name, "contrast.category_badge",
                         f"Category badge '{label}' vs bg_primary")
 
-    # Status colors vs page background — normal text, 4.5 threshold
     status_fields = ["success", "error", "warning", "info"]
     for field_name in status_fields:
         status_color = parse_hex_color(getattr(theme, field_name))
         _check_contrast(findings, status_color, bg, 4.5, field_name, f"contrast.{field_name}",
                         f"Status '{field_name}' vs bg_primary")
 
-    # Focus ring vs all surfaces — non-text control, 3:1 threshold
     surfaces = [("bg_primary", bg), ("bg_secondary", bg2), ("bg_input", bg_input)]
     for surface_name, surface_color in surfaces:
         _check_contrast(findings, fr, surface_color, 3.0, "focus_ring", "contrast.focus_ring",
@@ -266,14 +241,6 @@ def _derive_from_nearest(
         c = _parse_optional(halloy, candidate)
         if c is not None:
             return c
-    h, s, l = (
-        fallback_color.r / 255.0,
-        fallback_color.g / 255.0,
-        fallback_color.b / 255.0,
-    )
-    _ = (h, s, l)
-    from services.themes.colors import adjust_lightness
-
     return adjust_lightness(fallback_color, delta_lightness)
 
 
@@ -281,7 +248,6 @@ def _check_critical_contrast(theme: AinewsTheme, warnings: list[ThemeDiagnostic]
     contrast_findings = classify_contrast_findings(theme)
     warnings.extend(contrast_findings)
 
-    # Check for fatal contrast errors (always raise).
     has_critical = any(f.severity == Severity.ERROR for f in contrast_findings)
     if has_critical:
         critical_fields = [f.field for f in contrast_findings if f.severity == Severity.ERROR]
@@ -333,8 +299,6 @@ def _resolve_surface(
     )
     provenance[ainews_field] = TokenProvenance(token=ainews_field, source=TokenSource.DERIVED)
     if fallback_color is not None:
-        from services.themes.colors import adjust_lightness
-
         return serialize_color(adjust_lightness(fallback_color, delta_lightness))
     return serialize_color(Color(r=128, g=128, b=128))
 
@@ -361,21 +325,10 @@ def _apply_text_readability_floor(
 ) -> tuple[str, str]:
     """Raise low-contrast text tones until they are legible on every surface.
 
-    Halloy palettes are free to choose their own text tones, and a number of
-    bundled themes use a muted tone that is unreadable on the theme's own
-    surfaces -- ``catppuccin-latte`` renders muted text at 2.6:1 on its own
-    content surface.
-
-    The floor is applied here, in the translation layer, rather than in the
-    48 upstream TOML files. That keeps the bundled files byte-identical to
-    what Halloy ships, applies the same rule to external themes, and moves
-    only the lightness of the author's colour so the palette still reads as
-    the theme it came from.
-
-    ``--accent`` is deliberately left alone: it is the brand colour used for
-    chrome, badges and button fills, not for body text. ``--link`` carries
-    the accent hue but is floored, and it is the token the public pages use
-    for link text.
+    Applied in translation rather than upstream TOML so bundled files stay
+    byte-identical and external themes get the same floor; only lightness
+    moves, preserving hue and saturation. ``--accent`` is left alone because
+    it paints chrome, not body text.
     """
     return (
         _floor_readable(text_secondary_hex, backgrounds, threshold),
@@ -388,19 +341,10 @@ def _derive_accent_surface_label(
     accent_hover_hex: str,
     provenance: dict[str, TokenProvenance],
 ) -> tuple[str, str]:
-    """Derive the label colour of a filled accent surface.
+    """Derive the label colour of a filled accent surface and a legible hover fill.
 
-    A filled accent button paints its background with the accent colour and
-    shows its label on top. The label cannot be a text token: the dark
-    palette's text is near-white and the light palette's is near-black, so
-    neither is legible on both a light and a dark accent fill. The label is
-    therefore chosen here.
-
-    The hover fill has to keep the label legible too. A theme whose accent
-    and hover accent straddle the legible band would otherwise show an
-    unreadable label for as long as the pointer rests on the button.
-
-    Returns the label colour and the hover fill that keeps it legible.
+    No text token is legible on both a light and a dark accent fill, so the
+    label is chosen here and the hover fill is moved if it would hide the label.
     """
     from services.themes.colors import ensure_fill_legible, on_accent_color
 
@@ -450,8 +394,6 @@ def translate_theme(halloy: HalloyTheme) -> ThemeTranslationResult:
         _warn(ainews_field)
         _derived(ainews_field)
         if fallback_color is not None:
-            from services.themes.colors import adjust_lightness
-
             return serialize_color(adjust_lightness(fallback_color, delta_lightness))
         return serialize_color(Color(r=128, g=128, b=128))
 
@@ -478,8 +420,6 @@ def translate_theme(halloy: HalloyTheme) -> ThemeTranslationResult:
         _direct("bg_input", "buffer.background_text_input")
         bg_input_hex = serialize_color(bg_input_direct)
     else:
-        from services.themes.colors import adjust_lightness
-
         bg_input_hex = serialize_color(adjust_lightness(bg_secondary, 0.04))
         _warn("bg_input")
         _derived("bg_input")
@@ -489,8 +429,6 @@ def translate_theme(halloy: HalloyTheme) -> ThemeTranslationResult:
         _direct("bg_hover", "buffer.highlight")
         bg_hover_hex = serialize_color(highlight)
     else:
-        from services.themes.colors import adjust_lightness
-
         bg_hover_hex = serialize_color(adjust_lightness(bg_secondary, 0.06))
         _warn("bg_hover")
         _derived("bg_hover")
@@ -528,15 +466,13 @@ def translate_theme(halloy: HalloyTheme) -> ThemeTranslationResult:
         _derived("border_focus")
 
     text_primary_hex = _resolve("text_primary", "text.primary")
-    text_primary = parse_hex_color(text_primary_hex)
 
     text_secondary_hex = _resolve("text_secondary", "text.secondary")
     text_muted_hex = _resolve("text_muted", "buffer.topic")
     text_dim_hex = _resolve("text_dim", "buffer.timestamp")
 
-    # Readability floor. Applied here rather than in the upstream TOML files
-    # so that bundled and external themes get the same treatment and the
-    # bundled files stay byte-identical to what Halloy ships.
+    # Readability floor applied here, not in upstream TOML, so bundled and
+    # external themes get the same treatment and bundled files stay pristine.
     text_secondary_hex, text_muted_hex = _apply_text_readability_floor(
         text_secondary_hex=text_secondary_hex,
         text_muted_hex=text_muted_hex,
@@ -559,9 +495,8 @@ def translate_theme(halloy: HalloyTheme) -> ThemeTranslationResult:
     accent_hex = _resolve("accent", "buffer.url")
     accent = parse_hex_color(accent_hex)
 
-    # The link token carries the accent hue but is floored for legibility.
-    # `--accent` itself stays the author's brand colour: it is used for
-    # chrome, badges and button fills, not for body text.
+    # --link carries the accent hue but is floored for legibility; --accent
+    # stays the author's brand colour for chrome, badges, and button fills.
     link_hex = _floor_readable(accent_hex, (bg_primary, bg_secondary, bg_tertiary), 4.5)
     link_hover_hex = serialize_color(derive_hover(parse_hex_color(link_hex)))
     provenance["link"] = TokenProvenance(token="link", source=TokenSource.DERIVED)
@@ -587,18 +522,14 @@ def translate_theme(halloy: HalloyTheme) -> ThemeTranslationResult:
         _warn("accent_active")
         _derived("accent_active")
 
-    # The label colour for a filled accent button. It is chosen here rather
-    # than taken from the theme's text palette, because a text token cannot
-    # be legible on both a light and a dark accent fill.
+    # Label for filled accent buttons; no text token works on both palettes.
     accent_contrast_hex, accent_hover_hex = _derive_accent_surface_label(
         accent, accent_hover_hex, provenance
     )
     _derived("accent_contrast")
     _warn("accent_contrast")
 
-    from services.themes.colors import adjust_lightness as _adj
-
-    focus_ring = _adj(accent, 0.1)
+    focus_ring = adjust_lightness(accent, 0.1)
     _derived("focus_ring")
     _warn("focus_ring")
     success_hex = _resolve("success", "text.success")
@@ -704,13 +635,7 @@ _PALETTE_ORDER: list[str] = [
     "link",
     "link-hover",
     "focus-ring",
-    # Status (canonical names used by components)
-    "green",
-    "orange",
-    "red",
-    "purple",
-    "pink",
-    # Status semantic (new names)
+    # Status
     "success",
     "warning",
     "error",
@@ -761,52 +686,6 @@ _ALPHA_VARS: list[tuple[str, str, float]] = [
 def to_css_variables(theme: AinewsTheme) -> str:
     lines: list[str] = []
 
-    field_to_css: dict[str, str] = {
-        "bg_primary": "bg-primary",
-        "bg_secondary": "bg-secondary",
-        "bg_tertiary": "bg-tertiary",
-        "bg_subtle": "bg-subtle",
-        "bg_input": "bg-input",
-        "bg_hover": "bg-hover",
-        "bg_selected": "bg-selected",
-        "border": "border",
-        "border_light": "border-light",
-        "border_focus": "border-focus",
-        "text_primary": "text-primary",
-        "text_secondary": "text-secondary",
-        "text_muted": "text-muted",
-        "text_dim": "text-dim",
-        "text_inverse": "text-inverse",
-        "accent": "accent",
-        "accent_hover": "accent-hover",
-        "accent_active": "accent-active",
-        "accent_contrast": "accent-contrast",
-        "link": "link",
-        "link_hover": "link-hover",
-        "focus_ring": "focus-ring",
-        # Status: emit both old and new names
-        "green": "green",       # alias for success
-        "orange": "orange",     # alias for warning
-        "red": "red",           # alias for error
-        "purple": "purple",     # alias for category_ai
-        "pink": "pink",         # keep for backward compat
-        "success": "success",
-        "warning": "warning",
-        "error": "error",
-        "info": "info",
-        "category_ai": "category-ai",
-        "category_privacy": "category-privacy",
-        "category_security": "category-security",
-        "category_programming": "category-programming",
-        "category_hardware": "category-hardware",
-        "category_other": "category-other",
-        "skeleton_base": "skeleton-base",
-        "skeleton_shine": "skeleton-shine",
-        "selection": "selection",
-        "overlay": "overlay",
-    }
-
-    # 1. Emit direct palette variables from theme fields
     for css_name in _PALETTE_ORDER:
         field_name = css_name.replace("-", "_")
         hex_val = getattr(theme, field_name, None)
@@ -814,7 +693,6 @@ def to_css_variables(theme: AinewsTheme) -> str:
             continue
         lines.append(f"  --{css_name}: {hex_val};")
 
-    # 2. Emit alpha (rgba) variants
     for alpha_name, source_field, alpha in _ALPHA_VARS:
         source_hex = getattr(theme, source_field, None)
         if source_hex is None:
@@ -823,21 +701,19 @@ def to_css_variables(theme: AinewsTheme) -> str:
         r, g, b = c.r, c.g, c.b
         lines.append(f"  --{alpha_name}: rgba({r},{g},{b},{alpha:.4f});")
 
-    # 3. Accent-dim alias (alias for accent-active)
+    # Legacy alias for --accent-active.
     accent_active_val = getattr(theme, "accent_active", None)
     if accent_active_val is not None:
         lines.append(f"  --accent-dim: {accent_active_val};")
 
-    # 3a. Elevated surface: one step further from the page than the
-    # tertiary ramp. The public UI uses it for popovers, dropdowns and the
-    # theme selector. It is derived rather than declared, so a theme that
-    # predates the token still produces a valid, four-step ramp.
+    # Elevated surface: one step beyond the tertiary ramp, used by popovers
+    # and the theme selector. Derived so older themes still get a full ramp.
     bg_tertiary_val = getattr(theme, "bg_tertiary", None)
     if bg_tertiary_val is not None:
         elevated = adjust_lightness(parse_hex_color(bg_tertiary_val), 0.04)
         lines.append(f"  --bg-elevated: {serialize_color(elevated)};")
 
-    # 4. Legacy status aliases: new semantic → old component names
+    # Legacy component names for the semantic status tokens.
     success_val = getattr(theme, "success", None)
     if success_val is not None:
         lines.append(f"  --green: {success_val};")
@@ -858,7 +734,7 @@ def to_css_variables(theme: AinewsTheme) -> str:
     if error_val is not None:
         lines.append(f"  --pink: {error_val};")
 
-    # 5. Semantic aliases (component-facing names)
+    # Component-facing aliases resolve to the palette tokens above.
     semantic_map = {
         "color-bg-page": "bg-primary",
         "color-bg-surface": "bg-secondary",

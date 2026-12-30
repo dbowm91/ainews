@@ -1,11 +1,4 @@
-"""Tests for the admin pipeline audit surfaces.
-
-The pipeline wrote its own log, but nothing surfaced it: the operator had
-the trend-memory page for what the agent remembered, and no equivalent for
-what the pipeline did. These tests lock in the two surfaces that close that
-gap -- the activity feed and the per-article trail -- and the service layer
-they read from.
-"""
+"""Tests for the admin pipeline audit activity feed and per-article trail."""
 
 from __future__ import annotations
 
@@ -166,8 +159,6 @@ class TestStageEventFeed:
 
         result = list_stage_events()
         assert result.total >= 2
-        # The two events we created are the only ones, and they are ordered
-        # by creation time descending.
         assert result.events[0].message == "newer"
 
     def test_filters_by_stage(self, app, create_article):
@@ -291,7 +282,7 @@ class TestAuditRoutes:
 
 
 class TestAuditSurfacesAreLinked:
-    """The new pages have to be reachable, not just routable."""
+    """The audit pages must be reachable, not just routable."""
 
     def test_pipeline_audit_is_in_the_admin_navigation(self):
         html = (TEMPLATES_DIR / "base_admin.html").read_text(encoding="utf-8")

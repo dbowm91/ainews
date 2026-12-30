@@ -8,10 +8,7 @@ __all__ = ["parse_date", "format_date", "time_ago"]
 
 
 def parse_date(date_str: str) -> datetime | None:
-    """Parse various date formats to datetime.
-
-    Supports RFC 2822, ISO 8601, and common date formats.
-    """
+    """Parse RFC 2822, ISO 8601, or common date formats; None on failure."""
     if not date_str:
         return None
 
@@ -50,13 +47,7 @@ def parse_date(date_str: str) -> datetime | None:
 
 
 def format_date(dt: datetime) -> str:
-    """Format datetime as human-readable relative or absolute date.
-
-    Returns:
-        Supported formats: "just now", "X minutes ago", "1 hour ago",
-        "X hours ago", "yesterday", "X days ago", "%b %d", "%b %d, %Y".
-        Returns empty string if dt is None.
-    """
+    """Format a datetime as relative or absolute text; empty for None."""
     if dt is None:
         return ""
 
@@ -64,7 +55,6 @@ def format_date(dt: datetime) -> str:
 
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
-        now = datetime.now(timezone.utc)
 
     delta = now - dt
     total_seconds = delta.total_seconds()

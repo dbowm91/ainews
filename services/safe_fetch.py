@@ -1,29 +1,12 @@
 """Safe URL fetching with SSRF protection and DNS rebinding mitigation.
 
-DNS Resolution Policy:
-    The safe fetch client implements a fail-closed DNS resolution policy:
-    1. DNS resolution is performed ONCE per fetch operation
-    2. ALL resolved IPs are validated against blocked networks (RFC 1918, etc.)
-    3. If ANY resolved IP is blocked, the entire fetch is rejected
-    4. The FIRST safe IP is used for connection pinning
-    5. All resolved IPs are recorded in the result for audit trail
-
-Anti-Rebinding Protection:
-    To prevent TOCTOU (time-of-check-time-of-use) DNS rebinding attacks:
-    - DNS validation and connection use the SAME IP address
-    - Thread-safe custom urllib3 connection classes (PinnedHTTPConnection,
-      PinnedHTTPSConnection) connect directly to the validated IP via
-      ``urllib3.util.connection.create_connection`` — no global monkeypatch
-    - The original hostname is preserved for TLS SNI and certificate verification
-    - Each redirect hop gets a fresh session, independently resolved/pinned
-    - ``session.trust_env = False`` and ``proxies={}`` block proxy env vars
-
-Provides a single ``safe_fetch_url`` function that fetches untrusted URLs
-with DNS-level SSRF blocking, manual redirect validation, streaming byte
-limits, content-type allowlisting, and structured logging.
-
-All network validation delegates to :mod:`services.url` — no duplication of
-SSRF logic.
+DNS resolution is fail-closed: resolve once per hop, validate every resolved
+IP, reject if any is blocked, and pin the first validated IP to the connection.
+Pinned transport classes connect directly to that IP while keeping the original
+hostname for TLS SNI; each redirect hop uses a fresh session with
+``trust_env = False`` and ``proxies={}``. ``safe_fetch_url`` adds manual
+redirect validation, streaming byte limits, and content-type allowlisting.
+All network validation delegates to :mod:`services.url`.
 """
 
 from __future__ import annotations
@@ -58,18 +41,9 @@ __all__ = [
     "safe_fetch_url",
 ]
 
-# ---------------------------------------------------------------------------
-# Thread-safe IP-pinned transport (DNS rebinding TOCTOU fix)
-# ---------------------------------------------------------------------------
-
 
 class PinnedHTTPConnection(urllib3.connection.HTTPConnection):
-    """HTTPConnection that TCP-connects to a pre-validated IP.
-
-    Overrides ``_new_conn()`` to call ``urllib3.util.connection.create_connection``
-    with the pinned IP address instead of doing DNS resolution.  Thread-safe:
-    each instance holds its own ``_pinned_ip`` — no global state mutation.
-    """
+    """HTTPConnection that TCP-connects to a pre-validated IP instead of resolving DNS."""
 
     def __init__(self, *args, pinned_ip: str = "", **kwargs):
         self._pinned_ip = pinned_ip
@@ -84,12 +58,7 @@ class PinnedHTTPConnection(urllib3.connection.HTTPConnection):
 
 
 class PinnedHTTPSConnection(urllib3.connection.HTTPSConnection):
-    """HTTPSConnection that TCP-connects to a pre-validated IP.
-
-    Like ``PinnedHTTPConnection`` but for HTTPS.  The parent's ``connect()``
-    wraps the socket with TLS using ``self.host`` for SNI — correct since
-    ``host`` is the original hostname, not the pinned IP.
-    """
+    """HTTPSConnection pinned to an IP; TLS uses the original hostname for SNI."""
 
     def __init__(self, *args, pinned_ip: str = "", **kwargs):
         self._pinned_ip = pinned_ip
@@ -134,17 +103,13 @@ class PinnedHTTPSConnectionPool(urllib3.connectionpool.HTTPSConnectionPool):
 
 
 class PinnedPoolManager(urllib3.poolmanager.PoolManager):
-    """PoolManager that injects pinned_ip into connection kwargs.
-
-    Overrides ``_new_pool()`` to pass ``pinned_ip`` and ``original_host``
-    to connection pool constructors, which forward them to connection objects.
-    """
+    """PoolManager that injects the pinned IP into connection pools."""
 
     def __init__(self, pinned_ip: str = "", original_host: str = "", **kwargs):
         super().__init__(**kwargs)
         self._pinned_ip = pinned_ip
         self._original_host = original_host
-        # Override pool classes set by super().__init__() (which uses module defaults)
+        # super().__init__() installs module-default pool classes.
         self.pool_classes_by_scheme = {
             "http": PinnedHTTPConnectionPool,
             "https": PinnedHTTPSConnectionPool,
@@ -152,18 +117,15 @@ class PinnedPoolManager(urllib3.poolmanager.PoolManager):
 
     def _new_pool(self, scheme, host, port, **kwargs):
         pool = super()._new_pool(scheme, host, port, **kwargs)
-        # Inject pinned_ip into the pool so connections use it
         pool.pinned_ip = self._pinned_ip
         pool.original_host = self._original_host
         return pool
 
 
 class PinnedIPAdapter(requests.adapters.HTTPAdapter):
-    """HTTPAdapter that uses PinnedPoolManager for thread-safe IP pinning.
+    """HTTPAdapter that pins connections to a validated IP without global state.
 
-    After DNS validation, the adapter creates a PinnedPoolManager that
-    injects the validated IP into each connection.  No global state is
-    mutated — each connection object carries its own pinned IP.
+    Each connection object carries its own pinned IP in a PinnedPoolManager.
     """
 
     def __init__(
@@ -197,10 +159,6 @@ class PinnedIPAdapter(requests.adapters.HTTPAdapter):
         request.headers["Host"] = self._host_header()
         return super().send(request, **kwargs)
 
-
-# ---------------------------------------------------------------------------
-# Data classes
-# ---------------------------------------------------------------------------
 
 def _safe_int_env(name: str, default: int) -> int:
     """Parse an integer env var safely, returning default on any error."""
@@ -259,10 +217,6 @@ class SafeFetchResult:
     selected_ips: tuple[str, ...] = ()
 
 
-# ---------------------------------------------------------------------------
-# Exceptions
-# ---------------------------------------------------------------------------
-
 class SafeFetchError(Exception):
     """Base exception for all safe-fetch failures."""
 
@@ -283,10 +237,6 @@ class SafeFetchContentTypeError(SafeFetchError):
     """Raised when the response Content-Type is not in the allowlist."""
 
 
-# ---------------------------------------------------------------------------
-# Internal helpers
-# ---------------------------------------------------------------------------
-
 _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 
 _HEADERS = {
@@ -300,11 +250,7 @@ _HEADERS = {
 
 
 def _timeout_tuple(limits: SafeFetchLimits) -> tuple[float, float]:
-    """Return ``(connect, read)`` timeouts for ``requests``.
-
-    ``requests`` does not support a total timeout natively; we enforce
-    total_timeout ourselves via streaming byte reads.
-    """
+    """Return ``(connect, read)`` timeouts; total timeout is enforced during streaming."""
     return (limits.connect_timeout, limits.read_timeout)
 
 
@@ -401,42 +347,19 @@ def _redact_url(url: str) -> str:
         return "<redacted>"
 
 
-# ---------------------------------------------------------------------------
-# Public API
-# ---------------------------------------------------------------------------
-
 def safe_fetch_url(
     url: str,
     *,
     limits: SafeFetchLimits | None = None,
 ) -> SafeFetchResult:
-    """Fetch *url* safely with SSRF protection and streaming byte limits.
+    """Fetch *url* with SSRF protection, redirect validation, and byte limits.
 
-    Parameters
-    ----------
-    url:
-        The URL to fetch. Must use ``http`` or ``https``.
-    limits:
-        Optional override for timeouts, size limits, and content-type
-        allowlist. Defaults are read from environment variables.
-
-    Returns
-    -------
-    SafeFetchResult
-        The fetched response with metadata.
-
-    Raises
-    ------
-    UnsafeFetchError
-        If the URL fails SSRF validation (bad scheme, private IP, etc.).
-    SafeFetchTimeoutError
-        If the connection or read exceeds the configured timeouts.
-    SafeFetchTooLargeError
-        If the response body exceeds ``max_bytes``.
-    SafeFetchContentTypeError
-        If the response Content-Type is not in the allowlist.
-    SafeFetchError
-        For non-2xx status codes or other fetch failures.
+    Raises:
+        UnsafeFetchError: URL fails SSRF validation.
+        SafeFetchTimeoutError: Connection, read, or total timeout exceeded.
+        SafeFetchTooLargeError: Response body exceeds ``limits.max_bytes``.
+        SafeFetchContentTypeError: Content-Type is not in the allowlist.
+        SafeFetchError: Non-2xx status, redirect, or other fetch failure.
     """
     if limits is None:
         limits = SafeFetchLimits()
@@ -456,7 +379,6 @@ def safe_fetch_url(
         for _ in range(limits.max_redirects + 1):
             _check_timeout(_start, limits.total_timeout, "pre-request")
 
-            # Validate + DNS-resolve the current URL
             try:
                 validated_url, ips = _validate_and_resolve(current_url)
             except UnsafeFetchError:
@@ -515,7 +437,6 @@ def safe_fetch_url(
 
             status = response.status_code
 
-            # Handle redirects
             if status in _REDIRECT_STATUSES:
                 location = response.headers.get("Location")
                 if not location:
@@ -527,7 +448,6 @@ def safe_fetch_url(
 
                 next_url = urljoin(current_url, location)
 
-                # Validate the redirect target
                 try:
                     validate_url_safe(next_url)
                 except UnsafeURLError as exc:
@@ -542,7 +462,6 @@ def safe_fetch_url(
                 _check_timeout(_start, limits.total_timeout, "redirect")
                 continue
 
-            # Non-redirect response
             break
         else:
             _error_type = "other"
@@ -550,13 +469,11 @@ def safe_fetch_url(
                 f"Too many redirects (exceeded {limits.max_redirects})"
             )
 
-        # Check status code
         if not (200 <= status < 300):
             _error_type = "other"
             _log_rejection(current_url, f"HTTP {status}")
             raise SafeFetchError(f"HTTP {status} for {current_url}")
 
-        # Check content type
         _content_type_hdr = response.headers.get("Content-Type")
         try:
             _check_content_type(_content_type_hdr, limits.allowed_content_types)
@@ -565,7 +482,6 @@ def safe_fetch_url(
             _log_rejection(current_url, f"content-type {_content_type_hdr!r}")
             raise
 
-        # Stream body with byte limit
         chunks: list[bytes] = []
         total_bytes = 0
         for chunk in response.iter_content(chunk_size=8192):
@@ -581,11 +497,9 @@ def safe_fetch_url(
 
         body = b"".join(chunks)
 
-        # Decode text
         charset = _extract_charset(_content_type_hdr) or "utf-8"
         text = body.decode(charset, errors="replace")
 
-        # Normalise headers to plain dict
         resp_headers: dict[str, str] = dict(response.headers)
 
         _success = True

@@ -33,7 +33,7 @@ def _get_task_template(task_type: str, stage_config: SubagentStageConfig) -> str
         loaded = load_prompt_template(stage_config.task_template)
         if loaded:
             return loaded
-    template = loaded if stage_config.task_template and loaded else SUBAGENT_TASK_TEMPLATES.get(task_type, "")
+    template = SUBAGENT_TASK_TEMPLATES.get(task_type, "")
     required = {
         "edit_contextualization": {"draft", "brief", "topic_notes", "related_articles", "trend_memory"},
         "research_synthesis": {"title", "body", "web_results"},
@@ -65,20 +65,10 @@ def _run_subagent_core(
     self_correct: bool = False,
     messages: list[dict] | None = None,
 ) -> SubagentResponse:
-    """Core subagent execution with retry/timeout logic.
+    """Run a subagent call with retry, timeout, metrics and fallback handling.
 
-    Handles executor submission, timeout, retry with backoff, error handling,
-    metrics emission, and response construction.
-
-    Args:
-        stage_config: Resolved subagent stage configuration.
-        task_type: The task type identifier.
-        stage: The pipeline stage name.
-        article_id: Optional article ID for logging.
-        call_fn: Callable that makes the LLM call (submitted to executor).
-        response_model: Pydantic model for response validation.
-        self_correct: Whether to attempt self-correction on validation errors.
-        messages: Mutable messages list for self-correction (required if self_correct=True).
+    ``self_correct`` mutates ``messages`` to feed back validation errors, so
+    ``messages`` must be provided when ``self_correct`` is true.
     """
     from . import get_metrics, log_pipeline_event
 
@@ -102,10 +92,9 @@ def _run_subagent_core(
             labels={"stage": stage, "task_type": task_type},
         ):
             future = _subagent_executor.submit(call_fn)
-            # A thread future cannot stop its running synchronous HTTP call.
-            # An outer, shorter timeout followed by a retry leaves the old
-            # inference running and starts a duplicate request. Let the
-            # provider's HTTP deadline own request timeouts instead.
+            # A thread future cannot stop its running sync HTTP call, so an outer
+            # timeout plus retry would duplicate the request; the provider's HTTP
+            # deadline owns request timeouts instead.
             resp = future.result()
 
             if self_correct and messages is not None:
@@ -258,8 +247,6 @@ def run_subagent(
             task_type,
             e,
         )
-        from . import get_metrics
-
         get_metrics().counter_inc(
             "subagent.failure",
             labels={"stage": stage, "task_type": task_type},
@@ -287,7 +274,6 @@ def run_subagent(
         stage_config, default_role=default_role,
     )
 
-    # Initialize tool registry with stage-aware tool selection
     from services.tool_selection import StageAwareToolSelector
     from .registry import initialize_tool_registry
 
@@ -301,7 +287,6 @@ def run_subagent(
 
         with traced_llm_call(provider=provider.provider_id, model=model, stage=_role_stage_name(stage)):
             if tools:
-                # Use chat_with_tools for tool-calling support
                 max_iterations = getattr(stage_config, 'max_iterations', 5)
                 tc_resp = provider.chat_with_tools(
                     messages=[{"role": "user", "content": prompt}],
@@ -313,7 +298,6 @@ def run_subagent(
                     max_tokens=max_tokens,
                     max_iterations=max_iterations,
                 )
-                # Validate tool-calling response against response_model
                 try:
                     return response_model.model_validate(
                         {"synthesis": tc_resp.text},

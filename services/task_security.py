@@ -10,11 +10,7 @@ logger = logging.getLogger(__name__)
 
 
 def _get_task_secrets() -> list[str]:
-    """Get the Celery task signing secrets from environment (primary + fallbacks).
-
-    Returns:
-        List of [primary, fallback1, fallback2] secrets. Empty strings are filtered out.
-    """
+    """Return non-empty signing secrets in verification order (primary, previous 1, previous 2)."""
     secrets = [
         os.environ.get("CELERY_TASK_SECRET", ""),
         os.environ.get("CELERY_TASK_SECRET_PREVIOUS_1", ""),
@@ -29,17 +25,7 @@ def _get_task_secret() -> str:
 
 
 def sign_task(task_name: str, args: tuple, kwargs: dict, secret: str | None = None) -> dict:
-    """Create HMAC signature for task arguments.
-
-    Args:
-        task_name: Name of the task being signed
-        args: Positional arguments passed to the task
-        kwargs: Keyword arguments passed to the task
-        secret: Optional secret override (defaults to CELERY_TASK_SECRET env var)
-
-    Returns:
-        Dictionary with signature and task_name for inclusion in task kwargs
-    """
+    """Return task kwargs with task_name and, when a secret is set, an HMAC signature."""
     if secret is None:
         secret = _get_task_secret()
 
@@ -62,15 +48,8 @@ def sign_task(task_name: str, args: tuple, kwargs: dict, secret: str | None = No
 def verify_task(task_name: str, args: tuple, kwargs: dict, secret: str | None = None) -> bool:
     """Verify HMAC signature for task arguments.
 
-    Args:
-        task_name: Expected name of the task
-        args: Positional arguments passed to the task
-        kwargs: Keyword arguments passed to the task (must include _signature)
-        secret: Optional secret override (defaults to CELERY_TASK_SECRET env var)
-
-    Returns:
-        True if signature is valid or no signature is present (internal .s() call)
-        False if signature is invalid or no secrets are configured
+    Returns False when no secret is configured or the signature does not match;
+    an unsigned call (no ``_signature`` key) returns True.
     """
     if secret is not None:
         secrets = [secret] if secret else []
@@ -101,10 +80,7 @@ def verify_task(task_name: str, args: tuple, kwargs: dict, secret: str | None = 
 
 
 def _build_signature_payload(task_name: str, args: tuple, kwargs: dict) -> str:
-    """Build the payload string used for signature creation/verification.
-
-    Excludes the _signature key itself from kwargs to prevent signature farming.
-    """
+    """Build the signing payload from task_name and sorted args/kwargs, excluding _signature."""
     import json
 
     def _sanitize_value(v):
@@ -124,19 +100,7 @@ def _build_signature_payload(task_name: str, args: tuple, kwargs: dict) -> str:
 
 
 def get_signed_kwargs(task_name: str, args: tuple, kwargs: dict) -> dict:
-    """Add HMAC signature to kwargs for task dispatch.
-
-    This is a convenience function that merges the signature dict
-    with the original kwargs.
-
-    Args:
-        task_name: Name of the task being signed
-        args: Positional arguments passed to the task
-        kwargs: Keyword arguments passed to the task
-
-    Returns:
-        Original kwargs dict with _signature and task_name added
-    """
+    """Return kwargs merged with the task signature for dispatch."""
     signature_dict = sign_task(task_name, args, kwargs)
     return {**kwargs, **signature_dict}
 
@@ -144,24 +108,17 @@ def get_signed_kwargs(task_name: str, args: tuple, kwargs: dict) -> dict:
 def verify_invocation(task_name: str, request: Any, args: tuple | None = None) -> bool:
     """Verify the signature of the current task invocation.
 
-    A signature covers the arguments the task was *called* with. Celery
-    keeps those on the request, so that is what has to be verified.
-
-    Reconstructing the payload from the task's own parameters does not
-    work: the task's signature includes its defaults -- ``run_id=None``,
-    for instance -- which the caller never passed and never signed. The
-    rebuilt payload is therefore a different string, and the signature
-    fails every time even though nothing was tampered with.
+    The signature covers the arguments the task was *called* with, which
+    Celery keeps on ``request``. Reconstructing the payload from the task's
+    parameters would include defaults the caller never passed or signed.
 
     Args:
         task_name: The short name the task verifies against.
         request: The Celery task request (``self.request``).
-        args: Positional arguments to verify against. Defaults to the
-            arguments the task was called with.
+        args: Positional arguments to verify against; defaults to the call args.
 
     Returns:
-        True when the invocation carries no signature (an internal call),
-        or when the signature matches.
+        True when the signature matches or the call is unsigned (internal call).
     """
     request_kwargs = dict(getattr(request, "kwargs", None) or {})
     if args is not None:

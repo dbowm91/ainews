@@ -6,8 +6,6 @@ import pytest
 
 
 class TestClassify:
-    """Test topic classification."""
-
     def test_ai_keyword_matching(self):
         from services.trend_detector import classify
 
@@ -83,8 +81,6 @@ class TestClassify:
 
 
 class TestComputeVelocity:
-    """Test velocity computation."""
-
     def test_newer_articles_higher_velocity(self):
         import time
 
@@ -129,8 +125,6 @@ class TestComputeVelocity:
 
 
 class TestLoadPatterns:
-    """Test pattern loading."""
-
     @patch("services.config_cache.get_config_cache")
     def test_uses_cache_when_available(self, mock_cache):
         from services.trend_detector import _load_patterns
@@ -167,8 +161,6 @@ class TestLoadPatterns:
 
 
 class TestTopicMatching:
-    """Integration tests for topic matching with articles."""
-
     def test_security_article_classified(self):
         from services.trend_detector import classify
 

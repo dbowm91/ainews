@@ -1,8 +1,7 @@
 """Tests for URL parser edge cases in SSRF protection.
 
 Exercises validate_url_safe() from services.url and safe_fetch_url() from
-services.safe_fetch against ambiguous/malicious URL forms. Covers milestone
-C.3 test-plan scenarios.
+services.safe_fetch against ambiguous and malicious URL forms.
 """
 
 from __future__ import annotations

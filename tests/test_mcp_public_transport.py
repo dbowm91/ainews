@@ -146,7 +146,6 @@ def test_reader_policy_matrix_runs_through_asgi_transport(app, monkeypatch):
     with app.app_context():
         credential = db.session.query(AgentAccessConfig).filter_by(id=1).one()
         credential.public_api_enabled = True
-        revoked = db.session.query(AgentAccessConfig).filter_by(id=1).one()
         db.session.commit()
         from models import AgentCredential
         revoked_credential = db.session.query(AgentCredential).filter_by(public_id=second_id).one()

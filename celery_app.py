@@ -5,10 +5,9 @@ from celery.signals import before_task_publish
 
 from celery_support import _app_cache, _app_cache_lock
 
-# Celery CLI (`celery -A celery_app:celery_app`) requires a fully-configured
-# module-level celery_app. We initialize at import time for that reason.
-# Each task execution uses its own app_context() via FlaskTask.__call__,
-# which is safe since Flask apps are thread-safe for read operations.
+# Celery CLI (`celery -A celery_app:celery_app`) requires a configured
+# module-level app at import time. Each task execution gets its own app
+# context via FlaskTask.__call__, which is safe for read-only Flask use.
 from logging_config import request_id_var
 
 _celery = Celery("ainews")
@@ -18,7 +17,6 @@ class FlaskTask(Task):
     abstract = True
 
     def __call__(self, *args, **kwargs):
-        # Set request ID from Celery headers into logging context
         request_id = None
         if hasattr(self, "request") and self.request and self.request.headers:
             request_id = self.request.headers.get("X-Request-ID")
@@ -48,7 +46,6 @@ class FlaskTask(Task):
 @before_task_publish.connect
 def inject_request_id(headers=None, sender=None, body=None, **kwargs):
     """Inject request ID from Flask context into Celery task headers."""
-    # Get request ID from current logging context (set by RequestIDMiddleware)
     request_id = request_id_var.get()
     if headers is not None and request_id and "X-Request-ID" not in headers:
         headers["X-Request-ID"] = request_id
@@ -67,9 +64,8 @@ def _init_celery():
 
     app = create_app()
 
-    # CELERY_BEAT_SCHEDULE is intentionally empty in the static config; populate
-    # it from pipeline.yaml before Celery snapshots Flask's config so `celery
-    # beat` actually dispatches the configured autonomous jobs.
+    # CELERY_BEAT_SCHEDULE is empty in static config; populate it from
+    # pipeline.yaml before Celery snapshots Flask's config.
     from config import Config
 
     app.config["CELERY_BEAT_SCHEDULE"] = Config.get_beat_schedule()
@@ -79,12 +75,10 @@ def _init_celery():
     app.extensions["celery"] = _celery
 
 
-# Initialize on import so Celery CLI (`celery -A celery_app:celery_app`) works
 _init_celery()
 celery_app = _celery
 
-# The Celery CLI only imports the app module; beat-scheduled and queued task
-# modules must also be imported here so worker strategies are registered
-# before the first message is consumed. Keep this after ``celery_app`` is
-# initialized so ``@shared_task`` binds to the configured application.
+# The Celery CLI only imports the app module; import tasks here so worker
+# strategies register before the first message. Keep this after ``celery_app``
+# so ``@shared_task`` binds to the configured application.
 import tasks  # noqa: E402,F401  (register every task module on the worker app)

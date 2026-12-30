@@ -28,7 +28,6 @@ def _mask_secret(secret: str) -> str:
 
 
 def _encrypt_new_secret() -> str:
-    """Generate and encrypt a new webhook secret."""
     from services.webhooks import _encrypt_secret
 
     plaintext = secrets.token_urlsafe(32)
@@ -36,7 +35,7 @@ def _encrypt_new_secret() -> str:
 
 
 def _get_webhook_secret(webhook: object) -> str:
-    """Decrypt webhook secret for use in dispatch. Handles legacy plaintext."""
+    """Decrypt a webhook secret, returning legacy plaintext values unchanged."""
     secret: str = getattr(webhook, "secret", "") or ""
     if not secret:
         return ""
@@ -57,7 +56,6 @@ def _get_webhook_secret(webhook: object) -> str:
 @admin_api_bp.route("/webhooks", methods=["GET"])
 @require_auth
 def list_webhooks() -> tuple[Response, int]:
-    """List all webhooks."""
     from models import Webhook
 
     webhooks = Webhook.query.order_by(Webhook.created_at.desc()).all()
@@ -92,7 +90,6 @@ def list_webhooks() -> tuple[Response, int]:
 @require_auth
 @csrf_for_session_auth
 def create_webhook() -> tuple[Response, int] | Response:
-    """Create a new webhook."""
     from extensions import db
     from models import Webhook
 
@@ -166,7 +163,6 @@ def create_webhook() -> tuple[Response, int] | Response:
 @admin_api_bp.route("/webhooks/<int:webhook_id>", methods=["GET"])
 @require_auth
 def get_webhook(webhook_id: int) -> tuple[Response, int]:
-    """Get a specific webhook."""
     from extensions import db
     from models import Webhook
 
@@ -211,7 +207,6 @@ def get_webhook(webhook_id: int) -> tuple[Response, int]:
 @require_auth
 @csrf_for_session_auth
 def update_webhook(webhook_id: int) -> tuple[Response, int] | Response:
-    """Update a webhook."""
     from extensions import db
     from models import Webhook
 
@@ -271,7 +266,6 @@ def update_webhook(webhook_id: int) -> tuple[Response, int] | Response:
 @require_auth
 @csrf_for_session_auth
 def delete_webhook(webhook_id: int) -> tuple[Response, int] | Response:
-    """Delete a webhook."""
     from extensions import db
     from models import Webhook
 
@@ -299,7 +293,6 @@ def delete_webhook(webhook_id: int) -> tuple[Response, int] | Response:
 @require_auth
 @csrf_for_session_auth
 def test_webhook(webhook_id: int) -> tuple[Response, int] | Response:
-    """Send a test event to a webhook."""
     from extensions import db
     from models import Webhook
     from tasks.webhook import dispatch_webhook_task
@@ -322,7 +315,6 @@ def test_webhook(webhook_id: int) -> tuple[Response, int] | Response:
 @admin_api_bp.route("/webhooks/<int:webhook_id>/events", methods=["GET"])
 @require_auth
 def list_webhook_events(webhook_id: int) -> tuple[Response, int] | str:
-    """List delivery events for a webhook."""
     from flask import request
 
     from extensions import db
@@ -366,7 +358,6 @@ def list_webhook_events(webhook_id: int) -> tuple[Response, int] | str:
 @require_auth
 @csrf_for_session_auth
 def resend_webhook_event(event_id: int) -> tuple[Response, int] | Response:
-    """Resend a webhook event using the stored payload."""
     from extensions import db
     from models import Webhook, WebhookEvent
     from tasks.webhook import dispatch_webhook_task

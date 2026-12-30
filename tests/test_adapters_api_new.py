@@ -12,10 +12,6 @@ from adapters.base import RawItem
 from schemas.source import SourceConfig
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 def _make_source_config(**overrides) -> SourceConfig:
     cfg = {
         "id": "test_api",
@@ -60,10 +56,6 @@ def _mock_response(json_data=None, status_code=200, ok=True):
     return resp
 
 
-# ---------------------------------------------------------------------------
-# _resolve_path
-# ---------------------------------------------------------------------------
-
 class TestResolvePath:
     def test_empty_path_returns_data(self):
         data = {"a": 1}
@@ -105,10 +97,6 @@ class TestResolvePath:
         data = {"items": [1, 2]}
         assert APIAdapter._resolve_path(data, "$.items.abc") is None
 
-
-# ---------------------------------------------------------------------------
-# _passes_filters
-# ---------------------------------------------------------------------------
 
 class TestPassesFilters:
     def _adapter(self):
@@ -173,10 +161,6 @@ class TestPassesFilters:
         assert adapter._passes_filters(data, filters) is False
 
 
-# ---------------------------------------------------------------------------
-# _get_next_url
-# ---------------------------------------------------------------------------
-
 class TestGetNextUrl:
     def test_next_link_type(self):
         adapter = _make_adapter()
@@ -209,10 +193,6 @@ class TestGetNextUrl:
         assert adapter._get_next_url({}, pagination, 0) is None
 
 
-# ---------------------------------------------------------------------------
-# _increment_query_param
-# ---------------------------------------------------------------------------
-
 class TestIncrementQueryParam:
     def test_increments_page(self):
         adapter = _make_adapter()
@@ -233,10 +213,6 @@ class TestIncrementQueryParam:
         assert "limit=10" in result
         assert "page=3" in result
 
-
-# ---------------------------------------------------------------------------
-# _fetch_item
-# ---------------------------------------------------------------------------
 
 @patch("adapters.api.validate_url_safe")
 class TestFetchItem:
@@ -278,10 +254,6 @@ class TestFetchItem:
         headers = call_kwargs.kwargs.get("headers") or call_kwargs[1].get("headers")
         assert headers["X-Api-Key"] == "Bearer secret123"
 
-
-# ---------------------------------------------------------------------------
-# parse_item
-# ---------------------------------------------------------------------------
 
 class TestParseItem:
     def test_basic_json_array_item(self):
@@ -375,10 +347,6 @@ class TestParseItem:
         assert item.author == "Alice"
 
 
-# ---------------------------------------------------------------------------
-# _get_match_text
-# ---------------------------------------------------------------------------
-
 class TestGetMatchText:
     def test_with_text_content(self):
         adapter = _make_adapter()
@@ -390,10 +358,6 @@ class TestGetMatchText:
         item = RawItem(source_id="s", external_id="e", title="Title")
         assert adapter._get_match_text(item) == "Title"
 
-
-# ---------------------------------------------------------------------------
-# fetch — json_array
-# ---------------------------------------------------------------------------
 
 @patch("adapters.api.validate_url_safe")
 class TestFetchJsonArray:
@@ -439,10 +403,6 @@ class TestFetchJsonArray:
             adapter.fetch()
 
 
-# ---------------------------------------------------------------------------
-# fetch — json_object_items
-# ---------------------------------------------------------------------------
-
 @patch("adapters.api.validate_url_safe")
 class TestFetchJsonObjectItems:
     def test_resolves_items_path(self, mock_validate):
@@ -460,10 +420,6 @@ class TestFetchJsonObjectItems:
         items = adapter.fetch()
         assert items == []
 
-
-# ---------------------------------------------------------------------------
-# fetch — pagination (next_link)
-# ---------------------------------------------------------------------------
 
 @patch("adapters.api.validate_url_safe")
 class TestFetchPagination:
@@ -491,13 +447,9 @@ class TestFetchPagination:
         adapter = _make_adapter(**cfg)
         resp = _mock_response(json_data={"items": [{"id": 1}], "next": "https://api.example.com/items?page=2"})
         adapter._session.get.return_value = resp
-        items = adapter.fetch()
+        adapter.fetch()
         assert adapter._session.get.call_count == 2
 
-
-# ---------------------------------------------------------------------------
-# fetch — pagination (query_param)
-# ---------------------------------------------------------------------------
 
 @patch("adapters.api.validate_url_safe")
 class TestFetchQueryParamPagination:
@@ -507,13 +459,9 @@ class TestFetchQueryParamPagination:
         adapter._current_url = "https://api.example.com/items?page=0"
         resp = _mock_response(json_data=[{"id": 1}])
         adapter._session.get.return_value = resp
-        items = adapter.fetch()
+        adapter.fetch()
         assert adapter._session.get.call_count == 3
 
-
-# ---------------------------------------------------------------------------
-# fetch — item_url (single item fetch)
-# ---------------------------------------------------------------------------
 
 @patch("adapters.api.validate_url_safe")
 class TestFetchItemUrl:
@@ -550,16 +498,16 @@ class TestFetchItemUrl:
         assert items == [{"id": 101, "type": "story", "score": 30}]
         assert adapter._session.get.call_count == 3
 
-    def test_item_url_logs_warning_when_no_explicit_external_id(self, mock_validate):
-        """When item_url is set but external_id defaults to $.id, a warning is logged."""
+    def test_item_url_logs_warning_when_no_explicit_external_id(self, mock_validate, caplog):
         cfg = {"item_url": "https://api.example.com/items/{id}"}
         adapter = _make_adapter(**cfg)
         list_resp = _mock_response(json_data=[{"id": 1}])
         item_resp = _mock_response(json_data={"id": 1, "name": "Item1"})
         adapter._session.get.side_effect = [list_resp, item_resp]
-        items = adapter.fetch()
-        # Item is still fetched since $.id resolves to 1, but warning is logged
+        with caplog.at_level("WARNING", logger="adapters.api"):
+            items = adapter.fetch()
         assert len(items) == 1
+        assert "external_id is not explicitly set" in caplog.text
 
     def test_skips_items_with_missing_id(self, mock_validate):
         cfg = {"item_url": "https://api.example.com/items/{id}", "fields": {"external_id": "$.my_id"}}
@@ -569,19 +517,11 @@ class TestFetchItemUrl:
         assert items == []
 
 
-# ---------------------------------------------------------------------------
-# close
-# ---------------------------------------------------------------------------
-
 class TestClose:
     def test_close_is_noop(self):
         adapter = _make_adapter()
         adapter.close()  # should not raise
 
-
-# ---------------------------------------------------------------------------
-# adapter registration
-# ---------------------------------------------------------------------------
 
 class TestRegistration:
     def test_api_adapter_registered(self):

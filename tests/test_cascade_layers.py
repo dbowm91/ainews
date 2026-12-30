@@ -1,13 +1,9 @@
 """Static guards for the cascade-layer contract.
 
 Unlayered declarations outrank every layered declaration regardless of
-specificity. The critical stylesheet used to be inlined outside any layer,
-so its universal reset (``* { margin: 0; padding: 0 }``) beat every
-component rule in the application stylesheet and every component computed
-to zero padding.
-
-These are static guards. The rendered assertions live in the browser suite
-(``tests/test_frontend_rendering_browser.py``).
+specificity, so the critical reset must live in the reset layer and the
+palette must stay in variables.css. Rendered assertions live in the browser
+suite (``tests/test_frontend_rendering_browser.py``).
 """
 
 import re

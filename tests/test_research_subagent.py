@@ -2,10 +2,8 @@
 
 
 class TestResearchSubagentHelpers:
-    """Test helper functions in tasks/research.py."""
 
     def test_format_web_results_empty(self, app):
-        """Empty web results format correctly."""
         with app.app_context():
             from tasks.research import _format_web_results
 
@@ -13,7 +11,6 @@ class TestResearchSubagentHelpers:
             assert "(no web results)" in result
 
     def test_format_web_results_with_data(self, app):
-        """Web results format correctly with data."""
         with app.app_context():
             from tasks.research import _format_web_results
 
@@ -38,10 +35,8 @@ class TestResearchSubagentHelpers:
 
 
 class TestBuildResearchPromptWithWebSynthesis:
-    """Test build_research_prompt with web synthesis."""
 
     def test_without_web_synthesis(self, app):
-        """Without web synthesis, prompt contains only base content."""
         with app.app_context():
             from services.researcher import build_research_prompt
 
@@ -67,7 +62,6 @@ class TestBuildResearchPromptWithWebSynthesis:
             assert "<external_sources_synthesis>" not in result
 
     def test_with_web_synthesis(self, app):
-        """With web synthesis, prompt includes synthesis section."""
         with app.app_context():
             from services.researcher import build_research_prompt
 

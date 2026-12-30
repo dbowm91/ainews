@@ -75,11 +75,7 @@ class ConfigValidationResult:
         return bool(self.errors)
 
     def raise_on_errors(self) -> None:
-        """Raise RuntimeError if any error-severity issues exist.
-
-        Includes all error messages and fix hints in the exception so
-        operators see every problem at once instead of fixing one at a time.
-        """
+        """Raise RuntimeError listing every error-severity issue and fix hint."""
         if not self.has_errors:
             return
         lines: list[str] = []
@@ -141,23 +137,15 @@ class Config:
     ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
-    # Static assets are served with revalidation rather than a long max-age.
-    # The asset URLs do not change when their contents do (there is no
-    # content hash in the filename), so a one year cache pins every
-    # returning visitor to the stylesheet they happened to load first: a CSS
-    # change then reaches the server but never reaches the browser. With
-    # `no-cache` the browser revalidates with the ETag and gets a 304 when
-    # nothing changed.
+    # Asset filenames are not content-hashed, so a long max-age would pin
+    # returning visitors to stale CSS; `no-cache` revalidates via ETag.
     SEND_FILE_MAX_AGE_DEFAULT = 0
 
-    # Rendered-page cache. Disabled in the testing configuration so a test
-    # run never publishes throwaway documents into a shared Redis instance.
+    # Rendered-page cache; testing disables it to keep test documents out of Redis.
     RESPONSE_CACHE_ENABLED = True
-    # The in-process cache layer expires quickly so that an invalidation
-    # applied by another worker becomes visible here within seconds.
+    # Short L1 TTL so another worker's invalidation becomes visible promptly.
     L1_CACHE_TTL = 5
 
-    # Session security
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
     SESSION_COOKIE_SECURE = False  # overridden in ProductionConfig
@@ -165,13 +153,10 @@ class Config:
     SESSION_COOKIE_PATH = "/"
     PERMANENT_SESSION_LIFETIME = timedelta(hours=2)
 
-    # Celery task security
     CELERY_TASK_SECRET = os.environ.get("CELERY_TASK_SECRET", "")
 
-    # Request size limits
-    MAX_CONTENT_LENGTH = 64 * 1024  # 64KB
+    MAX_CONTENT_LENGTH = 64 * 1024
 
-    # Pipeline retry limits
     MAX_STAGE_RETRIES = safe_int("MAX_STAGE_RETRIES", _DEFAULT_STAGE_RETRIES)
     MAX_TOTAL_RETRIES = safe_int("MAX_TOTAL_RETRIES", _DEFAULT_TOTAL_RETRIES)
     PIPELINE_TIMEOUT_SECONDS = safe_int(
@@ -180,7 +165,6 @@ class Config:
     MAX_CONSECUTIVE_FAILURES = safe_int("MAX_CONSECUTIVE_FAILURES", 10)
     STUCK_THRESHOLD_MINUTES = safe_int("STUCK_THRESHOLD_MINUTES", 60)
     RETRY_SOFT_CUTOFF_MINUTES = safe_int("RETRY_SOFT_CUTOFF_MINUTES", 15)
-    # Safe fetch client
     SAFE_FETCH_MAX_REDIRECTS = safe_int("SAFE_FETCH_MAX_REDIRECTS", 5)
     SAFE_FETCH_MAX_BYTES = safe_int("SAFE_FETCH_MAX_BYTES", 2_000_000)
     SAFE_FETCH_CONNECT_TIMEOUT = safe_int("SAFE_FETCH_CONNECT_TIMEOUT", 5)
@@ -216,13 +200,10 @@ class Config:
         "THEMES_STRICT_CONTRAST", "false"
     ).lower() in ("1", "true", "yes", "on")
 
-    # Database query logging
     DB_QUERY_LOG_LEVEL = os.environ.get("DB_QUERY_LOG_LEVEL", "WARNING").upper()
 
-    # OpenTelemetry
     OTEL_EXPORTER_OTLP_ENDPOINT = os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 
-    # SMTP
     SMTP_HOST = os.environ.get("SMTP_HOST", "localhost")
     SMTP_PORT = safe_int("SMTP_PORT", 587)
     SMTP_USER = os.environ.get("SMTP_USER", "")
@@ -231,7 +212,6 @@ class Config:
     SMTP_USE_TLS = os.environ.get("SMTP_USE_TLS", "true").lower() == "true"
     SMTP_POOL_SIZE = safe_int("SMTP_POOL_SIZE", 5)
 
-    # Celery
     CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", "redis://localhost:6379/0")
     CELERY_RESULT_BACKEND = os.environ.get(
         "CELERY_RESULT_BACKEND", "redis://localhost:6379/1"
@@ -259,19 +239,14 @@ class Config:
     CELERY_BROKER_TRANSPORT_OPTIONS = {"visibility_timeout": 7 * 60 * 60}
     CELERY_RESULT_BACKEND_TRANSPORT_OPTIONS = {"visibility_timeout": 7 * 60 * 60}
 
-    # DEPRECATED: Use get_beat_schedule() instead. Actual schedule is loaded from pipeline.yaml.
+    # Deprecated: use get_beat_schedule(); the schedule lives in pipeline.yaml.
     CELERY_BEAT_SCHEDULE: dict[str, Any] = {}
 
     @classmethod
     def get_beat_schedule(cls, pipeline_cfg: PipelineRootConfig | None = None) -> dict:
-        """Build beat schedule from pipeline.yaml config.
+        """Build the Celery beat schedule from pipeline.yaml.
 
-        Args:
-            pipeline_cfg: Optional pipeline config object from pipeline.yaml.
-                         If None, reads from file.
-
-        Returns:
-            Beat schedule dict compatible with Celery beat.
+        Reads the pipeline config from disk when ``pipeline_cfg`` is omitted.
         """
         if pipeline_cfg is None:
             from schemas.pipeline import load_pipeline_config
@@ -286,7 +261,6 @@ class Config:
         cleanup_expired_interval = int(sched.get("cleanup_expired_verifications_interval_minutes", 15))
         publish_interval = int(sched.get("publish_scheduled_interval_minutes", 5))
         cleanup_limiter_interval = int(sched.get("cleanup_stale_limiter_interval_minutes", 5))
-        newsletters_hour = int(sched.get("generate_newsletters_hour", 8))
         trend_memory_hour = int(sched.get("consolidate_trend_memory_hour", 3))
         cleanup_subscribers_hour = int(sched.get("cleanup_inactive_subscribers_hour", 1))
         cleanup_subscribers_minute = int(sched.get("cleanup_inactive_subscribers_minute", 0))
@@ -369,13 +343,9 @@ class Config:
 
     @classmethod
     def reload_beat_schedule(cls, celery_app) -> dict:
-        """Reload beat schedule from pipeline.yaml and update Celery beat.
+        """Reload pipeline.yaml and assign the schedule on ``celery_app``.
 
-        Args:
-            celery_app: The Celery app instance.
-
-        Returns:
-            The new beat schedule dict.
+        Returns the new beat schedule dict.
         """
         from schemas.pipeline import load_pipeline_config
 
@@ -398,11 +368,8 @@ class DevelopmentConfig(Config):
         "DATABASE_URL", f"sqlite:///{BASE_DIR / 'instance' / 'dev.db'}"
     )
 
-    # The rendered-page cache is a production concern. In development it
-    # makes every template and CSS change look like it did not take effect:
-    # a cached document keeps serving the previous markup -- including the
-    # inlined critical stylesheet -- for up to the cache TTL, so the page
-    # shows the old layout until the entry expires. Production keeps it.
+    # Development disables the rendered-page cache so template and CSS edits
+    # are visible immediately; production keeps it.
     RESPONSE_CACHE_ENABLED = False
 
 
@@ -410,9 +377,8 @@ class TestingConfig(DevelopmentConfig):
     TESTING = True
     SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
     WTF_CSRF_ENABLED = False
-    # A test run renders pages against a throwaway database. Caching those
-    # documents would publish them into a Redis instance that a development
-    # or production instance may also be using.
+    # Tests render against a throwaway database; caching would publish those
+    # documents into shared Redis.
     RESPONSE_CACHE_ENABLED = False
 
 
@@ -431,13 +397,9 @@ class ProductionConfig(Config):
 
     @classmethod
     def validate(cls) -> ConfigValidationResult:
-        """Validate all production requirements.
+        """Validate production requirements and raise on any error issue.
 
-        Returns:
-            ConfigValidationResult with collected issues.
-
-        Raises:
-            RuntimeError: If any error-severity issues are found.
+        Returns the collected ``ConfigValidationResult``.
         """
         result = ConfigValidationResult()
         _validate_debug(result)
@@ -473,7 +435,6 @@ def _validate_session_security(result: ConfigValidationResult) -> None:
 
 def _validate_secrets(result: ConfigValidationResult) -> None:
     """Validate SECRET_KEY, ADMIN_PASSWORD, and CELERY_TASK_SECRET."""
-    # SECRET_KEY
     sk = ProductionConfig.SECRET_KEY
     if not sk:
         result.add(
@@ -494,7 +455,6 @@ def _validate_secrets(result: ConfigValidationResult) -> None:
             fix_hint="Generate with: python -c \"import secrets; print(secrets.token_hex(32))\"",
         )
 
-    # ADMIN_PASSWORD
     pw = ProductionConfig.ADMIN_PASSWORD
     if not pw:
         result.add(
@@ -512,7 +472,6 @@ def _validate_secrets(result: ConfigValidationResult) -> None:
                 fix_hint="Run: python scripts/hash_password.py",
             )
 
-    # CELERY_TASK_SECRET
     cs = ProductionConfig.CELERY_TASK_SECRET
     if not cs:
         result.add(
@@ -572,8 +531,8 @@ def _validate_provider_config(
                     "required field 'api_key'"
                 ),
                 fix_hint=(
-                    f"Set api_key in providers.yaml or via env var "
-                    f"(e.g., ${{UPPERCASE_PROVIDER_ID}}_API_KEY)"
+                    "Set api_key in providers.yaml or via env var "
+                    "(e.g., ${UPPERCASE_PROVIDER_ID}_API_KEY)"
                 ),
             )
         elif "model" in error_str and "required" in error_str.lower():
@@ -707,11 +666,9 @@ def _detect_docker_environment() -> bool:
 
 
 def _validate_docker_ollama_host(result: ConfigValidationResult) -> None:
-    """Warn when Ollama uses localhost inside Docker containers.
+    """Warn when an Ollama provider points at localhost inside Docker.
 
-    Inside a Docker container, localhost refers to the container itself,
-    not the host machine. The LLM pipeline will fail at call time if
-    Ollama is running on the host but the provider points to localhost.
+    Inside a container localhost is the container itself, not the host.
     """
     if not _detect_docker_environment():
         return
@@ -817,10 +774,8 @@ def _parse_env_float_for_validation(
 
 def _validate_safe_fetch(result: ConfigValidationResult) -> None:
     """Validate safe-fetch configuration values."""
-    max_redirects = _parse_env_int_for_validation(
-        result, "SAFE_FETCH_MAX_REDIRECTS", 5, min_value=1
-    )
-    max_bytes = _parse_env_int_for_validation(
+    _parse_env_int_for_validation(result, "SAFE_FETCH_MAX_REDIRECTS", 5, min_value=1)
+    _parse_env_int_for_validation(
         result, "SAFE_FETCH_MAX_BYTES", 2_000_000, min_value=1, max_value=10_000_000
     )
     connect_timeout = _parse_env_float_for_validation(
@@ -847,16 +802,8 @@ def _validate_safe_fetch(result: ConfigValidationResult) -> None:
 def _validate_llm_providers(result: ConfigValidationResult) -> None:
     """Validate LLM provider configuration at startup.
 
-    In production, missing/invalid provider config is an error that prevents
-    startup. All exceptions from provider loading are surfaced as validation
-    issues rather than silently logged warnings.
-
-    Validates:
-    - Provider type is known (in ADAPTER_CONFIGS)
-    - Enabled providers have valid config for their type
-    - Cloud providers have api_key set
-    - Ollama providers have model set
-    - default_provider is set, exists in providers, is enabled, and passes validation
+    Missing or invalid configuration is reported as a validation issue;
+    loading exceptions surface as issues rather than warnings.
     """
     import logging
 
@@ -924,11 +871,8 @@ def _validate_llm_providers(result: ConfigValidationResult) -> None:
 def _validate_themes(result: ConfigValidationResult) -> None:
     """Validate theme subsystem configuration values.
 
-    Reads env vars at call time so tests can patch them with ``monkeypatch``.
-    The theme registry will fall back through configured defaults to the
-    emergency theme at runtime, so missing/wrong default IDs are non-fatal
-    warnings rather than production-startup-blockers. The byte limit must be
-    parseable so malformed input surfaces immediately.
+    Reads env vars at call time so tests can patch them; bad default IDs warn
+    because the registry falls back to the emergency theme.
     """
     enabled_raw = os.environ.get("THEMES_ENABLED", "true").lower()
     if enabled_raw not in ("1", "true", "yes", "on"):
@@ -1026,16 +970,10 @@ def _log_loader_diagnostics(diagnostics: list, logger: Any) -> None:
 
 
 def load_from_shared_loader() -> dict[str, Any]:
-    """Load configuration via the shared ainews_config loader.
+    """Load configuration through the shared ainews_config loader.
 
-    Compatibility wrapper that bridges the shared config system with Flask's
-    app.config dict. Existing code paths continue to work unchanged; this
-    function provides an additional configuration source that can be used
-    alongside or instead of the legacy config classes.
-
-    Returns:
-        Dict suitable for ``app.config.update()``. Returns empty dict on
-        failure so that existing behavior is never broken.
+    Returns a flat dict suitable for ``app.config.update()``, or an empty
+    dict on failure so existing behavior is not broken.
     """
     import logging
 

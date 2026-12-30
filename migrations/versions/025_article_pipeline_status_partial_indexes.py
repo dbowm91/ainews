@@ -1,12 +1,8 @@
-"""add pipeline status partial indexes
+"""Add pipeline status partial indexes.
 
 Revision ID: 025_article_pipeline_status_partial_indexes
 Revises: 024_missing_query_indexes
 Create Date: 2026-04-24
-
-These indexes improve common pipeline status queries:
-- Failed articles by updated_at
-- Review articles by impact_score
 """
 
 from typing import Sequence, Union

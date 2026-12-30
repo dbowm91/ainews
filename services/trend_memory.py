@@ -350,12 +350,16 @@ def _save_memory_entries(
     return created
 
 
+def _normalize_proposal_text(value: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
+
+
 def _proposal_key(article_id: int | None, _article_version: str, entry: TrendMemoryEntry) -> str:
-    normalize = lambda value: " ".join(unicodedata.normalize("NFKC", value).casefold().split())
-    # Version-specific provenance is stored on V2 evidence rows. The proposal
-    # identity is stable across editorial revisions so unchanged claims do not
-    # create duplicate legacy memories.
-    payload = "\0".join((str(article_id or 0), normalize(entry.topic), normalize(entry.signal)))
+    # Version-specific provenance lives on V2 evidence rows; the proposal key
+    # stays stable across editorial revisions to avoid duplicate legacy memories.
+    payload = "\0".join(
+        (str(article_id or 0), _normalize_proposal_text(entry.topic), _normalize_proposal_text(entry.signal))
+    )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -524,15 +528,8 @@ def _deterministic_candidates(
 def propose_trend_memory(article: Article, engagement_data: dict | None = None) -> SubagentResponse:  # noqa: C901 - candidate validation and atomic persistence stay together
     """Ask the LLM to extract trend memory from a completed article.
 
-    The model call is the slow part of publication, and it can take minutes
-    on a local model. Everything the proposal needs is therefore read out of
-    the database first and the transaction is ended, so that nothing holds a
-    lock while the model is thinking. The response is buffered in memory and
-    written in one short transaction once it is complete.
-
-    Args:
-        article: The completed article to extract memory from.
-        engagement_data: Optional dict with engagement metrics (e.g., newsletter_clicks, page_loads).
+    Reads proposal inputs and ends the database transaction before the slow
+    model call, then writes buffered results in one short transaction.
     """
     article_id = article.id
     final_article = article.final_article or ""
@@ -572,10 +569,9 @@ def propose_trend_memory(article: Article, engagement_data: dict | None = None) 
     except (ValueError, TypeError):
         research_brief = ""
 
-    # End the transaction before the model call. A read transaction in WAL
-    # mode does not block a writer, but a *write* transaction does, and the
-    # caller may well have one open. Ending it here means the request that
-    # follows cannot hold the database for as long as the model takes.
+    # End the transaction before the model call: a caller's write transaction
+    # holds a database lock through the model call, while a read transaction
+    # would not block writers in WAL mode.
     _release_transaction(article)
 
     engagement_info = ""
@@ -630,13 +626,11 @@ def propose_trend_memory(article: Article, engagement_data: dict | None = None) 
         )
         entries = result.entries
     except SoftTimeLimitExceeded:
-        # The task ran out of time. That is not a failure of the proposal,
-        # and it must not be swallowed: the task has to stop.
+        # A soft time limit must propagate so the task stops.
         raise
     except Exception as e:  # noqa: BLE001 - a missing memory must not break publication
-        # The provider can fail in a dozen ways -- a timeout, a rate limit,
-        # a refused request. None of them may stop an article that has
-        # already been published from being published.
+        # Provider failures (timeouts, rate limits) must not stop an
+        # already-published article from publishing.
         get_metrics().counter_inc("trend_memory.propose_failure", labels={"stage": "proposal"})
         logging.getLogger(__name__).warning(
             "propose_trend_memory failed for article %s: %s",
@@ -711,15 +705,8 @@ def propose_trend_memory(article: Article, engagement_data: dict | None = None) 
 def _release_transaction(article=None) -> None:
     """End the current transaction, keeping the session usable.
 
-    A commit on a session with nothing pending is the cheapest way to end a
-    transaction. A rollback is used if the commit fails, so that a broken
-    session does not poison the work that follows.
-
-    The session that is committed is the one the article is actually
-    attached to, not merely the ambient one. The transaction that holds the
-    write lock is the one that owns the pending write, and that is the
-    session that has to be ended -- committing a different session would
-    leave the lock held.
+    Commits the session the article is attached to, because that session owns
+    the pending write and its lock; falls back to rollback if commit fails.
     """
     from sqlalchemy.orm import Session, object_session
 
@@ -771,9 +758,9 @@ def _should_consolidate_topic(topic: str) -> bool:
 
 
 def consolidate_topic(topic: str) -> int:
-    """Consolidate low-importance entries for a topic when a high-importance entry arrives.
+    """Consolidate a topic's low-importance entries after a high-importance arrival.
 
-    Uses a single SQL UPDATE statement instead of Python iteration for efficiency.
+    Uses a single SQL UPDATE rather than Python iteration.
     """
     config = _get_config()
     if not _should_consolidate_topic(topic):
@@ -865,15 +852,7 @@ def purge_expired() -> int:
 
 
 def semantic_search_trends(query: str, limit: int = 10) -> list[dict]:
-    """Search trends semantically using embedding similarity.
-
-    Args:
-        query: The search query string.
-        limit: Maximum number of results to return.
-
-    Returns:
-        List of dicts with 'memory' (TrendMemory object) and 'similarity' score.
-    """
+    """Search trends by embedding similarity; returns dicts with memory and similarity."""
     query = (query or "").strip()[:512]
     limit = max(1, min(int(limit), 50))
     if not query:
@@ -891,7 +870,6 @@ def semantic_search_trends(query: str, limit: int = 10) -> list[dict]:
         return []
 
     _SEMANTIC_SEARCH_LIMIT = 500
-    thirty_days_ago = datetime.now(timezone.utc) - timedelta(days=30)
 
     tokens = [token for token in query.casefold().split() if len(token) > 2][:12]
     stmt = (
@@ -952,13 +930,7 @@ class MemorySummary:
 
 
 def memory_summary(*, recent: int = 5, topics: int = 6) -> MemorySummary:
-    """Return a compact summary of the trend memory.
-
-    The trend-memory admin page answers "what is in memory". This answers
-    "how much is in memory, how much of it matters, and which topics is it
-    about" -- the shape an operator wants on the dashboard, where the
-    memory feed itself would be too much detail.
-    """
+    """Return counts, top topics, and recent entries for the admin dashboard."""
     recent = max(1, min(recent, 50))
     topics = max(1, min(topics, 50))
 

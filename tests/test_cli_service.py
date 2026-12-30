@@ -37,7 +37,6 @@ def _parse_json_output(output: str) -> dict:
 
 
 def _make_mock_config(tmp_path: Path) -> MagicMock:
-    """Create a mock config pointing to tmp_path for state files."""
     mock_config = MagicMock()
     mock_config.paths.config_dir.path = tmp_path
     mock_config.paths.data_dir.path = tmp_path
@@ -618,11 +617,6 @@ class TestValidateUnitSpec:
         assert statuses["hardening_nonewprivileges"] == "WARN"
 
 
-# ---------------------------------------------------------------------------
-# Helper function tests
-# ---------------------------------------------------------------------------
-
-
 class TestRollbackInstall:
     def test_removes_installed_files(self, tmp_path):
         from ainews_cli.service.commands import _rollback_install
@@ -644,7 +638,6 @@ class TestRollbackInstall:
         missing = tmp_path / "nonexistent.service"
         state_path = tmp_path / "state.json"
 
-        # Should not raise
         _rollback_install([missing], state_path)
 
     def test_handles_mixed_existing_and_missing(self, tmp_path):
@@ -800,10 +793,8 @@ class TestGetComposeValidationChecks:
              patch("shutil.which", return_value="/usr/bin/docker"), \
              patch("subprocess.run", return_value=mock_result):
             mock_ctx.ensure_loaded.return_value = mock_config
-            # Create a compose file to be found
             (tmp_path / "compose.yml").write_text("services:\n  web:\n    image: nginx\n")
             checks = _get_compose_validation_checks()
-            # Should have at least one PASS check
             assert any(c["status"] == "PASS" for c in checks)
 
     def test_compose_validation_failure(self, tmp_path):
@@ -821,11 +812,6 @@ class TestGetComposeValidationChecks:
             assert any(c["status"] == "FAIL" for c in checks)
 
 
-# ---------------------------------------------------------------------------
-# Install sequence and rollback tests
-# ---------------------------------------------------------------------------
-
-
 class TestInstallSequence:
     def test_full_install_enable_start_flow(self, tmp_path):
         from typer.testing import CliRunner
@@ -834,9 +820,6 @@ class TestInstallSequence:
 
         runner = CliRunner()
         mock_config = _make_mock_config(tmp_path)
-        mock_result = MagicMock(returncode=0, stdout="", stderr="")
-        # Mock systemctl is-active to return "active"
-        mock_active = MagicMock(returncode=0, stdout="active\n", stderr="")
         with patch("ainews_cli.service.commands._ctx") as mock_ctx, \
              patch("ainews_cli.service.commands._build_unit_specs") as mock_build, \
              patch("ainews_cli.service.commands._check_systemctl", return_value=True), \
@@ -853,7 +836,6 @@ class TestInstallSequence:
                 app,
                 ["install", "--systemd", "--scope", "user", "--enable", "--start", "--force"],
             )
-            # Should succeed
             assert result.exit_code == 0
 
     def test_install_rollback_on_failure(self, tmp_path):
@@ -876,7 +858,6 @@ class TestInstallSequence:
             spec = _make_spec_for_install()
             mock_build.return_value = [spec]
             result = runner.invoke(app, ["install", "--systemd", "--scope", "user", "--force"])
-            # Should handle the error
             assert result.exit_code == 12 or "failed" in result.output.lower()
 
 
@@ -892,11 +873,6 @@ def _make_spec_for_install():
         no_new_privileges=True,
         private_tmp=True,
     )
-
-
-# ---------------------------------------------------------------------------
-# Deterministic logrotate rendering (golden test)
-# ---------------------------------------------------------------------------
 
 
 class TestDeterministicLogrotate:
@@ -919,7 +895,6 @@ class TestDeterministicLogrotate:
             postrotate="systemctl reload ainews-web.service 2>/dev/null || true",
         )
 
-        # Render multiple times and verify identical output
         results = [render_logrotate_rule(spec) for _ in range(5)]
         contents = [r.content for r in results]
         assert len(set(contents)) == 1, "Logrotate rendering is not deterministic"
@@ -934,7 +909,6 @@ class TestDeterministicLogrotate:
         )
         result = render_logrotate_rule(spec)
 
-        # Verify required directives are present
         assert "daily" in result.content
         assert "rotate 10" in result.content
         assert "compress" in result.content

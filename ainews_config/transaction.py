@@ -90,7 +90,7 @@ class ConfigTransaction:
     def _acquire_lock(self) -> None:
         self._lock_path.parent.mkdir(parents=True, exist_ok=True)
 
-        # If lock is stale, remove it before trying to acquire
+        # Clear a stale lock before acquiring.
         if self._lock_path.exists() and _is_lock_stale(self._lock_path):
             try:
                 self._lock_path.unlink()
@@ -106,7 +106,7 @@ class ConfigTransaction:
             raise TransactionError(
                 message="Could not acquire configuration lock",
                 code="LOCK_BUSY",
-            )
+            ) from None
 
     def _release_lock(self) -> None:
         if self._lock_fd is not None:
@@ -149,7 +149,7 @@ class ConfigTransaction:
                         message=f"YAML validation failed: {e}",
                         code="VALIDATION_FAILED",
                         partial_files=[path],
-                    )
+                    ) from e
 
         self._validate_cross_file_staged()
 
@@ -207,7 +207,7 @@ class ConfigTransaction:
             raise TransactionError(
                 message=f"Cross-file validation failed: {e}",
                 code="VALIDATION_FAILED",
-            )
+            ) from e
         finally:
             import shutil
 
@@ -237,7 +237,7 @@ class ConfigTransaction:
                     message=f"File was deleted externally since snapshot: {snap.path}",
                     code="EXTERNAL_MODIFICATION",
                     partial_files=[snap.path],
-                )
+                ) from None
 
     def _apply_and_snapshot(self) -> None:
         self._write_staging()
@@ -269,7 +269,7 @@ class ConfigTransaction:
                 message=f"Failed to apply changes: {e}",
                 code="APPLY_FAILED",
                 partial_files=applied_files,
-            )
+            ) from e
 
         self._create_rollback()
         _prune_old_rollbacks(self._backup_dir)
@@ -448,7 +448,7 @@ def restore_rollback(backup_dir: Path, transaction_id: str, paths: ResolvedPaths
         raise TransactionError(
             message="Could not acquire configuration lock for restore",
             code="LOCK_BUSY",
-        )
+        ) from None
 
     try:
         for file_hash in os.listdir(rollback_dir):
@@ -495,21 +495,18 @@ def _prune_old_rollbacks(backup_dir: Path, max_rollbacks: int = MAX_ROLLBACKS) -
 
 
 def _is_lock_stale(lock_path: Path) -> bool:
-    """Check if a lock file is held by a process that no longer exists."""
+    """Return True when a lock file is unheld or older than ten minutes."""
     try:
         fd = os.open(str(lock_path), os.O_RDONLY)
     except OSError:
         return False
     try:
-        # Try non-blocking lock; if it succeeds, lock is not held
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             fcntl.flock(fd, fcntl.LOCK_UN)
-            return False  # Lock acquired = not stale
+            return False
         except OSError:
-            # Lock is held. Check if the holding PID is alive.
-            # fcntl.flock doesn't expose the PID, so we use a heuristic:
-            # If the lock file is older than 10 minutes, consider it stale.
+            # flock exposes no holder PID, so fall back to file age.
             import time
             lock_age = time.time() - os.path.getmtime(lock_path)
             return lock_age > 600  # 10 minutes

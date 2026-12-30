@@ -1,17 +1,8 @@
-"""Static asset fingerprinting for the service worker cache version.
+"""Fingerprint static assets for the service-worker cache name.
 
-The service worker serves ``/static/`` assets cache-first. A cache-first
-strategy without a version bump pins clients to whatever assets they happened
-to fetch first, so a CSS or JS change never reaches an already-visited
-browser. The cache name therefore has to change whenever the shipped assets
-change.
-
-This module computes a short digest over the contents of the static tree. The
-digest is injected into the service worker script at request time
-(``routes.public.feeds.service_worker``), which makes the worker script itself
-change whenever the assets change. The browser then sees a byte-different
-worker script, installs the new worker, and the new worker purges the stale
-cache on activation.
+A cache-first worker pins clients unless its script changes when assets do;
+this digest is injected into the worker at request time so the browser
+installs a new worker that purges the stale cache.
 """
 
 from __future__ import annotations
@@ -36,7 +27,6 @@ _HASHED_SUFFIXES = (".css", ".js", ".svg", ".png", ".woff", ".woff2", ".webmanif
 
 
 def _static_root() -> Path:
-    """Return the Flask static folder path."""
     from flask import current_app
 
     static_folder = current_app.static_folder
@@ -95,7 +85,7 @@ class _VersionCache:
             logger.exception("Failed to compute the static asset fingerprint")
             if self._value is not None:
                 return self._value
-            # Fall back to the process start time so the cache still rotates.
+            # Fall back to the process id so the cache key is stable until restart.
             value = hashlib.sha256(str(os.getpid()).encode()).hexdigest()[:16]
         self._value = value
         self._computed_at = now

@@ -6,8 +6,6 @@ import pytest
 
 
 class TestHybridSearchProviderMethods:
-    """Tests for HybridSearchProvider methods."""
-
     def test_search_delegates_to_fts_provider(self):
         from services.search.hybrid import HybridSearchProvider
 
@@ -32,8 +30,6 @@ class TestHybridSearchProviderMethods:
 
 
 class TestSearchResultItem:
-    """Tests for SearchResultItem dataclass."""
-
     def test_search_result_item_creation(self):
         from services.search.hybrid import SearchResultItem
 
@@ -50,8 +46,6 @@ class TestSearchResultItem:
 
 
 class TestSearchPage:
-    """Tests for SearchPage model."""
-
     def test_search_page_default_vector_available(self):
         from services.search.hybrid import SearchPage, SearchResultItem
 
@@ -90,8 +84,6 @@ class TestSearchPage:
 
 
 class TestCosineSimilarity:
-    """Tests for cosine_similarity utility."""
-
     def test_cosine_similarity_identical_vectors(self):
         from services.search.hybrid import cosine_similarity
 
@@ -123,8 +115,6 @@ class TestCosineSimilarity:
 
 
 class TestReciprocalRankFusion:
-    """Tests for reciprocal_rank_fusion utility."""
-
     def test_rrf_empty_lists(self):
         from services.search.hybrid import reciprocal_rank_fusion
 
@@ -155,8 +145,6 @@ class TestReciprocalRankFusion:
 
 
 class TestSearchArticlesFunction:
-    """Tests for search_articles function using mocks."""
-
     @patch("services.search.hybrid.SENTENCE_TRANSFORMERS_AVAILABLE", False)
     @patch("services.search.hybrid.get_db_search_provider")
     def test_fts_mode_returns_fallback(self, mock_get_provider):

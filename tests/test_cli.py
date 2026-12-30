@@ -46,11 +46,10 @@ def _make_resolved_paths(tmp_path: Path) -> Any:
 
 
 def _setup_config_files(tmp_path: Path) -> None:
-    """Write schema-valid config fixtures.
+    """Write config fixtures matching the engine's schema.
 
-    The shapes below mirror what the config engine validates: providers are
-    an ID-keyed mapping, topics live under a ``topics:`` key, and sources use
-    the ``sources:`` list wrapper.
+    Providers are an ID-keyed mapping, topics live under ``topics:``, and
+    sources use the ``sources:`` list wrapper.
     """
     (tmp_path / ".env").write_text("SECRET_KEY=test-secret\n")
     (tmp_path / "providers.yaml").write_text(
@@ -77,11 +76,8 @@ def _setup_config_files(tmp_path: Path) -> None:
 def _fixture_env(tmp_path: Path) -> dict[str, str]:
     """Pin every resolved config path to the fixture directory.
 
-    In development mode the CLI resolves config files from the repository
-    checkout, so a test that only overrides ``HOME`` still reads the
-    developer's live ``providers.yaml``/``pipeline.yaml``. Pinning the
-    documented ``AINEWS_*`` path overrides keeps these tests hermetic and
-    independent of whatever the working tree happens to contain.
+    Development mode otherwise resolves the repository checkout's live
+    ``providers.yaml``/``pipeline.yaml``.
     """
     return {
         "HOME": str(tmp_path),
@@ -159,10 +155,8 @@ class TestConfigCheck:
 class TestPathEnvOverrides:
     """The CLI must honour the documented ``AINEWS_*`` path overrides.
 
-    ``docs/configuration.md`` documents these variables as the second
-    precedence step, below explicit flags and above the platform default.
-    Without them the CLI silently ignored the operator's configuration and
-    read the repository checkout instead.
+    ``docs/configuration.md`` places them below explicit flags and above the
+    platform default.
     """
 
     def test_providers_file_override_is_honoured(self, tmp_path):
@@ -438,6 +432,18 @@ class TestOutputFormatter:
         data = json.loads(captured.out)
         assert len(data["diagnostics"]) == 1
         assert data["diagnostics"][0]["code"] == "E1"
+
+
+class TestCommandRegistration:
+    def test_commands_are_registered_once(self):
+        from collections import Counter
+
+        names = [
+            command.name or getattr(command.callback, "__name__", None)
+            for command in app.registered_commands
+        ]
+        duplicates = [name for name, count in Counter(names).items() if count > 1]
+        assert duplicates == []
 
 
 class TestDunderMain:

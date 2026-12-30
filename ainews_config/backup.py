@@ -319,7 +319,7 @@ def _acquire_lock(lock_path: Path) -> int:
         raise BackupError(
             message="Could not acquire backup lock",
             code="LOCK_BUSY",
-        )
+        ) from None
     return fd
 
 
@@ -922,11 +922,7 @@ def _check_provider_references(
 def _verify_secret_permissions(
     backup_dir: Path, manifest: BackupManifest
 ) -> VerifyResult | None:
-    """Verify that .env file in config tarball has restrictive permissions.
-
-    Extracts .env to a temporary directory and checks that it has 0o600
-    permissions (owner read/write only). This is a non-mutating check.
-    """
+    """Verify the .env member of the config tarball has 0o600 permissions."""
     config_section = next(
         (s for s in manifest.sections if s.name == _CONFIG_SECTION_NAME),
         None,
@@ -1572,7 +1568,7 @@ def plan_restore(
             "providers.yaml and pipeline.yaml may contain API keys",
         ])
         permissions_impact.extend([
-            f"Config files will be set to 0o600 permissions",
+            "Config files will be set to 0o600 permissions",
         ])
 
     if _DATABASE_SECTION_NAME in sections:
@@ -1626,10 +1622,7 @@ def _stage_sections(
 
 
 def _validate_staged_config(staging_dir: Path) -> None:
-    """Validate staged config files before applying to live paths.
-
-    Raises RestoreError if staged files are invalid.
-    """
+    """Validate staged config files, raising RestoreError when invalid."""
     config_staging = staging_dir / "config"
     if not config_staging.exists():
         return
@@ -1672,10 +1665,7 @@ def _validate_staged_config(staging_dir: Path) -> None:
 
 
 def _validate_staged_database(staging_dir: Path) -> None:
-    """Validate staged SQLite database before applying to live paths.
-
-    Raises RestoreError if database is corrupt.
-    """
+    """Validate staged SQLite database, raising RestoreError when corrupt."""
     db_path = staging_dir / "database.sqlite"
     if not db_path.exists():
         return

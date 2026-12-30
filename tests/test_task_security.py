@@ -4,10 +4,7 @@ from unittest.mock import patch
 
 
 class TestTaskSigning:
-    """Tests for task HMAC signing and verification."""
-
     def test_sign_task_creates_valid_signature(self, app):
-        """Task signature should create a dictionary with signature."""
         from services.task_security import sign_task
 
         with app.app_context():
@@ -17,7 +14,6 @@ class TestTaskSigning:
             assert "_signature" in sig
 
     def test_verify_task_returns_bool(self, app):
-        """verify_task should return a boolean."""
         from services.task_security import verify_task
 
         with app.app_context():
@@ -25,7 +21,6 @@ class TestTaskSigning:
             assert isinstance(result, bool)
 
     def test_get_signed_kwargs_adds_signature(self, app):
-        """get_signed_kwargs should add signature to kwargs."""
         from services.task_security import get_signed_kwargs
 
         with app.app_context():
@@ -35,7 +30,6 @@ class TestTaskSigning:
             assert "task_name" in result
 
     def test_verify_task_accepts_valid_signature(self, app):
-        """verify_task should return True for a valid HMAC signature when secret is configured."""
         from services.task_security import sign_task, verify_task
 
         with app.app_context():
@@ -50,7 +44,6 @@ class TestTaskSigning:
             assert result is True
 
     def test_verify_task_rejects_tampered_signature(self, app):
-        """verify_task should return False when signature is tampered."""
         from services.task_security import sign_task, verify_task
 
         with app.app_context():
@@ -65,7 +58,6 @@ class TestTaskSigning:
             assert result is False
 
     def test_verify_task_fails_closed_on_missing_secret(self, app):
-        """verify_task should return False (fail-closed) when CELERY_TASK_SECRET is not configured."""
         from services.task_security import verify_task
 
         with app.app_context():
@@ -74,7 +66,6 @@ class TestTaskSigning:
                 assert result is False
 
     def test_verify_task_allows_internal_call(self, app):
-        """verify_task should return True when no signature is present (internal .s() call)."""
         from services.task_security import verify_task
 
         with app.app_context():
@@ -82,7 +73,6 @@ class TestTaskSigning:
             assert result is True
 
     def test_verify_task_rejects_wrong_task_name(self, app):
-        """verify_task should return False when task name doesn't match."""
         from services.task_security import sign_task, verify_task
 
         with app.app_context():
@@ -94,7 +84,6 @@ class TestTaskSigning:
             assert result is False
 
     def test_sign_task_no_secret_returns_task_name_only(self, app):
-        """sign_task should return only task_name when no secret is configured."""
         from services.task_security import sign_task
 
         with app.app_context():
@@ -104,7 +93,6 @@ class TestTaskSigning:
                 assert "_signature" not in result
 
     def test_signature_payload_excludes_signature_key(self, app):
-        """_build_signature_payload should exclude _signature from kwargs to prevent signature farming."""
         from services.task_security import _build_signature_payload
 
         with app.app_context():
@@ -113,7 +101,6 @@ class TestTaskSigning:
             assert payload1 == payload2, "_signature should be excluded from payload"
 
     def test_signature_consistency_across_calls(self, app):
-        """Multiple sign calls with same inputs should produce same signature."""
         from services.task_security import sign_task
 
         with app.app_context():
@@ -123,7 +110,6 @@ class TestTaskSigning:
             assert sig1["_signature"] == sig2["_signature"]
 
     def test_verify_task_rejects_modified_kwargs(self, app):
-        """verify_task should return False when kwargs are modified after signing."""
         from services.task_security import sign_task, verify_task
 
         with app.app_context():

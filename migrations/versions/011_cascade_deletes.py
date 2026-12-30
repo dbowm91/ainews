@@ -19,9 +19,6 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    # FK-level CASCADE not supported via ALTER TABLE in SQLite.
-    # SQLAlchemy model-level cascade="all, delete-orphan" handles this
-    # at the application level. New databases get FK CASCADE from model defs.
     pass
 
 

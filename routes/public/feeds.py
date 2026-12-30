@@ -45,18 +45,13 @@ def offline() -> Response:
 def service_worker() -> Response:
     """Serve the service worker from the site root.
 
-    The worker precaches ``/`` and ``/offline/`` and intercepts navigation
-    requests, so its scope has to cover the whole site. A worker script
-    served from ``/static/`` may only claim the ``/static/`` scope, so the
-    script is served from the root instead and ``Service-Worker-Allowed`` is
-    set explicitly.
+    The worker intercepts navigations and precaches ``/`` and ``/offline/``, so
+    its scope must cover the site; a worker served from ``/static/`` could only
+    claim that scope. ``Service-Worker-Allowed: /`` widens it explicitly.
 
-    The worker's cache name is derived from ``self.__SW_VERSION``. That value
-    is injected here from a fingerprint of the shipped static assets, so the
-    worker script itself changes whenever the assets change. The browser then
-    installs the new worker, and the new worker purges the stale cache on
-    activation. Without this the worker pins every returning visitor to the
-    assets they first loaded and CSS/JS changes never reach the browser.
+    ``self.__SW_VERSION`` is injected from the shipped static asset fingerprint,
+    so the script changes on deploy and the new worker purges the stale cache
+    on activation.
     """
     from flask import Response, current_app
 

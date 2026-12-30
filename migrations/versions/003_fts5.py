@@ -18,8 +18,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    # Create FTS5 virtual table using external content mode.
-    # content=articles means FTS5 stores no data itself; it reads from articles.
+    # External-content FTS5 table: stores no data, reads from articles.
     op.execute("""
         CREATE VIRTUAL TABLE articles_fts USING fts5(
             headline,
@@ -31,7 +30,6 @@ def upgrade() -> None:
         )
     """)
 
-    # Populate from existing articles
     op.execute("""
         INSERT INTO articles_fts(rowid, headline, tldr, body)
         SELECT a.id,
@@ -43,7 +41,7 @@ def upgrade() -> None:
           AND a.final_article IS NOT NULL
     """)
 
-    # Also index articles that have been drafted but not yet edited
+    # Drafts not yet edited are indexed from draft_article.
     op.execute("""
         INSERT INTO articles_fts(rowid, headline, tldr, body)
         SELECT a.id,
@@ -56,7 +54,6 @@ def upgrade() -> None:
           AND a.id NOT IN (SELECT rowid FROM articles_fts)
     """)
 
-    # Trigger: insert into FTS when new article is created or finalized
     op.execute("""
         CREATE TRIGGER articles_ai AFTER INSERT ON articles BEGIN
             INSERT INTO articles_fts(rowid, headline, tldr, body)
@@ -71,7 +68,6 @@ def upgrade() -> None:
         END
     """)
 
-    # Trigger: update FTS when article changes
     op.execute("""
         CREATE TRIGGER articles_au AFTER UPDATE ON articles BEGIN
             INSERT INTO articles_fts(articles_fts, rowid, headline, tldr, body)
@@ -88,7 +84,6 @@ def upgrade() -> None:
         END
     """)
 
-    # Trigger: remove from FTS when article is deleted
     op.execute("""
         CREATE TRIGGER articles_ad AFTER DELETE ON articles BEGIN
             INSERT INTO articles_fts(articles_fts, rowid, headline, tldr, body)

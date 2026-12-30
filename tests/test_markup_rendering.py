@@ -1,14 +1,7 @@
-"""Tests for the article markup rendering and sanitization.
+"""Tests for article markup rendering and sanitization.
 
-The condensed article is authored by a language model as Markdown (or as
-HTML, depending on the model). It has to reach the reader as structured,
-safe HTML:
-
-* Markdown that is emitted as plain text shows the reader literal ``**bold**``
-  and ``### heading`` markers.
-* An HTML body sanitized with a tag allowlist that omits block level
-  elements loses its paragraph structure, and every paragraph is welded into
-  one unreadable wall of text.
+The condensed body is authored as Markdown or HTML and must reach the reader
+as structured, safe HTML.
 """
 
 from __future__ import annotations
@@ -64,7 +57,6 @@ class TestRenderBody:
         assert html.count("<p>") == 2
 
     def test_html_body_keeps_its_paragraphs(self):
-        """An HTML body must not lose its paragraph structure."""
         html = render_body("<p>First.</p><p>Second.</p>")
         assert "<p>First.</p>" in html
         assert "<p>Second.</p>" in html
@@ -83,7 +75,6 @@ class TestRenderBody:
         assert "javascript:" not in html
 
     def test_wall_of_text_is_split_into_paragraphs(self):
-        """A single unbroken run has to become readable paragraphs."""
         blob = (
             "The AI boom has led to a surge in energy demand across the country. "
             "Critics say this is a stress test on the grid. "
@@ -138,8 +129,7 @@ class TestLooksLikeHtml:
 class TestSanitizeFinalArticle:
     """The stored body must keep its block structure.
 
-    The previous allowlist (a, b, i, ul, li) dropped ``<p>``, so an HTML
-    body was flattened into one wall of text before it was ever stored.
+    The sanitizer allowlist includes block-level elements such as ``<p>``.
     """
 
     def test_paragraphs_survive_sanitization(self):
@@ -168,11 +158,7 @@ class TestSanitizeFinalArticle:
 
 
 class TestFallbackArticle:
-    """A degraded article has no model structure, so the body is built.
-
-    The raw extracted text is used as the body, and it is paragraphised
-    first: scraped text often arrives as one uninterrupted run.
-    """
+    """A degraded article builds its body from paragraphised extracted text."""
 
     def test_body_is_paragraphised(self):
         from services.article_fallback import build_fallback_article_json

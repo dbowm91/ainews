@@ -21,7 +21,9 @@ class FakeBackend:
         sample_rate, seconds = 24_000, min(max(len(text) / 90, 0.2), 4.0)
         out = BytesIO()
         with wave.open(out, "wb") as wav:
-            wav.setnchannels(1); wav.setsampwidth(2); wav.setframerate(sample_rate)
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(sample_rate)
             frames = bytearray()
             for index in range(int(sample_rate * seconds)):
                 value = int(5000 * math.sin(2 * math.pi * (180 + seed % 100) * index / sample_rate))

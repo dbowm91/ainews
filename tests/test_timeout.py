@@ -8,7 +8,6 @@ from services.timeout import OperationTimeoutError, TimeoutBudget, timeout
 
 
 class TestTimeoutDecorator:
-    """Tests for the @timeout decorator."""
 
     def test_returns_result_before_timeout(self):
         @timeout(5, operation="fast_op")
@@ -64,7 +63,6 @@ class TestTimeoutDecorator:
 
 
 class TestTimeoutBudget:
-    """Tests for TimeoutBudget."""
 
     def test_remaining_decreases(self):
         budget = TimeoutBudget(total=10)
@@ -88,4 +86,4 @@ class TestTimeoutBudget:
 
     def test_check_passes_when_not_expired(self):
         budget = TimeoutBudget(total=60)
-        budget.check("test_op")  # Should not raise
+        budget.check("test_op")

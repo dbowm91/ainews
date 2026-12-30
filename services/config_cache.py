@@ -56,10 +56,9 @@ def _deserialize(raw: str) -> Any:
 
 
 def _import_class(dotted_path: str) -> type:
-    """Import a class from a dotted module path like 'schemas.topic.TopicsConfig'.
+    """Import a BaseModel class from a schemas.* path; reject other paths.
 
-    Only classes from schemas.* modules are permitted. Raises ValueError
-    for any other path to prevent arbitrary module imports from Redis data.
+    The allowlist prevents arbitrary module imports from Redis data.
     """
     if not dotted_path.startswith("schemas."):
         raise ValueError(f"Class path not in allowlist: {dotted_path}")
@@ -269,15 +268,7 @@ class ConfigCache:
 
 
 def get_config_cache() -> ConfigCache:
-    """Get or create the singleton ConfigCache instance (thread-safe).
-
-    Uses a separate Redis DB (configurable via CONFIG_CACHE_REDIS_DB env var,
-    defaults to db 1) to isolate API keys and config data from general cache
-    data. Requires a dedicated Redis instance - do not use with shared connection.
-
-    Note: CONFIG_CACHE_REDIS_DB must point to a dedicated Redis instance, not
-    the shared Celery broker, since this creates its own connection pool.
-    """
+    """Return the ConfigCache singleton backed by its own Redis connection pool."""
     global _cache_instance
     if _cache_instance is not None:
         return _cache_instance

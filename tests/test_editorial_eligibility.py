@@ -93,7 +93,7 @@ def test_degraded_article_keeps_diagnostic_but_is_publishable(app):
     ],
 )
 def test_synthetic_editorial_publication_matrix(app, case, expected_reason, monkeypatch):
-    """Replay core E06 cases using synthetic metadata and exact artifact digests."""
+    """Every synthetic case stays eligible and surfaces its expected diagnostic."""
     from types import SimpleNamespace
 
     from services.editorial_eligibility import evaluate_article

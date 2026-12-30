@@ -4,8 +4,6 @@ import pytest
 
 
 class TestHandleStageFailure:
-    """Test the _handle_stage_failure function."""
-
     @pytest.fixture(autouse=True)
     def _mock_redis(self):
         with patch("services.pipeline_failure._track_stage_failure", return_value=0):
@@ -122,7 +120,6 @@ class TestRetryStuck:
 
     @pytest.fixture(autouse=True)
     def mock_article_query(self):
-        """Fixture that patches the Article model with a mock query chain."""
         mock_query = MagicMock()
 
         with patch("tasks.retry.Article") as MockArticle:
@@ -140,7 +137,6 @@ class TestRetryStuck:
     def test_degrades_articles_over_max_retries(
         self, app, mock_celery_tasks, mock_article_query
     ):
-        """Articles with retry_count >= MAX_STAGE_RETRIES should be degraded."""
         from services.pipeline_failure import _get_max_stage_retries
         from tasks.retry import retry_stuck
 
@@ -161,7 +157,6 @@ class TestRetryStuck:
         assert result["retried"] == 0
 
     def test_retries_articles_under_max(self, app, mock_celery_tasks, mock_article_query):
-        """Articles with retry_count < MAX_STAGE_RETRIES should be retried."""
         from tasks.retry import retry_stuck
 
         MockArticle, mock_query = mock_article_query
@@ -187,9 +182,8 @@ class TestRetryStuck:
     def test_sweep_survives_naive_timestamps(self, app, mock_celery_tasks, mock_article_query):
         """The whole sweep must complete when the DB returns naive timestamps.
 
-        SQLite returns naive datetimes for timezone-less ``DateTime`` columns.
-        The previous implementation subtracted that naive value from an aware
-        ``now`` and raised ``TypeError``, aborting the entire sweep.
+        SQLite returns naive datetimes for timezone-less ``DateTime`` columns;
+        subtracting one from an aware ``now`` raises ``TypeError``.
         """
         from datetime import datetime, timedelta, timezone
 
@@ -220,10 +214,8 @@ class TestStuckArticleTimezoneHandling:
     """Classification must survive the naive datetimes SQLite returns.
 
     ``Article.updated_at`` is a timezone-less ``DateTime`` column, so SQLite
-    hands it back naive even though the default writes an aware UTC value.
-    Subtracting it from an aware ``now`` raises
-    ``TypeError: can't subtract offset-naive and offset-aware datetimes`` and
-    aborts the whole ``retry_stuck`` sweep.
+    returns naive values even when the default writes aware UTC. Subtracting
+    one from an aware ``now`` raises ``TypeError`` and aborts the sweep.
     """
 
     @staticmethod
@@ -236,7 +228,6 @@ class TestStuckArticleTimezoneHandling:
         return article
 
     def test_naive_updated_at_does_not_raise(self):
-        """A naive updated_at must not raise a TypeError."""
         from datetime import datetime, timedelta, timezone
 
         from tasks.retry import _classify_stuck_article
@@ -249,7 +240,6 @@ class TestStuckArticleTimezoneHandling:
         assert classification == "retry"
 
     def test_naive_updated_at_is_treated_as_utc(self):
-        """A naive updated_at must be interpreted as UTC, not local time."""
         from datetime import datetime, timedelta, timezone
 
         from tasks.retry import _classify_stuck_article
@@ -263,7 +253,6 @@ class TestStuckArticleTimezoneHandling:
         assert classification == "retry"
 
     def test_aware_updated_at_still_classifies(self):
-        """An aware updated_at must keep the previous behaviour."""
         from datetime import datetime, timedelta, timezone
 
         from tasks.retry import _classify_stuck_article
@@ -276,7 +265,6 @@ class TestStuckArticleTimezoneHandling:
         assert classification == "retry"
 
     def test_naive_updated_at_beyond_threshold_dead_letters(self):
-        """A naive updated_at beyond the threshold must dead-letter."""
         from datetime import datetime, timedelta, timezone
 
         from services.config_unified import get_stuck_threshold_minutes
@@ -291,7 +279,6 @@ class TestStuckArticleTimezoneHandling:
         assert classification == "dead_letter"
 
     def test_missing_updated_at_defaults_to_retry(self):
-        """A missing updated_at must not raise; the article is simply retried."""
         from datetime import datetime, timezone
 
         from tasks.retry import _classify_stuck_article
@@ -307,7 +294,6 @@ class TestRetryBudget:
     """Test global retry budget prevents infinite retries."""
 
     def test_increments_total_retries(self, app):
-        """_handle_stage_failure should increment total_retries."""
         from models import Article
         from tasks.pipeline import _handle_stage_failure
 
@@ -324,7 +310,6 @@ class TestRetryBudget:
         assert result is False
 
     def test_fails_article_on_budget_exceeded(self, app):
-        """When total_retries >= MAX_TOTAL_RETRIES, article should be marked failed."""
         from constants import MAX_TOTAL_RETRIES
         from models import Article
         from tasks.pipeline import _handle_stage_failure
@@ -342,7 +327,6 @@ class TestRetryBudget:
         assert result is True
 
     def test_total_retries_accumulates_across_stages(self, app):
-        """Total retries should accumulate across different stages."""
         from models import Article
         from tasks.pipeline import _handle_stage_failure
 

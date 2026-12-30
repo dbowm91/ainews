@@ -106,7 +106,7 @@ def interactive_password_entry(prompt: str = "Admin password: ") -> str:
             password = getpass.getpass(prompt=prompt)
         except (EOFError, KeyboardInterrupt):
             print()
-            raise SystemExit(1)
+            raise SystemExit(1) from None
 
         violations = validate_admin_password(password)
         if violations:
@@ -118,7 +118,7 @@ def interactive_password_entry(prompt: str = "Admin password: ") -> str:
             confirm = getpass.getpass(prompt="Confirm password: ")
         except (EOFError, KeyboardInterrupt):
             print()
-            raise SystemExit(1)
+            raise SystemExit(1) from None
 
         if password != confirm:
             print("  Passwords do not match.", flush=True)

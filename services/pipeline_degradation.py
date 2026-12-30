@@ -223,20 +223,10 @@ def _degrade_and_advance(article, failed_stage: str, run_id=None):
 
 
 def post_finalize_article(article, run_id=None, published_at=None):
-    """Post-finalize article: published_at, trend memory, webhooks, SLA metrics, embeddings.
+    """Claim publication atomically, then run post-publication side effects.
 
-    The publication is committed **before** any of the slow work starts.
-
-    The trend memory proposal is an LLM request, and a local model can take
-    minutes to answer it. If the write transaction were still open when that
-    request went out, the database would be locked for the whole of it: every
-    other writer would block, and a task killed by its own time limit would
-    leave the lock held behind it. Committing the publication first means
-    the lock is released before the model is asked anything, so the request
-    can take as long as it needs.
-
-    Everything below the commit is a side effect of the publication. None of
-    it can hold the database, and none of it can unpublish the article.
+    The publication commits before slow work such as the trend-memory LLM call
+    so the write lock is released; later failures never unpublish the article.
     """
     from extensions import db
     from models import Article
@@ -341,13 +331,7 @@ def post_finalize_article(article, run_id=None, published_at=None):
 
 
 def _dispatch_trend_memory(article) -> None:
-    """Ask for trend memory, out of band.
-
-    The proposal runs in its own task so that the publication does not wait
-    for the model. The task reads what it needs, ends its transaction, waits
-    for the answer with no lock held, and writes the result in one short
-    transaction once the answer is complete.
-    """
+    """Enqueue the trend-memory proposal task; it waits for the model unlocked."""
     from extensions import db
     from models import ArticleMetric
 

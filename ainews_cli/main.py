@@ -645,9 +645,6 @@ _register_topic_commands(app, _ctx, _out)
 from ainews_cli.pipeline.commands import register_commands as _register_pipeline_commands  # noqa: E402
 _register_pipeline_commands(app, _ctx, _out)
 
-from ainews_cli.sources.commands import register_commands as _register_source_commands  # noqa: E402
-_register_source_commands(app, _ctx, _out)
-
 
 @app.command()
 def doctor(
@@ -685,10 +682,9 @@ def _update_env_key(env_lines: list[str], env_key: str, env_val: str) -> list[st
 
 def _write_rotation_to_env(updates: dict[str, str], out: OutputFormatter) -> None:
     """Write rotation updates to .env file."""
-    from ainews_config import resolve_paths, load_all_configs, transaction
+    from ainews_config import resolve_paths, transaction
     from ainews_cli.context import path_env_overrides
     config_paths = resolve_paths(env_overrides=path_env_overrides())
-    config = load_all_configs(config_paths)
     env_path = config_paths.env_file.path
     env_lines: list[str] = []
     if env_path.exists():

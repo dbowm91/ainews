@@ -14,7 +14,6 @@ from ainews_config.validation import validate_cross_file
 
 
 def _explicit_paths(tmp_path: Path) -> dict[str, Path | None]:
-    """Build explicit_paths dict for load_config_for_app."""
     return {
         "env_file": tmp_path / ".env",
         "providers_file": tmp_path / "providers.yaml",
@@ -25,7 +24,6 @@ def _explicit_paths(tmp_path: Path) -> dict[str, Path | None]:
 
 
 def _write_minimal_configs(tmp_path: Path, **overrides: str) -> None:
-    """Write minimal valid config files to tmp_path."""
     (tmp_path / ".env").write_text(
         overrides.get("env", "SECRET_KEY=test-secret-key-at-least-32-chars\n")
     )
@@ -66,7 +64,6 @@ def _providers_dict_to_list(providers_cfg: dict) -> list[dict]:
 
 
 def _validation_for_config(config: EffectiveConfiguration):
-    """Run validate_cross_file on a loaded EffectiveConfiguration."""
     providers_list = _providers_dict_to_list(config.providers)
     return validate_cross_file(
         {

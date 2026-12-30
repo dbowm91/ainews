@@ -27,4 +27,3 @@ def downgrade():
     op.drop_index('ix_subscriber_newsletter_type')
     op.drop_index('ix_source_source_type')
     op.drop_index('ix_source_active')
-    op.drop_index('ix_webhook_active')

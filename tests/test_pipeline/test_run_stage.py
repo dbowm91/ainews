@@ -4,8 +4,6 @@ import pytest
 
 
 class TestRunStage:
-    """Test run_stage lifecycle management."""
-
     @pytest.fixture
     def mock_run_stage_deps(self):
         """Set up common mocks for run_stage tests with automatic cleanup."""
@@ -250,7 +248,6 @@ class TestRunStage:
         limiter.release.assert_called_once()
 
     def test_skips_when_disabled(self, mock_run_stage_deps):
-        """When stage is disabled, run_stage skips to next stage."""
         from tasks.pipeline import run_stage
 
         mocks = mock_run_stage_deps
@@ -269,7 +266,6 @@ class TestRunStage:
         work_fn.assert_not_called()
 
     def test_retries_when_limiter_denies(self, mock_run_stage_deps):
-        """When limiter.acquire returns False, run_stage raises task retry."""
         from tasks.pipeline import run_stage
 
         mocks = mock_run_stage_deps
@@ -307,7 +303,6 @@ class TestRunStage:
         work_fn.assert_not_called()
 
     def test_skips_when_stage_locked(self, mock_run_stage_deps):
-        """When stage lock is held by another task, run_stage returns skipped."""
         from tasks.pipeline import run_stage
 
         mocks = mock_run_stage_deps
@@ -401,7 +396,6 @@ class TestRunStage:
         mock_script.assert_called_once()
 
     def test_releases_limiter_when_lock_fails(self, mock_run_stage_deps):
-        """When limiter succeeds but lock fails, limiter.release() must be called."""
         from tasks.pipeline import run_stage
 
         mocks = mock_run_stage_deps

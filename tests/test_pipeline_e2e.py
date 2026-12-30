@@ -24,10 +24,7 @@ def test_pipeline_completion_budgets_support_structured_output():
 
 @pytest.mark.timeout(60)
 class TestPipelineEndToEnd:
-    """Test full pipeline: pending -> researching -> writing -> editing -> done."""
-
     def _mock_run_stage_deps(self):
-        """Set up common mocks for all run_stage calls."""
         patches = {
             "get_role_config": patch("schemas.pipeline.get_role_config"),
             "get_provider_chain": patch("tasks.pipeline.get_provider_chain"),
@@ -41,7 +38,6 @@ class TestPipelineEndToEnd:
         for name, p in patches.items():
             mocks[name] = p.start()
 
-        # Mock get_config_with_default to return appropriate values
         def _config_side_effect(key, default):
             config_values = {
                 "MAX_STAGE_RETRIES": 3,
@@ -70,7 +66,6 @@ class TestPipelineEndToEnd:
         return PatchesContext(patches, mocks)
 
     def _configure_rc(self, mocks, enabled=True, provider="ollama"):
-        """Configure a standard RoleConfig mock."""
         rc = MagicMock()
         rc.enabled = enabled
         rc.provider = provider
@@ -80,14 +75,12 @@ class TestPipelineEndToEnd:
         return rc
 
     def _configure_limiter(self, mocks):
-        """Configure limiter mock to allow execution."""
         limiter = MagicMock()
         limiter.acquire.return_value = True
         mocks["get_limiter"].return_value = limiter
         return limiter
 
     def _configure_redis(self, mocks):
-        """Configure Redis mock for stage locking."""
         redis_mock = MagicMock()
         redis_mock.set.return_value = True
         redis_mock.get.return_value = b"task-e2e"
@@ -96,13 +89,11 @@ class TestPipelineEndToEnd:
         return redis_mock
 
     def test_full_pipeline_select_through_edit(self, app, create_article):
-        """Article progresses through all stages: select -> research -> write -> edit -> done."""
         with self._mock_run_stage_deps() as (patches, mocks):
             self._configure_rc(mocks)
             self._configure_limiter(mocks)
             self._configure_redis(mocks)
 
-            # Mock provider chain to return a mock provider
             mock_provider = MagicMock()
             mocks["get_provider_chain"].return_value = [
                 (mock_provider, "qwen3:8b", 2048, "ollama"),
@@ -198,13 +189,11 @@ class TestPipelineEndToEnd:
                     assert article.retry_count == 0
 
     def test_pipeline_degrades_on_max_retries(self, app, create_article):
-        """Article degrades to next stage after MAX_STAGE_RETRIES failures."""
         with self._mock_run_stage_deps() as (patches, mocks):
             self._configure_rc(mocks)
             self._configure_limiter(mocks)
             self._configure_redis(mocks)
 
-            # Mock provider chain
             mock_provider = MagicMock()
             mocks["get_provider_chain"].return_value = [
                 (mock_provider, "qwen3:8b", 2048, "ollama"),
@@ -230,21 +219,17 @@ class TestPipelineEndToEnd:
                     article = db.session.get(Article, article_id)
                     assert article.pipeline_status == "researching"
 
-                # After max retries, should degrade to next stage
                 _handle_stage_failure(article, "research", Exception("fail"))
                 article = db.session.get(Article, article_id)
-                # Should now be in writing stage (degraded from researching)
                 assert article.pipeline_status == "writing"
                 assert article.retry_count == 0
 
     def test_pipeline_fails_on_global_budget(self, app, create_article):
-        """Article marked failed when total_retries exceeds MAX_TOTAL_RETRIES."""
         with self._mock_run_stage_deps() as (patches, mocks):
             self._configure_rc(mocks)
             self._configure_limiter(mocks)
             self._configure_redis(mocks)
 
-            # Mock provider chain
             mock_provider = MagicMock()
             mocks["get_provider_chain"].return_value = [
                 (mock_provider, "qwen3:8b", 2048, "ollama"),
@@ -271,7 +256,6 @@ class TestPipelineEndToEnd:
                 assert article.pipeline_status == "failed"
 
     def test_stage_lock_prevents_duplicate_processing(self, app, create_article):
-        """When stage lock is held by another task, run_stage returns skipped."""
         with self._mock_run_stage_deps() as (patches, mocks):
             self._configure_rc(mocks)
             self._configure_limiter(mocks)

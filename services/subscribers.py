@@ -7,11 +7,7 @@ from services.config_utils import get_config_with_default
 
 
 def get_subscriber_stats(db) -> tuple[int, dict, int]:
-    """Get subscriber statistics.
-
-    Returns:
-        Tuple of (total_active, subs_by_type_dict, inactive_count)
-    """
+    """Return (total_active, counts_by_newsletter_type, inactive_count)."""
     total_active = (
         db.session.scalar(
             select(func.count(Subscriber.id))
@@ -41,27 +37,20 @@ def get_subscriber_stats(db) -> tuple[int, dict, int]:
 
 
 def _get_max_bounces() -> int:
-    """Get max bounce count before flagging subscriber from config, falling back to 5."""
+    """Return max bounce count from config, defaulting to 5."""
     return get_config_with_default("SUBSCRIBER_MAX_BOUNCES", 5)
 
 
 def _get_inactivity_days() -> int:
-    """Get inactivity threshold in days from config, falling back to 180 (6 months)."""
+    """Return inactivity threshold in days from config, defaulting to 180."""
     return get_config_with_default("SUBSCRIBER_INACTIVITY_DAYS", 180)
 
 
 def cleanup_inactive_subscribers(db) -> tuple[int, int]:
-    """Flag or remove subscribers based on bounce count or inactivity.
+    """Flag subscribers over the bounce limit or inactive too long.
 
-    Subscribers are flagged inactive if:
-    - bounce_count >= SUBSCRIBER_MAX_BOUNCES (default 5)
-    - last_active_at or subscribed_at > SUBSCRIBER_INACTIVITY_DAYS days ago (default 180)
-
-    Args:
-        db: Database session
-
-    Returns:
-        Tuple of (flagged_count, removed_count)
+    Returns (flagged_count, removed_count); this path only flags, so
+    removed_count is always zero.
     """
     from datetime import datetime, timezone
 
@@ -108,15 +97,7 @@ def cleanup_inactive_subscribers(db) -> tuple[int, int]:
 
 
 def record_bounce(subscriber_id: int, db) -> None:
-    """Record a bounce for a subscriber.
-
-    Args:
-        subscriber_id: ID of the subscriber
-        db: Database session
-
-    Raises:
-        ValueError: If subscriber not found
-    """
+    """Increment a subscriber's bounce count and commit; raise ValueError if missing."""
     from datetime import datetime, timezone
 
     subscriber = db.session.get(Subscriber, subscriber_id)
@@ -134,15 +115,7 @@ def record_bounce(subscriber_id: int, db) -> None:
 
 
 def update_last_active(subscriber_id: int, db) -> None:
-    """Update the last_active_at timestamp for a subscriber.
-
-    Args:
-        subscriber_id: ID of the subscriber
-        db: Database session
-
-    Raises:
-        ValueError: If subscriber not found
-    """
+    """Update last_active_at and commit; raise ValueError if subscriber is missing."""
     from datetime import datetime, timezone
 
     subscriber = db.session.get(Subscriber, subscriber_id)

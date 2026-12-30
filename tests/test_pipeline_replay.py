@@ -1,5 +1,6 @@
 """Tests for pipeline replay service and API."""
 
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 import pytest
@@ -8,10 +9,7 @@ from extensions import db
 
 
 class TestPipelineReplayService:
-    """Tests for services/pipeline_replay.py."""
-
     def test_get_article_pipeline_history_returns_logs(self, app, create_article, create_pipeline_run):
-        """get_article_pipeline_history returns pipeline log entries."""
         with app.app_context():
             from extensions import db
             from models import PipelineLog
@@ -26,6 +24,7 @@ class TestPipelineReplayService:
                 level="info",
                 message="Select stage started",
                 status="completed",
+                created_at=datetime(2026, 1, 1, 12, 0, 0, tzinfo=timezone.utc),
             )
             log2 = PipelineLog(
                 run_id=run.id,
@@ -34,6 +33,7 @@ class TestPipelineReplayService:
                 level="info",
                 message="Select stage completed",
                 status="completed",
+                created_at=datetime(2026, 1, 1, 12, 0, 1, tzinfo=timezone.utc),
             )
             db.session.add_all([log1, log2])
             db.session.commit()
@@ -46,8 +46,45 @@ class TestPipelineReplayService:
             assert history[0]["stage"] == "select"
             assert history[0]["message"] == "Select stage completed"
 
+    def test_get_article_pipeline_history_breaks_timestamp_ties_by_id(
+        self, app, create_article, create_pipeline_run
+    ):
+        with app.app_context():
+            from extensions import db
+            from models import PipelineLog
+
+            article = create_article(pipeline_status="done")
+            run = create_pipeline_run(run_type="manual")
+            created_at = datetime(2026, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+
+            log1 = PipelineLog(
+                run_id=run.id,
+                article_id=article.id,
+                stage="select",
+                level="info",
+                message="First",
+                status="completed",
+                created_at=created_at,
+            )
+            log2 = PipelineLog(
+                run_id=run.id,
+                article_id=article.id,
+                stage="select",
+                level="info",
+                message="Second",
+                status="completed",
+                created_at=created_at,
+            )
+            db.session.add_all([log1, log2])
+            db.session.commit()
+
+            from services.pipeline_replay import get_article_pipeline_history
+
+            history = get_article_pipeline_history(article.id)
+
+            assert [entry["message"] for entry in history] == ["Second", "First"]
+
     def test_get_article_pipeline_history_empty_for_new_article(self, app, create_article):
-        """get_article_pipeline_history returns empty list for article with no logs."""
         with app.app_context():
             article = create_article(pipeline_status="pending")
 
@@ -58,7 +95,6 @@ class TestPipelineReplayService:
             assert history == []
 
     def test_replay_select_clears_correct_fields(self, app, create_article, mock_celery_tasks):
-        """Replay select clears selector result, research brief, draft, final, timestamps."""
         with app.app_context():
             from extensions import db
             from datetime import datetime, timezone
@@ -96,7 +132,6 @@ class TestPipelineReplayService:
             assert article.pipeline_status == "pending"
 
     def test_replay_research_preserves_selector_result(self, app, create_article, mock_celery_tasks):
-        """Replay research preserves selector result, clears research brief, draft, final."""
         with app.app_context():
             from extensions import db
 
@@ -127,7 +162,6 @@ class TestPipelineReplayService:
             assert article.pipeline_status == "selected"
 
     def test_replay_write_preserves_selector_and_research(self, app, create_article, mock_celery_tasks):
-        """Replay write preserves selector/research, clears draft/final."""
         with app.app_context():
             from extensions import db
 
@@ -158,7 +192,6 @@ class TestPipelineReplayService:
             assert article.pipeline_status == "written"
 
     def test_replay_edit_clears_final_only(self, app, create_article, mock_celery_tasks):
-        """Replay edit clears final article only."""
         with app.app_context():
             from extensions import db
 
@@ -189,7 +222,6 @@ class TestPipelineReplayService:
             assert article.pipeline_status == "written"
 
     def test_replay_invalid_stage_raises_error(self, app, create_article):
-        """replay_article_stage raises ValueError for invalid stage."""
         with app.app_context():
             article = create_article(pipeline_status="done")
 
@@ -204,7 +236,6 @@ class TestPipelineReplayService:
                 )
 
     def test_replay_nonexistent_article_raises_error(self, app):
-        """replay_article_stage raises ValueError for nonexistent article."""
         with app.app_context():
             from services.pipeline_replay import replay_article_stage
 
@@ -217,7 +248,6 @@ class TestPipelineReplayService:
                 )
 
     def test_replay_creates_version_snapshot(self, app, create_article, mock_celery_tasks):
-        """replay_article_stage creates version snapshot before clearing fields."""
         with app.app_context():
             from extensions import db
             from models import ArticleVersion
@@ -246,7 +276,6 @@ class TestPipelineReplayService:
             assert "test_replay" in latest_version.change_reason
 
     def test_replay_dispatches_correct_task(self, app, create_article, mock_celery_tasks):
-        """replay_article_stage dispatches the correct Celery task for the stage."""
         with app.app_context():
             article = create_article(pipeline_status="done")
             db.session.commit()
@@ -266,7 +295,6 @@ class TestPipelineReplayService:
                 assert result["task_id"] == "mock-task-id"
 
     def test_restore_article_version(self, app, create_article):
-        """restore_article_version restores final_article from version."""
         with app.app_context():
             from extensions import db
             from models import ArticleVersion
@@ -301,7 +329,6 @@ class TestPipelineReplayService:
             assert article.pipeline_status == "review"
 
     def test_restore_article_version_creates_backup_version(self, app, create_article):
-        """restore_article_version creates backup version before restoring."""
         with app.app_context():
             from extensions import db
             from models import ArticleVersion
@@ -325,7 +352,7 @@ class TestPipelineReplayService:
 
             from services.pipeline_replay import restore_article_version
 
-            result = restore_article_version(
+            restore_article_version(
                 article_id=article.id,
                 version_id=version.id,
                 changed_by="test",
@@ -335,7 +362,6 @@ class TestPipelineReplayService:
             assert new_version_count == initial_version_count + 1
 
     def test_restore_nonexistent_article_raises_error(self, app):
-        """restore_article_version raises ValueError for nonexistent article."""
         with app.app_context():
             from services.pipeline_replay import restore_article_version
 
@@ -347,7 +373,6 @@ class TestPipelineReplayService:
                 )
 
     def test_restore_nonexistent_version_raises_error(self, app, create_article):
-        """restore_article_version raises ValueError for nonexistent version."""
         with app.app_context():
             article = create_article(pipeline_status="done")
 
@@ -361,7 +386,6 @@ class TestPipelineReplayService:
                 )
 
     def test_restore_wrong_article_version_raises_error(self, app, create_article, create_source):
-        """restore_article_version raises ValueError when version belongs to different article."""
         with app.app_context():
             from extensions import db
             from models import ArticleVersion
@@ -390,10 +414,7 @@ class TestPipelineReplayService:
 
 
 class TestPipelineReplayAPI:
-    """Tests for routes/admin/api/replay.py."""
-
     def test_get_history_endpoint(self, auth_client, app, create_article, create_pipeline_run):
-        """GET /api/v1/articles/<id>/pipeline/history returns history."""
         with app.app_context():
             from extensions import db
             from models import PipelineLog
@@ -420,7 +441,6 @@ class TestPipelineReplayAPI:
             assert data["data"]["history"][0]["stage"] == "select"
 
     def test_get_history_nonexistent_article_returns_404(self, auth_client):
-        """GET /api/v1/articles/<id>/pipeline/history returns 404 for nonexistent article."""
         response = auth_client.get("/api/v1/articles/99999/pipeline/history")
 
         assert response.status_code == 404
@@ -428,7 +448,6 @@ class TestPipelineReplayAPI:
         assert "not found" in data["error"]
 
     def test_replay_endpoint_dispatches_task(self, auth_client, app, create_article, mock_celery_tasks):
-        """POST /api/v1/articles/<id>/pipeline/replay dispatches task and returns 202."""
         with app.app_context():
             from extensions import db
 
@@ -450,7 +469,6 @@ class TestPipelineReplayAPI:
             assert "task_id" in data["data"]
 
     def test_replay_invalid_stage_returns_400(self, auth_client, app, create_article):
-        """POST /api/v1/articles/<id>/pipeline/replay returns 400 for invalid stage."""
         with app.app_context():
             from extensions import db
 
@@ -470,7 +488,6 @@ class TestPipelineReplayAPI:
             assert "Invalid stage" in data["error"]
 
     def test_replay_missing_stage_returns_400(self, auth_client, app, create_article):
-        """POST /api/v1/articles/<id>/pipeline/replay returns 400 when stage is missing."""
         with app.app_context():
             from extensions import db
 
@@ -489,7 +506,6 @@ class TestPipelineReplayAPI:
             assert "stage is required" in data["error"]
 
     def test_replay_nonexistent_article_returns_404(self, auth_client):
-        """POST /api/v1/articles/<id>/pipeline/replay returns 404 for nonexistent article."""
         response = auth_client.post(
             "/api/v1/articles/99999/pipeline/replay",
             json={
@@ -501,7 +517,6 @@ class TestPipelineReplayAPI:
         assert response.status_code == 404
 
     def test_replay_provider_override_warning(self, auth_client, app, create_article, mock_celery_tasks):
-        """POST /api/v1/articles/<id>/pipeline/replay with provider returns warning."""
         with app.app_context():
             from extensions import db
 
@@ -523,7 +538,6 @@ class TestPipelineReplayAPI:
             assert "warning" in data["meta"]
 
     def test_restore_version_endpoint(self, auth_client, app, create_article):
-        """POST /api/v1/articles/<id>/pipeline/restore-version restores version."""
         with app.app_context():
             from extensions import db
             from models import ArticleVersion
@@ -556,7 +570,6 @@ class TestPipelineReplayAPI:
             assert data["data"]["restored_version_number"] == 1
 
     def test_restore_version_missing_version_id_returns_400(self, auth_client, app, create_article):
-        """POST /api/v1/articles/<id>/pipeline/restore-version returns 400 when version_id missing."""
         with app.app_context():
             from extensions import db
 
@@ -573,7 +586,6 @@ class TestPipelineReplayAPI:
             assert "version_id is required" in data["error"]
 
     def test_restore_version_invalid_version_id_returns_400(self, auth_client, app, create_article):
-        """POST /api/v1/articles/<id>/pipeline/restore-version returns 400 when version_id not int."""
         with app.app_context():
             from extensions import db
 
@@ -592,7 +604,6 @@ class TestPipelineReplayAPI:
             assert "version_id must be an integer" in data["error"]
 
     def test_restore_version_nonexistent_article_returns_404(self, auth_client):
-        """POST /api/v1/articles/<id>/pipeline/restore-version returns 404 for nonexistent article."""
         response = auth_client.post(
             "/api/v1/articles/99999/pipeline/restore-version",
             json={

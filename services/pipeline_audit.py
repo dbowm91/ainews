@@ -1,16 +1,7 @@
-"""Pipeline audit trail: what the pipeline did, stage by stage.
+"""Read-only view models over pipeline logs and article provenance.
 
-The trend-memory admin page answers "what did the editor agent remember
-between runs". This module answers the complementary question: "what did the
-pipeline actually do to produce -- or fail to produce -- this article?".
-
-Everything here is read-only. The pipeline's own writes stay in the
-``PipelineLog`` and ``PipelineRun`` tables; this module turns those rows
-into view models and adds the provenance the pipeline records on the article
-row itself (selector verdict, writer model, quality gate, degradations).
-
-The module lives in the services layer: it imports models and the database
-extension, never the framework and never an adapter.
+The pipeline's writes stay in ``PipelineLog`` and ``PipelineRun``; this module
+turns those rows, plus provenance on the article row, into admin views.
 """
 
 from __future__ import annotations
@@ -18,12 +9,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 
 from extensions import db
 
-#: The canonical order of the pipeline's stages. Used to sort the trail and
-#: to label stages the operator has not seen before.
+#: Canonical pipeline stage order used to sort the trail.
 STAGE_SEQUENCE: tuple[str, ...] = (
     "crawl",
     "extract",
@@ -33,7 +23,6 @@ STAGE_SEQUENCE: tuple[str, ...] = (
     "edit",
 )
 
-#: Human labels for the stages that appear in the trail.
 STAGE_LABELS: dict[str, str] = {
     "crawl": "crawl",
     "extract": "extract",
@@ -47,10 +36,7 @@ STAGE_LABELS: dict[str, str] = {
     "newsletter": "newsletter",
 }
 
-#: Log levels, ordered by severity.
 LEVEL_SEVERITY: tuple[str, ...] = ("info", "warning", "error")
-
-#: How many events a single page of the activity feed shows.
 DEFAULT_PAGE_SIZE = 50
 
 
@@ -62,11 +48,7 @@ def stage_label(stage: str | None) -> str:
 
 
 def stage_rank(stage: str | None) -> int:
-    """Return the canonical sort rank of a stage.
-
-    Unknown stages sort after the known ones, alphabetically, so a newly
-    added stage still shows up in a predictable place.
-    """
+    """Return the canonical stage rank; unknown stages sort after known ones."""
     if stage in STAGE_SEQUENCE:
         return STAGE_SEQUENCE.index(stage)
     return len(STAGE_SEQUENCE)
@@ -186,11 +168,7 @@ def _duration_ms(
     started_at: datetime | None,
     completed_at: datetime | None,
 ) -> int | None:
-    """Return the duration between two timestamps in milliseconds.
-
-    Both timestamps come from naive ``db.DateTime`` columns, so they are
-    always comparable. A missing endpoint means the duration is unknown.
-    """
+    """Return duration in ms; timestamps are naive DB datetimes, missing -> None."""
     if started_at is None or completed_at is None:
         return None
     try:
@@ -233,13 +211,7 @@ def _selector_fields(selector_result) -> tuple[float | None, str | None]:  # typ
 
 
 def get_article_trail(article_id: int) -> ArticleTrail | None:
-    """Return the full audit trail for one article.
-
-    Returns ``None`` when the article does not exist. The trail is assembled
-    from three places: the pipeline log rows recorded against the article,
-    the provenance the pipeline wrote onto the article row, and the article
-    version history.
-    """
+    """Return the audit trail for one article, or None when it does not exist."""
     from models import Article, ArticleVersion
 
     article = db.session.get(Article, article_id)
@@ -371,11 +343,7 @@ def list_stage_events(
     page: int = 1,
     per_page: int = DEFAULT_PAGE_SIZE,
 ) -> EventPage:
-    """Return a filtered page of the pipeline activity feed.
-
-    The feed is the pipeline's own log, read newest first, with the same
-    filters the operator would apply when chasing down a bad run.
-    """
+    """Return a filtered page of pipeline events, newest first."""
     from models import PipelineLog
 
     page = max(1, page)
@@ -401,10 +369,34 @@ def list_stage_events(
     )
     events = tuple(_to_event(row) for row in rows)
 
-    # The summary strip is computed over the whole filtered set, not over
-    # the page, so the counts stay stable while paging.
-    all_rows = query.order_by(PipelineLog.created_at.asc(), PipelineLog.id.asc()).all()
-    summaries = _summarise(tuple(_to_event(row) for row in all_rows))
+    # Summaries cover the whole filtered set, not just the visible page.
+    summary_rows = (
+        query.with_entities(
+            PipelineLog.stage,
+            func.count(PipelineLog.id),
+            func.sum(case((PipelineLog.level == "warning", 1), else_=0)),
+            func.sum(case((PipelineLog.level == "error", 1), else_=0)),
+            func.max(PipelineLog.created_at),
+        )
+        .group_by(PipelineLog.stage)
+        .all()
+    )
+    summaries = tuple(
+        sorted(
+            (
+                StageSummary(
+                    stage=stage or "unknown",
+                    label=stage_label(stage),
+                    total=total or 0,
+                    warnings=int(warnings or 0),
+                    errors=int(errors or 0),
+                    last_at=last_at,
+                )
+                for stage, total, warnings, errors, last_at in summary_rows
+            ),
+            key=lambda s: (stage_rank(s.stage), s.stage),
+        )
+    )
 
     return EventPage(
         events=events,
@@ -418,10 +410,9 @@ def list_stage_events(
 
 
 def list_known_stages() -> tuple[str, ...]:
-    """Return every stage that has ever been recorded.
+    """Return every stage recorded in the log, including ones unknown here.
 
-    Read from the log table rather than from :data:`STAGE_SEQUENCE` so a
-    stage added by a newer worker still shows up in the filter.
+    Reads the log table rather than STAGE_SEQUENCE so new stages still appear.
     """
     from models import PipelineLog
 
@@ -439,12 +430,7 @@ def list_operator_actions(
     page: int = 1,
     per_page: int = 25,
 ) -> tuple[tuple[object, ...], int]:
-    """Return recent admin actions and the total number of them.
-
-    The operator's own actions are part of the audit story: a pipeline that
-    keeps failing is one thing, a pipeline that keeps being manually
-    nudged is another.
-    """
+    """Return one page of admin actions and the total count."""
     from models import AuditLog
 
     page = max(1, page)
@@ -457,16 +443,10 @@ def list_operator_actions(
 
 
 def dashboard_summary(*, recent: int = 6) -> AuditSummary:
-    """Return a compact summary of pipeline activity for the admin dashboard.
+    """Return whole-log activity counts and recent events in one query pass.
 
-    Everything is counted in one pass over the log table rather than with
-    separate COUNT queries per severity: the log grows without bound, and a
-    dashboard that issues six aggregate queries every three minutes is a
-    dashboard that eventually times out.
-
-    The counts are over the whole log. The dashboard is about the state of
-    the pipeline, not about a window; the audit page has the filters for
-    narrowing down to a time window.
+    Counts cover the whole log, and one pass avoids per-severity COUNT
+    queries over an unbounded table.
     """
     from models import PipelineLog
 

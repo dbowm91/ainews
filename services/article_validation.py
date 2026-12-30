@@ -13,14 +13,9 @@ class ValidationError(ValueError):
 def validate_final_article(
     final_article: str,
 ) -> tuple[bool, list[str]]:
-    """Validate that final_article is structurally valid and contains required fields.
+    """Validate final_article JSON structure and required fields.
 
-    Args:
-        final_article: JSON string containing the final article output.
-
-    Returns:
-        A tuple of (is_valid, list of error messages).
-        If valid, error list is empty.
+    Returns (is_valid, errors); errors is empty when valid.
     """
     errors = []
 
@@ -63,14 +58,7 @@ def validate_final_article(
 
 
 def validate_and_raise(final_article: str) -> None:
-    """Validate final_article and raise ValidationError if invalid.
-
-    Args:
-        final_article: JSON string containing the final article output.
-
-    Raises:
-        ValidationError: If final_article is invalid.
-    """
+    """Raise ValidationError when final_article is invalid."""
     is_valid, errors = validate_final_article(final_article)
     if not is_valid:
         raise ValidationError("; ".join(errors))

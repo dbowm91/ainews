@@ -12,12 +12,9 @@ MIN_WRITER_BODY_CHARS = 320
 
 
 def _is_degenerate_write(article_obj: CondensedArticle) -> bool:
-    """Check if condensed article is degenerate (fails quality gate).
+    """Return True when the draft fails the write quality gate.
 
-    Returns True if:
-    - Body is too short (< 400 chars)
-    - No key points (empty list)
-    - No citations (empty list)
+    Rejects a short body or a draft with no key points or citations.
     """
     body = article_obj.body or ""
     if len(body.strip()) < MIN_WRITER_BODY_CHARS:
@@ -56,10 +53,8 @@ def _canonicalize_verified_citations(article_obj: CondensedArticle, allowed_urls
             citation.url = canonical
     return invalid
 
-# Error response convention:
-# - Leaf tasks: re-raise for Celery retry
-# - Pipeline stages (select, research, write, edit): re-raise for Celery retry
-# - Orchestration tasks: return error dict with aggregated results
+# Error convention: leaf tasks and pipeline stages re-raise for Celery retry;
+# orchestration tasks return an error dict with aggregated results.
 
 
 @shared_task(
@@ -136,7 +131,6 @@ def write_article(self, article_id: int, run_id=None, _signature=None, task_name
         article.draft_article = result.model_dump_json()
         article.writer_model = model
 
-        # Shadow mode quality assessment (non-blocking)
         try:
             from services.quality import lightweight_quality_signals
 
@@ -157,7 +151,6 @@ def write_article(self, article_id: int, run_id=None, _signature=None, task_name
                 "Quality assessment failed for article %s: %s", article.id, e
             )
 
-        # Quality gate: validate condensed article before advancing
         if _is_degenerate_write(result):
             logger.warning(
                 "Condensed article failed quality gate, routing to review",

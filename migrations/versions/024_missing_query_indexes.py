@@ -1,15 +1,12 @@
-"""add missing query performance indexes
+"""Add missing query performance indexes.
 
 Revision ID: 024_missing_query_indexes
 Revises: 023_query_performance_indexes
 Create Date: 2026-04-23
 
-These indexes complete the deferred B.3 item:
-- Newsletter.sent_at: filter by sent newsletters
-- Newsletter.newsletter_type: filter by newsletter type
-- PipelineRun.finished_at: order by completion time
-- Subscriber.confirmed_at: filter by confirmed subscribers
-- SearchQuery.clicked_article_id: join on clicked article
+Indexes Newsletter.sent_at, Newsletter.newsletter_type,
+PipelineRun.finished_at, Subscriber.confirmed_at, and
+SearchQuery.clicked_article_id.
 """
 
 from typing import Sequence, Union
@@ -32,7 +29,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index("ix_search_queries_clicked_article_id", table_name="search_queries")
     op.drop_index("ix_subscribers_confirmed_at", table_name="subscribers")
     op.drop_index("ix_pipeline_runs_finished_at", table_name="pipeline_runs")
     op.drop_index("ix_newsletters_newsletter_type", table_name="newsletters")

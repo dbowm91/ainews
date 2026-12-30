@@ -100,14 +100,16 @@ def split_script(script: str, *, max_chars: int = 1200) -> list[str]:
     for sentence in sentences:
         while len(sentence) > max_chars:
             if current:
-                chunks.append(current); current = ""
+                chunks.append(current)
+                current = ""
             cut = sentence.rfind(" ", 0, max_chars + 1)
             cut = cut if cut > 0 else max_chars
             chunks.append(sentence[:cut].strip())
             sentence = sentence[cut:].strip()
         candidate = f"{current} {sentence}".strip()
         if current and len(candidate) > max_chars:
-            chunks.append(current); current = sentence
+            chunks.append(current)
+            current = sentence
         else:
             current = candidate
     if current:

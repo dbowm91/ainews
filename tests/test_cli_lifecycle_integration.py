@@ -71,8 +71,6 @@ def _parse_json_output(output: str) -> dict:
 
 
 class _HealthHandler(BaseHTTPRequestHandler):
-    """Fake health endpoint handler."""
-
     _status_code: int = 200
     _body: Any = None
 
@@ -114,8 +112,6 @@ def _mock_compose_result(
 
 
 class TestLifecycleIntegration:
-    """Lifecycle command tests using fake Compose executable and health servers."""
-
     def test_start_with_readiness_wait(self, tmp_path):
         server, health_url = _start_health_server(200, {"status": "ok"})
         try:

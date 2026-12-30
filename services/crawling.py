@@ -30,15 +30,7 @@ def _get_max_consecutive_failures() -> int:
 
 
 def create_pipeline_run(task_id: str, triggered_by: str = "scheduled") -> PipelineRun:
-    """Create a new pipeline run record.
-
-    Args:
-        task_id: The Celery task ID
-        triggered_by: How the run was triggered ("scheduled" or "manual")
-
-    Returns:
-        The created PipelineRun instance
-    """
+    """Create a new crawl pipeline run record and return it."""
     run = PipelineRun(
         task_id=task_id,
         run_type="crawl",
@@ -55,15 +47,7 @@ def create_pipeline_run(task_id: str, triggered_by: str = "scheduled") -> Pipeli
 
 
 def should_skip_source(source: Source, schedule_minutes: int) -> bool:
-    """Check if a source should be skipped based on its schedule.
-
-    Args:
-        source: The Source instance
-        schedule_minutes: Minimum minutes between crawls
-
-    Returns:
-        True if the source should be skipped
-    """
+    """Return True when the source was crawled less than schedule_minutes ago."""
     if source and source.last_crawled:
         last_crawled = source.last_crawled
         # SQLite returns timezone-naive values for DateTime columns even when
@@ -82,14 +66,7 @@ def should_skip_source(source: Source, schedule_minutes: int) -> bool:
 
 
 def get_existing_external_ids(source: Source) -> set[str]:
-    """Get existing external IDs for a source (last 30 days).
-
-    Args:
-        source: The Source instance
-
-    Returns:
-        Set of existing external IDs
-    """
+    """Return external IDs already ingested for the source in the last 30 days."""
     from datetime import datetime, timedelta, timezone
 
     cutoff = datetime.now(timezone.utc) - timedelta(days=30)
@@ -105,45 +82,19 @@ def get_existing_external_ids(source: Source) -> set[str]:
 
 
 def filter_new_items(items: list["RawItem"], existing_ids: set[str]) -> list["RawItem"]:
-    """Filter items to only include new ones.
-
-    Args:
-        items: List of RawItem instances
-        existing_ids: Set of existing external IDs
-
-    Returns:
-        List of new items not in existing_ids
-    """
+    """Return items whose external_id is not in existing_ids."""
     return [i for i in items if i.external_id not in existing_ids]
 
 
 def filter_non_other_topics(items: list["RawItem"]) -> list["RawItem"]:
-    """Filter out items with only 'other' topic.
-
-    Args:
-        items: List of RawItem instances
-
-    Returns:
-        List of items with at least one non-'other' topic
-    """
+    """Drop items whose only topic is 'other'."""
     return [i for i in items if i.topics != ["other"]]
 
 
 def get_or_create_source(
     source_key: str, name: str, source_type: str, url: str = "", feed_url: str = "",
 ) -> Source:
-    """Get an existing Source or create one, handling race conditions.
-
-    Args:
-        source_key: Unique identifier for the source
-        name: Human-readable source name
-        source_type: Source type (e.g., "rss", "api")
-        url: Source website URL
-        feed_url: Feed URL (RSS/API endpoint)
-
-    Returns:
-        The Source instance
-    """
+    """Return the Source for source_key, creating it and handling insert races."""
     source = Source.query.filter_by(source_key=source_key).first()
     if source:
         return source  # type: ignore[return-value,no-any-return]
@@ -168,15 +119,7 @@ def get_or_create_source(
 
 
 def update_source_crawl_time(source: Optional[Source], cfg: SourceConfig) -> Source:
-    """Update or create source record with current crawl time.
-
-    Args:
-        source: Existing Source instance or None
-        cfg: Source configuration
-
-    Returns:
-        The Source instance (created or updated)
-    """
+    """Create or update the source and record its current crawl time."""
     if not source:
         source = get_or_create_source(
             source_key=cfg.id,
@@ -200,15 +143,7 @@ def update_pipeline_run_stats(
     status: str = "completed",
     error_message: Optional[str] = None,
 ) -> None:
-    """Update pipeline run statistics.
-
-    Args:
-        run: The PipelineRun instance
-        total_fetched: Total items fetched
-        total_new: Total new items processed
-        status: Final status
-        error_message: Optional error message
-    """
+    """Record final fetch counts, status, and completion time on a pipeline run."""
     run.articles_fetched = total_fetched
     run.articles_processed = total_new
     run.status = status
@@ -252,11 +187,7 @@ def record_crawl_success(source: Source) -> None:
 
 
 def record_crawl_failure(source: Source, error_message: str) -> None:
-    """Record a failed crawl for a source.
-
-    Increments consecutive_failures, resets consecutive_successes, and
-    auto-disables after MAX_CONSECUTIVE_FAILURES.
-    """
+    """Increment failures, reset successes, and auto-disable at the threshold."""
     source.consecutive_failures = (source.consecutive_failures or 0) + 1
     source.consecutive_successes = 0
     source.last_error = error_message[:2000] if error_message else None

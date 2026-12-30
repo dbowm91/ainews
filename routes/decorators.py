@@ -17,8 +17,6 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class AuthResult:
-    """Result of authentication check."""
-
     ok: bool
     mode: Literal["session", "bearer"] | None = None
     response: Response | tuple[Response, int] | None = None
@@ -27,11 +25,9 @@ class AuthResult:
 def authenticate_request():
     """Check authentication for the current request.
 
-    Returns None if the request is authenticated (success).
-    Returns a Flask response tuple if authentication fails (401 or redirect).
-
-    This helper is used by both the ``require_auth`` decorator and blueprint
-    ``before_request`` hooks to avoid duplicating auth logic.
+    Returns None when authenticated, otherwise a 401 JSON response or a login
+    redirect. Bearer tokens set ``g.auth_mode = "bearer"``; sessions set
+    ``"session"`` and are cleared on IP or User-Agent mismatch.
     """
     from routes.admin import verify_api_token
 
@@ -99,18 +95,10 @@ def require_auth(f):
 
 
 def _csrf_token_from_request():
-    """Return the CSRF token carried by the request, or None.
+    """Return the CSRF token from header, form field, or JSON body, or None.
 
-    A token may arrive two ways, and an endpoint has to accept both:
-
-    * in the ``X-CSRFToken`` header, which is what ``fetch`` and HTMX send,
-    * in the ``csrf_token`` form field, which is what a plain HTML form posts.
-
-    Flask-WTF's global ``CSRFProtect`` already accepts either, but the
-    ``/api/v1`` blueprints are exempt from it and rely on this decorator
-    instead. A decorator that only looked at the header made every ordinary
-    HTML form post to a protected endpoint fail with "CSRF token missing",
-    because a browser form never sends a custom header.
+    ``/api/v1`` blueprints are exempt from Flask-WTF's global CSRFProtect and
+    rely on this decorator, so both header and form submissions must work.
     """
     from flask import current_app
 
@@ -135,17 +123,10 @@ def _csrf_token_from_request():
 
 
 def wants_html() -> bool:
-    """True when the request came from an HTML form and expects a page back.
+    """True for a plain form post that expects an HTML response.
 
-    A form post that answers with a raw JSON body leaves the operator staring
-    at ``{"message": "Crawl started"}`` in the browser. These endpoints are
-    driven by plain forms as well as by HTMX, so a form post is answered
-    with a redirect and a flash message, and everything else keeps the JSON
-    it has always returned.
-
-    The test is deliberately narrow: only a form-encoded request that did not
-    ask for JSON and did not come from HTMX is treated as a browser form
-    submission. A scripted client that posts form data still gets JSON.
+    Only form-encoded, non-HTMX requests that do not ask for JSON qualify, so
+    scripted form clients still receive JSON.
     """
     if request.headers.get("HX-Request"):
         return False
@@ -160,13 +141,10 @@ def wants_html() -> bool:
 
 
 def validate_csrf_token(f):
-    """Decorator to validate the CSRF token on a mutating endpoint.
+    """Validate the CSRF token on a mutating endpoint.
 
-    Accepts the token from the ``X-CSRFToken`` header or from the
-    ``csrf_token`` form field, so both a JSON client and a plain HTML form
-    post work against the same endpoint.
-
-    Respects WTF_CSRF_ENABLED = False in TestingConfig.
+    Accepts the token from the header or form field and respects
+    WTF_CSRF_ENABLED = False.
     """
     from flask import current_app
     from flask_wtf.csrf import CSRFError, validate_csrf
@@ -186,14 +164,11 @@ def validate_csrf_token(f):
 
 
 def csrf_for_session_auth(f):
-    """Decorator to validate CSRF token for session-authenticated requests.
+    """Validate CSRF for session-authenticated requests.
 
-    Skips CSRF validation for verified bearer-token authenticated requests
-    (browsers do not automatically attach bearer credentials). Requires
-    ``g.auth_mode`` to be set by ``authenticate_request()`` — if auth
-    has not run, returns 401.
-
-    Respects WTF_CSRF_ENABLED = False in TestingConfig.
+    Skips CSRF for verified bearer tokens (browsers never attach them
+    automatically) and returns 401 when ``g.auth_mode`` is unset.
+    Respects WTF_CSRF_ENABLED = False.
     """
     from flask import current_app
     from flask_wtf.csrf import CSRFError, validate_csrf
@@ -209,7 +184,6 @@ def csrf_for_session_auth(f):
         if mode != "session":
             return jsonify({"error": "Authentication required before CSRF validation"}), 401
 
-        # Validate CSRF for session-authenticated requests
         token = _csrf_token_from_request()
         if not token:
             return jsonify({"error": "CSRF token missing"}), 400
@@ -223,16 +197,9 @@ def csrf_for_session_auth(f):
 
 
 def commit(db: Any, error_message: str = "Operation failed") -> tuple[Response, int] | None:
-    """Commit the database session, rolling back on error.
+    """Commit the session, rolling back on SQLAlchemyError.
 
-    Returns None on success, or a JSON error response tuple on failure.
-
-    Usage in route handlers:
-        error = commit(db, "Failed to update articles")
-        if error:
-            return error
-
-    This eliminates the repetitive try/except/rollback pattern in admin API routes.
+    Returns None on success or a 500 JSON error response tuple on failure.
     """
     try:
         db.session.commit()
@@ -244,15 +211,10 @@ def commit(db: Any, error_message: str = "Operation failed") -> tuple[Response, 
 
 @contextmanager
 def commit_or_rollback():
-    """Context manager for db.session.commit() that re-raises on error.
+    """Commit inside the block, rolling back and re-raising on SQLAlchemyError.
 
-    Usage in route handlers or tasks:
-        with commit_or_rollback():
-            db.session.commit()
-
-    Rolls back on SQLAlchemyError and re-raises. Use this when the caller
-    needs to handle the error response format (HTML, redirect, etc.) or
-    when used in Celery tasks that re-raise for retry.
+    Use when the caller controls the error response format or needs a Celery
+    task to re-raise for retry.
     """
     from extensions import db
 

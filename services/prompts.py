@@ -20,29 +20,20 @@ logger = logging.getLogger(__name__)
 # Fallback prompts — pipeline.yaml system_prompt fields are the source of truth.
 _PROMPTS_DIR = Path(__file__).parent.parent / "prompts"
 
-# Approximate chars per token for English text (used when tiktoken unavailable)
+# Approximate chars per token when tiktoken is unavailable.
 _CHARS_PER_TOKEN = 4
 
-# In-memory cache for summarize_context results (avoid redundant LLM calls)
+# Cache summarize_context results to avoid redundant LLM calls.
 _summarize_cache: dict[str, tuple[float, str]] = {}
-_SUMMARIZE_CACHE_TTL = 600  # 10 minutes
+_SUMMARIZE_CACHE_TTL = 600
 
-# Precompiled regex for fast substring search in importance_weighted_truncate
-# Compiled once at module load, reused across calls
+# Cache compiled topic regexes for fast substring search across calls.
 _regex_cache: dict[str, re.Pattern] = {}
 
 
 @lru_cache(maxsize=128)
 def count_tokens(text: str, model: str | None = None) -> int:
-    """Count tokens in text using tiktoken if available, otherwise approximate.
-
-    Args:
-        text: The text to count tokens for
-        model: Optional model name (currently unused, for future tiktoken support)
-
-    Returns:
-        Estimated token count
-    """
+    """Count tokens in text using tiktoken if available, otherwise approximate."""
     try:
         import tiktoken
 
@@ -52,19 +43,11 @@ def count_tokens(text: str, model: str | None = None) -> int:
             enc = tiktoken.get_encoding("cl100k_base")
         return len(enc.encode(text))
     except ImportError:
-        # Fallback: approximate 1 token per 4 chars for English text
         return len(text) // _CHARS_PER_TOKEN
 
 
 def max_tokens_for_model(model: str | None) -> int:
-    """Get approximate max context tokens for a model.
-
-    Returns a reasonable default if model not recognized.
-    Common context windows:
-    - GPT-4: 8192-128000
-    - Claude: 9000-200000
-    - Ollama models: vary widely
-    """
+    """Return approximate max context tokens for a model; default 4096 if unknown."""
     if not model:
         return 4096
     model_lower = model.lower()
@@ -79,7 +62,6 @@ def max_tokens_for_model(model: str | None) -> int:
     return 4096
 
 
-# Truncation warning injected when content is truncated
 TRUNCATION_WARNING = "[Warning: The preceding context was truncated due to length limits. A summary may have been generated to preserve key information.]"
 
 
@@ -129,23 +111,17 @@ _prompt_file_cache = _PromptFileCache(maxsize=128)
 
 
 def load_prompt_file(name: str) -> str | None:
-    """Load a prompt from prompts/{name}.txt. Returns None if not found.
+    """Load a prompt from prompts/{name}.txt, or None when missing.
 
-    Uses an mtime-based cache: files are re-read when their modification
-    time changes. LRU eviction keeps at most 128 entries.
+    Cached by file mtime; LRU eviction keeps at most 128 entries.
     """
     return _prompt_file_cache.get(name)
 
 
 def get_system_prompt(role: str, yaml_prompt: str | None) -> str:
-    """Get system prompt: YAML override first, then file fallback.
+    """Return the YAML system prompt, falling back to prompts/{role}.txt.
 
-    Args:
-        role: The role name (e.g., 'writer', 'editor', 'newsletter_reader')
-        yaml_prompt: The system_prompt from pipeline.yaml, or None
-
-    Returns:
-        The system prompt string
+    Raises ValueError when neither source defines the prompt.
     """
     if yaml_prompt:
         return yaml_prompt
@@ -163,31 +139,20 @@ def sliding_window_truncate(
     model: str | None = None,
     ellipsis: str = "\n\n[... truncated ...]\n\n",
 ) -> str:
-    """Truncate text using sliding window to preserve start and end.
+    """Keep the start and end of ``text`` within ``max_chars``.
 
-    When text exceeds max_chars, keeps the first half and last half with ellipsis
-    in between to maintain context from both ends of the content.
-
-    Args:
-        text: The text to truncate
-        max_chars: Maximum characters allowed (default 8000)
-        model: Optional model name for token-aware truncation.
-               If provided and token count exceeds model's context,
-               uses token estimate to determine truncation point.
-        ellipsis: String to insert between truncated parts
+    When ``model`` is given and its token budget is exceeded, ``max_chars`` is reduced.
     """
     if not text:
         return text
 
-    # If model specified, check token count and adjust max_chars if needed
     if model:
         try:
             tokens = count_tokens(text, model)
             model_max = max_tokens_for_model(model)
-            # Use 50% of model's context as truncation threshold (reserve rest for output)
+            # Reserve half the model context for output.
             token_threshold = model_max // 2
             if tokens > token_threshold:
-                # Approximate chars from tokens and use that as max
                 est_chars = tokens * _CHARS_PER_TOKEN
                 max_chars = min(max_chars, est_chars // 2)
         except (ImportError, ValueError, AttributeError):
@@ -204,54 +169,35 @@ def importance_weighted_truncate(
     max_chars: int = 8000,
     key_topics: list[str] | None = None,
 ) -> str:
-    """Truncate text by keeping highest-scoring segments based on key topics.
+    """Keep the highest-scoring paragraphs up to ``max_chars`` in original order.
 
-    Segments are split by paragraphs. Each segment is scored by the number of
-    key topics it contains. Highest-scoring segments are kept up to max_chars,
-    preserving their original order.
-
-    Args:
-        text: The text to truncate
-        max_chars: Maximum characters allowed (default 8000)
-        key_topics: List of key topics to score segments against; if None,
-                    all segments have score 0 and are selected in original order.
-
-    Returns:
-        Truncated text, or empty string if input is empty
+    Each paragraph scores by how many ``key_topics`` it contains. Falls back to
+    sliding-window truncation when nothing fits.
     """
     if not text or max_chars <= 0:
         return text if max_chars > 0 else ""
 
-    # Split into non-empty paragraphs
     segments = [seg.strip() for seg in text.split("\n\n") if seg.strip()]
     if not segments:
         return ""
 
-    # Normalize key topics to lowercase for case-insensitive matching
     key_topics = [kt.lower() for kt in key_topics or []]
-
-    # Compile regex patterns once and cache them for fast substring search
     compiled_patterns = []
     for kt in key_topics:
         if kt not in _regex_cache:
             _regex_cache[kt] = re.compile(re.escape(kt), re.IGNORECASE)
         compiled_patterns.append(_regex_cache[kt])
 
-    # Score segments: count how many key topics are present in the segment
     scored_segments = []
     for idx, seg in enumerate(segments):
         score = sum(1 for pat in compiled_patterns if pat.search(seg))
         scored_segments.append((-score, idx, seg))  # Negative score for descending sort
-
-    # Sort segments by score descending (highest first), then original index ascending
     scored_segments.sort(key=lambda x: (x[0], x[1]))
 
-    # Select segments up to max_chars, preserving original order
     selected: list[tuple[int, str]] = []
     total_len = 0
     sep = "\n\n"
     for _neg_score, idx, seg in scored_segments:
-        # Calculate length of this segment plus separator if not first
         seg_len = len(seg) + (len(sep) if selected else 0)
         if total_len + seg_len > max_chars:
             continue
@@ -260,28 +206,15 @@ def importance_weighted_truncate(
         if total_len >= max_chars:
             break
 
-    # If no segments selected, fall back to sliding window truncation
     if not selected:
         return sliding_window_truncate(text, max_chars, model=None)
 
-    # Sort selected segments by original index to preserve order
     selected.sort(key=lambda x: x[0])
-
-    # Join with paragraph separators
     return sep.join(seg for _, seg in selected)
 
 
 def _budget_tokens(text: str, model: str, max_output_tokens: int = 512) -> str:
-    """Check prompt against model context limit and truncate if needed.
-
-    Args:
-        text: The prompt text to check
-        model: Model name for context limit lookup
-        max_output_tokens: Tokens to reserve for output (default 512)
-
-    Returns:
-        Original text if within budget, otherwise truncated version
-    """
+    """Truncate ``text`` to the model context limit minus ``max_output_tokens``."""
     try:
         tokens = count_tokens(text, model)
         model_max = max_tokens_for_model(model)
@@ -300,18 +233,9 @@ def _budget_tokens(text: str, model: str, max_output_tokens: int = 512) -> str:
 
 
 def summarize_context(text: str, llm_provider=None, max_tokens: int = 512, temperature: float = 0.0) -> str:
-    """Summarize text using LLM to preserve key information.
+    """Summarize ``text`` through the editor LLM provider, or return "" on failure.
 
-    Results are cached for 10 minutes to avoid redundant LLM calls.
-
-    Args:
-        text: The text to summarize
-        llm_provider: Optional LLM provider instance. If None, uses default editor provider.
-        max_tokens: Max tokens for the summary response
-        temperature: Temperature for LLM call
-
-    Returns:
-        Summarized text, or empty string on failure
+    Results are cached for 10 minutes by content prefix and sampling parameters.
     """
     global _summarize_cache
 
@@ -368,32 +292,16 @@ def smart_truncate_context(
     truncation_llm_temperature: float | None = None,
     truncation_llm_enabled: bool | None = None,
 ) -> tuple[str, bool]:
-    """Truncate context intelligently, choosing strategy based on overflow size.
+    """Truncate context with sliding window or LLM summary based on overflow size.
 
-    Strategy selection:
-    - Small overflow (<= threshold): sliding window truncation
-    - Large overflow (> threshold) with LLM available: LLM summarization
-    - LLM unavailable or disabled: fall back to sliding window
-
-    Args:
-        text: The text to truncate
-        max_chars: Maximum characters allowed
-        model: Optional model name for token-aware truncation
-        llm_provider: Optional LLM provider instance
-        truncation_llm_threshold: Threshold for using LLM summarization (from config)
-        truncation_llm_max_tokens: Max tokens for summary response
-        truncation_llm_temperature: Temperature for LLM call
-        truncation_llm_enabled: Whether LLM summarization is enabled
-
-    Returns:
-        Tuple of (truncated_text, was_truncated)
+    Large overflows use LLM summarization when enabled and available; otherwise
+    sliding-window truncation runs. Returns ``(text, was_truncated)``.
     """
     from schemas.pipeline import load_pipeline_config
 
     if not text:
         return text, False
 
-    # If model specified, check token count and adjust max_chars if needed
     if model:
         try:
             tokens = count_tokens(text, model)

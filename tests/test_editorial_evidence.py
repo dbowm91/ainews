@@ -103,8 +103,22 @@ def test_claim_support_requires_valid_server_minted_handles_and_spans(app, creat
     with app.app_context():
         article = create_article(pipeline_status="researching")
         _create_dossier(article, [
-            {"evidence_source_id": "ev_one", "retrieval_status": "retrieved", "source_type": "secondary_reporting", "source_family": "newsroom:reuters", "source_family_confidence": "registry", "excerpt": "Acme announced Nova 3 on Tuesday."},
-            {"evidence_source_id": "ev_two", "retrieval_status": "retrieved", "source_type": "secondary_reporting", "source_family": "newsroom:associated_press", "source_family_confidence": "registry", "excerpt": "Acme announced Nova 3 on Tuesday."},
+            {
+                "evidence_source_id": "ev_one",
+                "retrieval_status": "retrieved",
+                "source_type": "secondary_reporting",
+                "source_family": "newsroom:reuters",
+                "source_family_confidence": "registry",
+                "excerpt": "Acme announced Nova 3 on Tuesday.",
+            },
+            {
+                "evidence_source_id": "ev_two",
+                "retrieval_status": "retrieved",
+                "source_type": "secondary_reporting",
+                "source_family": "newsroom:associated_press",
+                "source_family_confidence": "registry",
+                "excerpt": "Acme announced Nova 3 on Tuesday.",
+            },
         ], db)
         provider = MagicMock()
         provider.chat_structured.return_value = SimpleNamespace(assessments=[SimpleNamespace(

@@ -158,7 +158,6 @@ class TestIntegratedProductionAppFactory:
     """
 
     def test_production_app_factory_with_valid_providers(self, tmp_path):
-        """create_app('production') succeeds with valid Ollama provider config."""
         import os
         import subprocess
         import sys

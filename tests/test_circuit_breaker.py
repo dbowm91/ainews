@@ -28,8 +28,6 @@ def _patch_monotonic(monkeypatch):
 
 
 class TestCircuitBreaker:
-    """Test CircuitBreaker state transitions."""
-
     def _make_breaker(self, **kwargs):
         from services.circuit_breaker import CircuitBreaker
 
@@ -71,7 +69,7 @@ class TestCircuitBreaker:
         breaker.record_failure()
         advance_time(0.15)
 
-        breaker.can_execute()  # transition to half_open
+        breaker.can_execute()  # side effect: transitions to half_open
         breaker.record_success()
         assert breaker.state.value == "closed"
         assert breaker.can_execute() is True
@@ -82,7 +80,7 @@ class TestCircuitBreaker:
         breaker.record_failure()
         advance_time(0.15)
 
-        breaker.can_execute()  # transition to half_open
+        breaker.can_execute()  # side effect: transitions to half_open
         breaker.record_failure()
         assert breaker.state.value == "open"
 
@@ -95,14 +93,14 @@ class TestCircuitBreaker:
         advance_time(0.15)
 
         assert breaker.can_execute() is True
-        assert breaker.can_execute() is False  # second call rejected
+        assert breaker.can_execute() is False
 
     def test_old_failures_pruned(self):
         breaker = self._make_breaker(failure_threshold=3, window_seconds=0.1)
         breaker.record_failure()
         advance_time(0.15)
         breaker.record_failure()
-        # Old failure should be pruned, only 1 counted
+        # The older failure is outside the window.
         assert breaker._failure_count == 1
 
     def test_get_status(self):
@@ -114,8 +112,6 @@ class TestCircuitBreaker:
 
 
 class TestGetBreaker:
-    """Test the global breaker registry."""
-
     def test_returns_same_instance(self):
         from services.circuit_breaker import _breakers, get_breaker
 
@@ -134,8 +130,6 @@ class TestGetBreaker:
 
 
 class TestCircuitProtected:
-    """Test the @circuit_protected decorator."""
-
     def test_passes_through_when_closed(self):
         from services.circuit_breaker import _breakers, circuit_protected
 
@@ -237,11 +231,46 @@ class TestCircuitProtected:
         assert breaker.state.value == "closed"
 
 
-class TestCircuitBreakerMetrics:
-    """Test that circuit breaker emits metrics on state transitions."""
+class TestRedisCircuitBreakerHalfOpen:
+    def test_first_probe_after_recovery_consumes_half_open_slot(self):
+        from services.circuit_breaker import RedisCircuitBreaker
 
+        class FakeRedis:
+            def __init__(self):
+                self.data = {
+                    "ainews:circuit:redis-test": {
+                        "state": "open",
+                        "opened_at": "100.0",
+                        "half_open_calls": "0",
+                    },
+                }
+
+            def hget(self, key, field):
+                return self.data.get(key, {}).get(field)
+
+            def hset(self, key, field, value):
+                self.data.setdefault(key, {})[field] = str(value)
+
+            def hincrby(self, key, field, amount):
+                fields = self.data.setdefault(key, {})
+                fields[field] = str(int(fields.get(field, "0")) + amount)
+                return int(fields[field])
+
+        fake = FakeRedis()
+        breaker = RedisCircuitBreaker(
+            name="redis-test",
+            recovery_timeout=0.1,
+            half_open_max_calls=1,
+            redis_client=fake,
+        )
+
+        assert breaker.can_execute() is True
+        assert fake.data["ainews:circuit:redis-test"]["state"] == "half_open"
+        assert breaker.can_execute() is False
+
+
+class TestCircuitBreakerMetrics:
     def setup_method(self):
-        """Reset metrics before each test to ensure isolation."""
         from services.metrics import reset_metrics
         reset_metrics()
 
@@ -316,13 +345,12 @@ class TestCircuitBreakerMetrics:
             "circuit_breaker.state_change{from=half_open,provider=test-metric,to=open}"
         )
         assert m["counters"].get(key, 0) == 1
-        # Should have 2 opened total (CLOSED->OPEN and HALF_OPEN->OPEN)
+        # Both the initial open and the reopen increment the counter.
         assert m["counters"].get("circuit_breaker.opened{provider=test-metric}", 0) == 2
 
     def test_no_metric_without_transition(self):
         breaker, metrics = self._make_breaker(failure_threshold=5)
         breaker.record_failure()
-        # Only 1 failure, threshold is 5 — no transition
         m = metrics.get_metrics()
         key = "circuit_breaker.state_change{from=closed,provider=test-metric,to=open}"
         assert m["counters"].get(key, 0) == 0
@@ -337,7 +365,7 @@ class TestCircuitBreakerMetrics:
 
         monkeypatch.setattr(get_metrics(), "counter_inc", boom)
 
-        # Should not raise — transitions still happen
+        # Metrics failures are swallowed; transitions still happen.
         breaker.record_failure()
         breaker.record_failure()
         assert breaker.state.value == "open"

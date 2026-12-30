@@ -1,30 +1,10 @@
-"""Auto-review mode: publish without waiting for a human.
+"""Auto-review mode: publish eligible articles without waiting for a human.
 
-The pipeline routes an article to the ``review`` queue whenever a quality gate
-fails or an editor asks for a second look. Eligible articles can be published
-without waiting for a person. Editorial eligibility holds remain in review
-until their evidence, audit, and quality requirements pass.
-
-When ``pipeline.review.auto_approve`` is on, an eligible article is approved
-and published without waiting for a human. The setting never overrides an
-editorial eligibility hold.
-
-Three things happen here, and they are deliberately separated:
-
-``is_auto_approve_enabled``
-    Reads the switch. Cheap, cached, and safe to call from a hot path.
-
-``approve_article``
-    The single approval primitive. It is what both the auto-approver and the
-    admin panel's "approve" button call, so an auto-approved article and a
-    human-approved one end up in exactly the same state.
-
-``auto_approve_queued``
-    Drains the queue. It is the safety net for articles that were already
-    waiting when the switch was turned on, and it runs on the beat.
-
-The decision of *whether* to auto-approve lives in one place, so the pipeline
-stages cannot disagree about it.
+is_auto_approve_enabled reads the cached switch and fails closed.
+approve_article and publish_article are the single publish transition shared
+by auto-approval and the admin approve action. auto_approve_queued drains
+articles left in review when the switch is enabled. Editorial eligibility
+holds always remain in review.
 """
 
 from __future__ import annotations
@@ -48,13 +28,9 @@ def is_auto_approve_enabled() -> bool:
 
 
 def _invalidate_public_cache(article) -> None:
-    """Drop the cached pages that show a newly published article.
+    """Invalidate every cached public page that can show a published article.
 
-    The cache keys are namespaced by what they hold, and a new article can
-    change every one of them: the index, the topic pages, the tag pages, the
-    article page itself, the top-impact list, the feeds and the sitemap.
-    Missing one leaves the article invisible on that page until the entry
-    expires.
+    Missing a prefix leaves the article invisible on that page until expiry.
     """
     try:
         from services.cache import get_response_cache
@@ -75,14 +51,9 @@ def _invalidate_public_cache(article) -> None:
 
 
 def approve_article(article, *, reason: str = "manual", published_at=None) -> bool:
-    """Approve one article: mark it done and make it publicly visible.
+    """Approve an article in review using the shared publication transition.
 
-    This is the same transition the admin panel performs when a person clicks
-    "approve", so an auto-approved article is indistinguishable from a
-    human-approved one.
-
-    Returns True when the article was approved, False when it was not in the
-    review queue and therefore needed no approval.
+    Returns False when the article was not in the review queue.
     """
     from constants import PipelineStatus
 
@@ -93,16 +64,10 @@ def approve_article(article, *, reason: str = "manual", published_at=None) -> bo
 
 
 def publish_article(article, *, reason: str = "manual", published_at=None) -> bool:
-    """Mark an article done and make it publicly visible.
+    """Mark an article done and publicly visible after an eligibility check.
 
-    The caller decides whether the article *should* go out; this function only
-    performs the transition. That split matters: the pipeline stages ask
-    whether an article may be published, and the admin panel asks whether it
-    may be approved, but they share the transition so the two can never drift
-    apart.
-
-    The caller commits. The post-finalize work runs before that commit, which
-    is the order the normal publish path uses.
+    The caller decides whether publication is allowed; sharing this transition
+    with admin approval keeps both outcomes identical.
     """
     from constants import PipelineStatus
 
@@ -167,16 +132,7 @@ def publish_article(article, *, reason: str = "manual", published_at=None) -> bo
 
 
 def _post_finalize(article, *, published_at=None) -> bool:
-    """Run the work that follows a publication.
-
-    Trend memory, the webhooks and the embedding are what a published
-    article is *for*. An article that reaches the review queue and is then
-    approved is still a published article, so it gets the same treatment as
-    one that passed the editor without a second look.
-
-    A failure here must not unpublish the article, so it is logged and
-    swallowed.
-    """
+    """Run post-publication side effects; failures are logged, never unpublish."""
     try:
         from services.pipeline_degradation import post_finalize_article
 
@@ -193,22 +149,15 @@ def _post_finalize(article, *, published_at=None) -> bool:
 
 
 def route_to_review(article) -> bool:
-    """Route an article to review, or publish it if eligible and auto-review is on.
+    """Route an article to review, or publish it when auto-review is on.
 
-    Returns True when the article is waiting in the queue for a human, and
-    False when it is not in the queue -- because auto-review mode published it
-    instead, or because it was already published.
-
-    Every path that sends an article to review goes through here, so the
-    pipeline stages cannot disagree about whether auto-review mode is on.
+    Returns True when the article waits in review, False when it was already
+    done or auto-review published it.
     """
     from constants import PipelineStatus
 
-    # An article that is already published is not waiting for a review.
-    # The editor can be re-dispatched onto an article that has already been
-    # finalized, and routing that article to review again would either drag a
-    # live article back out of the queue or -- in auto-review mode -- publish
-    # it a second time and run the post-publication work twice.
+    # Re-routing a done article would pull it from the queue or, in auto-review
+    # mode, publish it twice and rerun post-publication work.
     if article.pipeline_status == PipelineStatus.DONE:
         logger.info(
             "Article %s is already published, not routing to review",
@@ -237,13 +186,9 @@ def route_to_review(article) -> bool:
 
 
 def auto_approve_queued(limit: int = 100) -> int:
-    """Publish queued articles with complete final content. Returns the count.
+    """Publish queued articles with a valid final artifact; return the count.
 
-    This is the safety net. The pipeline normally publishes an article the
-    moment it routes it to review, but an article that was already waiting
-    when the switch was turned on -- or one that was queued by a path that
-    does not go through the pipeline -- would otherwise sit there for ever.
-    Articles without a valid final artifact remain queued.
+    Articles without valid final content remain in review.
     """
     if not is_auto_approve_enabled():
         return 0
@@ -313,10 +258,8 @@ def _resume_incomplete_review_article(article) -> bool:
     dossier = getattr(article, "editorial_dossier", None)
     dossier_verified = dossier is not None and dossier.status == "verified"
     if not dossier_verified:
-        # A prior research attempt can leave a brief behind even when its
-        # evidence ledger is unverified. Sending that article straight to
-        # writing (or editing) only repeats the same missing-packet failure.
-        # Re-run research so it can refresh retrieval and verify the ledger.
+        # A prior research attempt can leave a brief behind with an unverified
+        # ledger; re-run research so retrieval refreshes and verifies the packet.
         if (article.extracted_text or "").strip():
             next_status = PipelineStatus.RESEARCHING
         else:

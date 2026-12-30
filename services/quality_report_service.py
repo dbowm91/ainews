@@ -1,8 +1,4 @@
-"""Quality report retrieval service for subagent tools.
-
-Provides read-only access to persisted quality reports for articles.
-This is separate from build_quality_report which generates new reports.
-"""
+"""Read-only retrieval of persisted quality reports."""
 
 from __future__ import annotations
 
@@ -18,14 +14,7 @@ logger = logging.getLogger(__name__)
 
 
 def get_quality_report(article_id: int) -> Optional[dict]:
-    """Get the latest quality report for an article.
-
-    Args:
-        article_id: The article ID to fetch the report for.
-
-    Returns:
-        Dict with report data or None if no report exists.
-    """
+    """Return the latest quality report for *article_id* as a dict, or None."""
     try:
         article = db.session.get(Article, article_id)
         if not article:

@@ -4,8 +4,6 @@ from routes.admin.newsletters import _sanitize_newsletter_html
 
 
 class TestSanitizeNewsletterHtml:
-    """Test that dangerous HTML is stripped while safe content is preserved."""
-
     def test_strips_script_tags(self):
         html = '<p>Hello</p><script>alert("xss")</script><p>World</p>'
         result = _sanitize_newsletter_html(html)

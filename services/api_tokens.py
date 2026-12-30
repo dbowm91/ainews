@@ -12,13 +12,9 @@ PREFIX_LENGTH = 12
 
 
 def generate_api_token() -> tuple[str, str, str]:
-    """Generate a new API token.
+    """Return (public_token, prefix, raw_secret) for a new token.
 
-    Returns:
-        (public_token, prefix, raw_secret) where:
-        - public_token: full token string in format ``ak_<prefix>.<secret>``
-        - prefix: the prefix portion (first 12 chars of the secret)
-        - raw_secret: the raw secret portion (used only for hashing, never stored)
+    public_token is "ak_<prefix>.<secret>"; only the secret's hash is stored.
     """
     raw_secret = secrets.token_urlsafe(SECRET_LENGTH)
     prefix = raw_secret[:PREFIX_LENGTH]
@@ -27,43 +23,25 @@ def generate_api_token() -> tuple[str, str, str]:
 
 
 def hash_api_token_secret(secret: str) -> str:
-    """Hash an API token secret for storage.
-
-    Uses werkzeug's password hashing (pbkdf2:sha256 by default) with a
-    random salt. The resulting hash is ~93 chars, well within the 255-char
-    ``token_hash`` column.
-    """
+    """Hash a secret with werkzeug's salted password hashing."""
     return generate_password_hash(secret)
 
 
 def verify_api_token_secret(stored_hash: str, provided_secret: str) -> bool:
-    """Verify a provided secret against a stored hash.
-
-    Uses constant-time comparison via werkzeug's ``check_password_hash``.
-    Returns False on any error (corrupt hash, wrong type, etc.).
-    """
+    """Verify a secret against its stored hash in constant time."""
     if not stored_hash or not provided_secret:
         return False
     return check_password_hash(stored_hash, provided_secret)
 
 
 def prefix_exists(prefix: str) -> bool:
-    """Check if a token prefix already exists in the database."""
     from models import ApiToken
 
     return ApiToken.query.filter(ApiToken.token_prefix == prefix).first() is not None
 
 
 def parse_api_token(token: str) -> tuple[str, str] | None:
-    """Parse an API token string into (prefix, secret).
-
-    Returns None for any malformed input:
-    - Empty or whitespace-only token
-    - Missing dot separator
-    - Wrong prefix (not ``ak_``)
-    - More than one dot
-    - Empty prefix or secret component
-    """
+    """Parse "ak_<prefix>.<secret>" into (prefix, secret), or None if malformed."""
     if not token or not token.strip():
         return None
 

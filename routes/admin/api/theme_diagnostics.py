@@ -14,11 +14,9 @@ logger = logging.getLogger(__name__)
 @admin_api_bp.route("/themes/diagnostics", methods=["GET"])
 @require_auth
 def themes_diagnostics() -> tuple[Response, int]:
-    """Return theme registry health and per-theme diagnostic data.
+    """Return theme registry health and per-theme diagnostic data for admins.
 
-    Authenticated admins only. Response includes aggregate registry
-    metadata, per-theme summaries (no paths, CSS, or TOML content),
-    and aggregate diagnostic counts.
+    Omits filesystem paths, CSS, and TOML content; includes aggregate counts.
     """
     from services.themes.loader import get_app_registry, get_diagnostics
     from services.themes.registry import EMERGENCY_RESERVED_ID

@@ -157,7 +157,12 @@ def serialize_edition(edition: NewsletterEdition) -> dict[str, Any]:
     site_url = str(current_app.config.get("SITE_URL") or "http://localhost:5000").rstrip("/")
     payload = {"public_id": edition.public_id, "profile": edition.profile_key, "profile_title": edition.profile_title,
         "policy_revision": edition.policy_revision, "status": edition.status,
-        "subject": edition.subject, "summary": edition.summary or "", "published_at": edition.published_at.replace(tzinfo=timezone.utc).isoformat().replace("+00:00", "Z") if edition.published_at else None,
+        "subject": edition.subject, "summary": edition.summary or "",
+        "published_at": (
+            edition.published_at.replace(tzinfo=timezone.utc).isoformat().replace("+00:00", "Z")
+            if edition.published_at
+            else None
+        ),
         "canonical_url": f"{site_url}/newsletters/{edition.public_id}", "items": [
             {"position": item.position, "article_public_id": item.article_public_id, "headline": item.headline,
              "why_it_matters": item.why_it_matters, "paragraph": item.paragraph, "canonical_url": item.canonical_url,

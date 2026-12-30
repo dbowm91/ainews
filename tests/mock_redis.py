@@ -30,17 +30,12 @@ class _PipelineMock(MagicMock):
         self.delete = MagicMock(side_effect=pipe_delete)
         self.execute = MagicMock(side_effect=pipe_execute)
         self.expire = MagicMock()  # no-op
-        self.hincrby = MagicMock()  # track calls
-        self.hsetnx = MagicMock()  # track calls
+        self.hincrby = MagicMock()
+        self.hsetnx = MagicMock()
 
 
 class MockRedis:
-    """In-memory Redis mock with a shared store per instance.
-
-    Supports all methods needed by the application's test suite:
-    get, set, setex, delete, keys, scan_iter, mget, incr, expire,
-    pipeline, flushdb.
-    """
+    """In-memory Redis mock with a per-instance store."""
 
     def __init__(self):
         self._store: dict[str, bytes] = {}
@@ -144,10 +139,9 @@ class MockRedis:
 
 
 class MockRedisWithPipelineAssertion(MockRedis):
-    """Variant where `pipeline` is also a MagicMock, enabling assertion methods.
+    """Variant whose `pipeline` attribute is a MagicMock for call assertions.
 
-    Use this when tests need to call `redis_client.pipeline.assert_called_once()`.
-    `redis_client.pipeline()` still returns a real _PipelineMock with side-effects.
+    `pipeline()` still returns a `_PipelineMock` with side effects.
     """
 
     __pipeline_factory = None
@@ -169,11 +163,9 @@ def mock_redis():
 
 
 class MockRedisWithEval(MockRedis):
-    """MockRedis with eval() support for login lockout testing.
+    """MockRedis with eval() matching the login lockout Lua script.
 
-    Implements the login lockout Lua script logic:
-    - Check if count >= max_attempts -> return 1 (locked)
-    - Otherwise increment count, set first_attempt if new, and return 0 (not locked)
+    Returns 1 when already locked; otherwise increments the count and returns 0.
     """
 
     def eval(self, script, num_keys, *args):
@@ -181,7 +173,7 @@ class MockRedisWithEval(MockRedis):
         key = args[0] if num_keys > 0 else None
         now = float(args[1]) if len(args) > 1 else 0
         lockout_seconds = float(args[2]) if len(args) > 2 else 600
-        _ = lockout_seconds  # Reserved for future TTL-based expiry
+        _ = lockout_seconds  # Parsed for Lua argument parity; TTL is not enforced.
         max_attempts = int(args[3]) if len(args) > 3 else 5
 
         if key is None:
@@ -194,10 +186,10 @@ class MockRedisWithEval(MockRedis):
             data = json.loads(full.decode())
             count = data.get("count", 0)
             if count >= max_attempts:
-                return 1  # Still locked
+                return 1
             data["count"] = count + 1
             if "first_attempt" not in data:
                 data["first_attempt"] = now
 
         self._store[key] = json.dumps(data).encode()
-        return 0  # Not locked
+        return 0

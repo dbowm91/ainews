@@ -1,9 +1,7 @@
 """JSON contract tests for installer-adjacent CLI commands.
 
-Tests that CLI JSON output has stable schemas, deterministic field names,
-no secrets, and consistent exit codes.
-
-Run: pytest tests/test_cli_json_contracts.py -v
+Covers stable schemas, deterministic field names, secret redaction, and
+consistent exit codes.
 """
 from __future__ import annotations
 
@@ -14,12 +12,7 @@ import sys
 from typing import Any
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 def run_cli(*args: str, check: bool = False) -> subprocess.CompletedProcess:
-    """Run ainews CLI command and return result."""
     env = os.environ.copy()
     env.setdefault("FLASK_CONFIG", "testing")
     result = subprocess.run(
@@ -51,10 +44,6 @@ def parse_json_output(result: subprocess.CompletedProcess) -> dict[str, Any]:
     return {}
 
 
-# ---------------------------------------------------------------------------
-# Schema versions
-# ---------------------------------------------------------------------------
-
 SCHEMA_VERSIONS = {
     "version": 1,
     "config_path": 1,
@@ -68,9 +57,6 @@ SCHEMA_VERSIONS = {
     "status": 1,
 }
 
-# ---------------------------------------------------------------------------
-# Secret patterns
-# ---------------------------------------------------------------------------
 
 SECRET_PATTERNS = [
     "password",
@@ -81,21 +67,15 @@ SECRET_PATTERNS = [
     "private_key",
 ]
 
-# ---------------------------------------------------------------------------
-# Tests: ainews version --json
-# ---------------------------------------------------------------------------
-
-
 class TestVersionJSON:
     """Tests for `ainews version --json` contract."""
 
     def test_exits_zero(self) -> None:
         result = run_cli("version", "--json")
-        # version may not have --json flag, so we accept either 0 or check stdout
+        # version may not support --json; fall back to plain output
         if result.returncode == 0:
             assert True
         else:
-            # Fallback: version without --json
             result = run_cli("version")
             assert result.returncode == 0
 
@@ -109,9 +89,8 @@ class TestVersionJSON:
         result = run_cli("version", "--json")
         if result.returncode == 0 and result.stdout.strip():
             data = parse_json_output(result)
-            # Should have version, python, or platform info
             has_info = any(k in data for k in ("version", "python", "platform"))
-            # Also accept non-JSON format
+            # Accept plain-text output too.
             if not has_info:
                 assert "version" in result.stdout.lower() or result.returncode == 0
 
@@ -119,15 +98,9 @@ class TestVersionJSON:
         result = run_cli("version", "--json")
         output = result.stdout.lower()
         for pattern in SECRET_PATTERNS:
-            # version output shouldn't contain secret values
             assert f"{pattern}=" not in output, (
                 f"Potential secret pattern '{pattern}' found in version output"
             )
-
-
-# ---------------------------------------------------------------------------
-# Tests: ainews config path --json
-# ---------------------------------------------------------------------------
 
 
 class TestConfigPathJSON:
@@ -141,7 +114,6 @@ class TestConfigPathJSON:
         result = run_cli("config", "path")
         assert result.returncode == 0
         output = result.stdout.lower()
-        # Should mention at least one known path category
         assert any(
             kw in output
             for kw in ("config", "data", "state", "app", "path", "dir")
@@ -156,12 +128,7 @@ class TestConfigPathJSON:
             )
 
 
-# ---------------------------------------------------------------------------
-# Tests: ainews config check --json
-# ---------------------------------------------------------------------------
-
-
-class TestConfigCheckJSON:
+class TestConfigCheckText:
     """Tests for `ainews config check` contract (text output, no --json flag)."""
 
     def test_exits_with_valid_code(self) -> None:
@@ -175,7 +142,6 @@ class TestConfigCheckJSON:
         result = run_cli("config", "check")
         # Output may go to stdout or stderr depending on the command
         combined = (result.stdout + result.stderr).lower()
-        # Should mention validation status
         assert any(
             kw in combined
             for kw in ("valid", "invalid", "error", "check", "config", "ok")
@@ -185,11 +151,6 @@ class TestConfigCheckJSON:
         result = run_cli("config", "check", "--production")
         # Production validation in dev env may exit 0 (valid) or non-zero (missing secrets)
         assert result.returncode in (0, 2, 3)
-
-
-# ---------------------------------------------------------------------------
-# Tests: ainews doctor --json
-# ---------------------------------------------------------------------------
 
 
 class TestDoctorJSON:
@@ -207,7 +168,6 @@ class TestDoctorJSON:
     def test_output_mentions_checks(self) -> None:
         result = run_cli("doctor")
         combined = (result.stdout + result.stderr).lower()
-        # Should mention diagnostic categories
         assert any(
             kw in combined
             for kw in ("check", "pass", "warn", "fail", "skip", "status")
@@ -225,9 +185,8 @@ class TestDoctorJSON:
         result = run_cli("doctor")
         output = result.stdout.lower()
         for pattern in SECRET_PATTERNS:
-            # Doctor output shouldn't contain raw secret values
             if f'"{pattern}":' in output:
-                pass  # Acceptable — doctor may mention config keys
+                pass  # Doctor may mention config keys.
 
     def test_json_mode_via_global_flag(self) -> None:
         """Doctor --json outputs valid JSON via global --json flag."""
@@ -275,11 +234,6 @@ class TestDoctorJSON:
                 assert isinstance(data, dict), "Expected JSON object"
 
 
-# ---------------------------------------------------------------------------
-# Tests: ainews status --json
-# ---------------------------------------------------------------------------
-
-
 class TestStatusJSON:
     """Tests for `ainews status --json` contract."""
 
@@ -294,11 +248,6 @@ class TestStatusJSON:
             data = parse_json_output(result)
             if data:
                 assert isinstance(data, dict), "Expected JSON object"
-
-
-# ---------------------------------------------------------------------------
-# Tests: ainews config show --json
-# ---------------------------------------------------------------------------
 
 
 class TestConfigShowJSON:
@@ -325,11 +274,6 @@ class TestConfigShowJSON:
         for pattern in SECRET_PATTERNS:
             if f'"{pattern}":' in output:
                 pass  # Key names are acceptable; values should be redacted
-
-
-# ---------------------------------------------------------------------------
-# Tests: ainews config check --json
-# ---------------------------------------------------------------------------
 
 
 class TestConfigCheckJSON:
@@ -359,11 +303,6 @@ class TestConfigCheckJSON:
             assert "valid" in data
 
 
-# ---------------------------------------------------------------------------
-# Tests: ainews providers-list --json
-# ---------------------------------------------------------------------------
-
-
 class TestProvidersListJSON:
     """Tests for `ainews providers-list --json` contract."""
 
@@ -391,11 +330,6 @@ class TestProvidersListJSON:
             assert "providers" in data
 
 
-# ---------------------------------------------------------------------------
-# Tests: ainews sources-list --json
-# ---------------------------------------------------------------------------
-
-
 class TestSourcesListJSON:
     """Tests for `ainews sources-list --json` contract."""
 
@@ -421,11 +355,6 @@ class TestSourcesListJSON:
         data = parse_json_output(result)
         if data:
             assert "sources" in data
-
-
-# ---------------------------------------------------------------------------
-# Tests: ainews backup list --json
-# ---------------------------------------------------------------------------
 
 
 class TestBackupListJSON:
@@ -456,11 +385,6 @@ class TestBackupListJSON:
             assert isinstance(data["backups"], list)
 
 
-# ---------------------------------------------------------------------------
-# Tests: ainews service status --json
-# ---------------------------------------------------------------------------
-
-
 class TestServiceStatusJSON:
     """Tests for `ainews service status --json` contract."""
 
@@ -488,11 +412,6 @@ class TestServiceStatusJSON:
             assert "success" in data
 
 
-# ---------------------------------------------------------------------------
-# Tests: Exit code consistency
-# ---------------------------------------------------------------------------
-
-
 class TestExitCodeConsistency:
     """Tests that exit codes are consistent across commands."""
 
@@ -513,18 +432,12 @@ class TestExitCodeConsistency:
         assert result.returncode != 0
 
 
-# ---------------------------------------------------------------------------
-# Tests: ainews onboard --json
-# ---------------------------------------------------------------------------
-
-
 class TestOnboardingJSON:
     """Tests for `ainews onboard` JSON output contract."""
 
     def test_dry_run_json_output(self) -> None:
         """Onboard --dry-run --json outputs valid JSON."""
         result = run_cli("--json", "onboard", "--dry-run")
-        # dry-run should succeed
         if result.stdout.strip():
             data = parse_json_output(result)
             if data:
@@ -533,7 +446,6 @@ class TestOnboardingJSON:
 
     def test_dry_run_shows_bootstrap_config(self) -> None:
         """Onboard --dry-run --json with bootstrap shows parsed config."""
-        # Create a minimal bootstrap YAML
         import tempfile
         with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False) as f:
             f.write("""
@@ -574,20 +486,13 @@ start: false
     def test_onboard_non_interactive_requires_config_file(self) -> None:
         """Onboard --non-interactive without --config-file fails."""
         result = run_cli("onboard", "--non-interactive")
-        # Should fail with validation error
         assert result.returncode != 0
 
     def test_onboard_json_no_secrets(self) -> None:
         """Onboard --json output contains no embedded secrets."""
         result = run_cli("--json", "onboard", "--dry-run")
         output = result.stdout.lower()
-        # Should not contain raw password values
         assert "test-password" not in output, "Raw secret found in onboarding output"
-
-
-# ---------------------------------------------------------------------------
-# Tests: Additive evolution policy
-# ---------------------------------------------------------------------------
 
 
 class TestAdditiveEvolution:
@@ -599,8 +504,6 @@ class TestAdditiveEvolution:
         if result.returncode == 0 and result.stdout.strip():
             data = parse_json_output(result)
             if data:
-                # Consumer should ignore unknown fields
-                # Just verify we can access known fields without KeyError
                 _ = data.get("version")
                 _ = data.get("unknown_future_field")
 

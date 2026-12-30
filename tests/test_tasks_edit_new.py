@@ -1,4 +1,4 @@
-"""Additional tests for tasks/edit.py - covering uncovered functions."""
+"""Tests for tasks/edit.py editor stage helpers."""
 
 import json
 from unittest.mock import MagicMock, patch
@@ -18,8 +18,6 @@ def _passing_quality_report():
 
 
 class TestExecuteEditorWork:
-    """Tests for _execute_editor_work function."""
-
     @pytest.fixture(autouse=True)
     def _editorial_dependencies(self, monkeypatch):
         """Keep these stage unit tests focused on orchestration with a verified packet."""
@@ -39,13 +37,8 @@ class TestExecuteEditorWork:
             "services.editorial_evidence.audit_final_claims",
             lambda *_args, **_kwargs: {"status": "verified", "claims": []},
         )
-        monkeypatch.setattr(
-            "services.editorial_evidence.audit_final_claims",
-            lambda *_args, **_kwargs: {"status": "verified", "claims": []},
-        )
 
     def test_executes_full_editor_pipeline(self, app, create_article, monkeypatch):
-        """Full happy path: builds prompt, calls LLM, assigns tags, finalizes."""
         monkeypatch.setenv("CELERY_TASK_SECRET", "test-secret-key-at-least-32-characters-long")
         with app.app_context():
             from tasks.edit import _execute_editor_work
@@ -93,7 +86,6 @@ class TestExecuteEditorWork:
             provider.chat_structured.assert_called_once()
 
     def test_returns_review_when_validation_fails(self, app, create_article, monkeypatch):
-        """Returns review status when validation routes to review."""
         monkeypatch.setenv("CELERY_TASK_SECRET", "test-secret-key-at-least-32-characters-long")
         with app.app_context():
             from tasks.edit import _execute_editor_work
@@ -237,7 +229,6 @@ class TestExecuteEditorWork:
             mock_finalize.assert_not_called()
 
     def test_shadow_quality_assessment_logs_on_success(self, app, create_article, monkeypatch):
-        """Shadow quality assessment logs scores when it succeeds."""
         monkeypatch.setenv("CELERY_TASK_SECRET", "test-secret-key-at-least-32-characters-long")
         with app.app_context():
             from tasks.edit import _execute_editor_work
@@ -337,10 +328,7 @@ class TestExecuteEditorWork:
 
 
 class TestHandleValidationAndRoutingAdditional:
-    """Additional tests for _handle_validation_and_routing."""
-
     def test_routes_to_review_when_should_route(self, app, create_article, monkeypatch):
-        """Routes to review when _should_route_to_review returns True."""
         monkeypatch.setenv("CELERY_TASK_SECRET", "test-secret-key-at-least-32-characters-long")
         with app.app_context():
             from tasks.edit import _handle_validation_and_routing
@@ -363,7 +351,6 @@ class TestHandleValidationAndRoutingAdditional:
             assert result == {"article_id": article.id, "status": "review"}
 
     def test_returns_none_when_no_review_needed(self, app, create_article, monkeypatch):
-        """Returns None when validation passes and no review routing needed."""
         monkeypatch.setenv("CELERY_TASK_SECRET", "test-secret-key-at-least-32-characters-long")
         with app.app_context():
             from tasks.edit import _handle_validation_and_routing
@@ -381,7 +368,6 @@ class TestHandleValidationAndRoutingAdditional:
             assert result is None
 
     def test_no_run_id_skips_logging(self, app, create_article, monkeypatch):
-        """When run_id is None, pipeline logging is skipped."""
         monkeypatch.setenv("CELERY_TASK_SECRET", "test-secret-key-at-least-32-characters-long")
         with app.app_context():
             from tasks.edit import _handle_validation_and_routing
@@ -406,7 +392,6 @@ class TestHandleValidationAndRoutingAdditional:
             mock_dispatch.assert_called_once()
 
     def test_validation_error_rollback_on_db_failure(self, app, create_article, monkeypatch):
-        """DB commit failure during validation error handling triggers rollback."""
         monkeypatch.setenv("CELERY_TASK_SECRET", "test-secret-key-at-least-32-characters-long")
         with app.app_context():
             from tasks.edit import _handle_validation_and_routing
@@ -430,10 +415,7 @@ class TestHandleValidationAndRoutingAdditional:
 
 
 class TestGatherEditorContextAdditional:
-    """Additional tests for _gather_editor_context."""
-
     def test_runs_subagent_with_tools_when_configured(self, app, create_article, monkeypatch):
-        """When stage_config.tools is set, uses run_subagent_with_tools."""
         monkeypatch.setenv("CELERY_TASK_SECRET", "test-secret-key-at-least-32-characters-long")
         from schemas.pipeline import load_pipeline_config
         pipeline_config = load_pipeline_config()
@@ -467,7 +449,6 @@ class TestGatherEditorContextAdditional:
             assert result == "context from tools"
 
     def test_runs_plain_subagent_when_no_tools(self, app, create_article, monkeypatch):
-        """When stage_config.tools is empty, uses plain run_subagent."""
         monkeypatch.setenv("CELERY_TASK_SECRET", "test-secret-key-at-least-32-characters-long")
         from schemas.pipeline import load_pipeline_config
         pipeline_config = load_pipeline_config()
@@ -500,7 +481,6 @@ class TestGatherEditorContextAdditional:
             assert result == "context plain"
 
     def test_returns_empty_when_all_context_empty(self, app, create_article, monkeypatch):
-        """Returns empty string when topic_notes, related_articles, and trend_memory are all empty."""
         monkeypatch.setenv("CELERY_TASK_SECRET", "test-secret-key-at-least-32-characters-long")
         from schemas.pipeline import load_pipeline_config
         pipeline_config = load_pipeline_config()
@@ -524,7 +504,6 @@ class TestGatherEditorContextAdditional:
             assert result == ""
 
     def test_warns_on_fallback(self, app, create_article, monkeypatch):
-        """Logs warning when subagent used_fallback is True."""
         monkeypatch.setenv("CELERY_TASK_SECRET", "test-secret-key-at-least-32-characters-long")
         from schemas.pipeline import load_pipeline_config
         pipeline_config = load_pipeline_config()
@@ -558,10 +537,7 @@ class TestGatherEditorContextAdditional:
 
 
 class TestEditArticleTask:
-    """Tests for the edit_article Celery task entry point."""
-
     def test_edit_article_calls_run_stage(self, app, create_article, monkeypatch):
-        """edit_article delegates to run_stage with correct args."""
         monkeypatch.setenv("CELERY_TASK_SECRET", "test-secret-key-at-least-32-characters-long")
         with app.app_context():
             from tasks.edit import edit_article
@@ -604,7 +580,6 @@ class TestEditArticleTask:
             assert result == {"article_id": article.id}
 
     def test_edit_article_with_none_run_id(self, app, create_article, monkeypatch):
-        """edit_article works with default run_id=None."""
         monkeypatch.setenv("CELERY_TASK_SECRET", "test-secret-key-at-least-32-characters-long")
         with app.app_context():
             from tasks.edit import edit_article

@@ -26,10 +26,6 @@ from services.safe_fetch import (
 from services.url import UnsafeURLError
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 def _make_limits(**overrides) -> SafeFetchLimits:
     """Build SafeFetchLimits with sane defaults for tests."""
     defaults: dict[str, int | float] = {
@@ -94,6 +90,18 @@ def _patch_for_redirect_test(server_url: str):
     Bypasses _validate_and_resolve for the initial URL, but lets
     validate_url_safe (which calls _resolve_and_check) run for redirect targets.
     """
+    from urllib.parse import urlparse
+
+    from services.safe_fetch import _validate_and_resolve as real_validate
+
+    initial = urlparse(server_url)
+
+    def _validate(url: str):
+        parsed = urlparse(url)
+        if (parsed.hostname, parsed.port) == (initial.hostname, initial.port):
+            return url, ["127.0.0.1"]
+        return real_validate(url)
+
     def _patched_timeout(limits):
         return (limits.connect_timeout, limits.read_timeout)
 
@@ -102,7 +110,7 @@ def _patch_for_redirect_test(server_url: str):
         with (
             patch(
                 "services.safe_fetch._validate_and_resolve",
-                side_effect=lambda u: (u, ips),
+                side_effect=_validate,
             ),
             patch(
                 "services.safe_fetch._timeout_tuple",
@@ -114,9 +122,6 @@ def _patch_for_redirect_test(server_url: str):
     return _ctx()
 
 
-# ---------------------------------------------------------------------------
-# 1. Reject loopback IP
-# ---------------------------------------------------------------------------
 class TestRejectLoopback:
     @patch("services.url._resolve_and_check", side_effect=UnsafeURLError("private"))
     def test_reject_127_0_0_1(self, _mock):
@@ -129,9 +134,6 @@ class TestRejectLoopback:
             safe_fetch_url("http://127.0.0.2/")
 
 
-# ---------------------------------------------------------------------------
-# 2. Reject localhost hostname
-# ---------------------------------------------------------------------------
 class TestRejectLocalhost:
     @patch("services.url._resolve_and_check", side_effect=UnsafeURLError("private"))
     def test_reject_localhost(self, _mock):
@@ -144,9 +146,6 @@ class TestRejectLocalhost:
             safe_fetch_url("http://localhost:8080/")
 
 
-# ---------------------------------------------------------------------------
-# 3. Reject private IPv4 and IPv6 literals
-# ---------------------------------------------------------------------------
 class TestRejectPrivateIPs:
     @pytest.mark.parametrize("url", [
         "http://10.0.0.1/",
@@ -179,9 +178,6 @@ class TestRejectPrivateIPs:
             safe_fetch_url("http://[fe80::1]/")
 
 
-# ---------------------------------------------------------------------------
-# 4. Reject unsupported schemes
-# ---------------------------------------------------------------------------
 class TestRejectSchemes:
     @pytest.mark.parametrize("url", [
         "ftp://example.com/",
@@ -195,9 +191,6 @@ class TestRejectSchemes:
             safe_fetch_url(url)
 
 
-# ---------------------------------------------------------------------------
-# 5. Reject malformed URLs
-# ---------------------------------------------------------------------------
 class TestRejectMalformed:
     def test_empty_string(self):
         with pytest.raises(UnsafeFetchError, match="Empty URL"):
@@ -216,11 +209,8 @@ class TestRejectMalformed:
             safe_fetch_url("http:///path")
 
 
-# ---------------------------------------------------------------------------
-# 6. Allow public-looking host when DNS resolves to public IP
-# ---------------------------------------------------------------------------
 class TestAllowPublicDNS:
-    @patch("services.safe_fetch._timeout_tuple", side_effect=lambda l: (l.connect_timeout, l.read_timeout))
+    @patch("services.safe_fetch._timeout_tuple", side_effect=lambda limits: (limits.connect_timeout, limits.read_timeout))
     @patch("services.url._resolve_and_check", return_value=["93.184.216.34"])
     def test_public_ip_allowed(self, _mock_dns, _mock_timeout):
         """Public DNS resolution passes validation; connection will fail."""
@@ -228,24 +218,14 @@ class TestAllowPublicDNS:
             safe_fetch_url("http://192.0.2.1:1/")
 
 
-# ---------------------------------------------------------------------------
-# 7. Reject public-looking host when DNS resolves to private IP
-# ---------------------------------------------------------------------------
 class TestRejectDNSRebinding:
-    @patch("services.url._resolve_and_check", side_effect=UnsafeURLError("private"))
-    def test_dns_rebinding_to_private(self, _mock):
-        with pytest.raises(UnsafeFetchError):
-            safe_fetch_url("http://attacker.example.com/")
-
-    @patch("services.url._resolve_and_check", side_effect=UnsafeURLError("private"))
-    def test_dns_rebinding_to_loopback(self, _mock):
-        with pytest.raises(UnsafeFetchError):
-            safe_fetch_url("http://attacker.example.com/")
+    @pytest.mark.parametrize("reason", ["private", "loopback address"])
+    def test_dns_rebinding_to_blocked_address(self, reason):
+        with patch("services.url._resolve_and_check", side_effect=UnsafeURLError(reason)):
+            with pytest.raises(UnsafeFetchError):
+                safe_fetch_url("http://attacker.example.com/")
 
 
-# ---------------------------------------------------------------------------
-# 8. Reject redirect from allowed host to private IP
-# ---------------------------------------------------------------------------
 class TestRejectUnsafeRedirect:
     def test_redirect_to_127_0_0_1(self):
         """Server redirects to http://127.0.0.1/ — SSRF blocks it."""
@@ -298,9 +278,6 @@ class TestRejectUnsafeRedirect:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
-# 9. Enforce max redirect count
-# ---------------------------------------------------------------------------
 class TestMaxRedirects:
     def test_too_many_redirects(self):
         """More redirects than max_redirects raises SafeFetchError."""
@@ -324,9 +301,6 @@ class TestMaxRedirects:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
-# 10. Enforce max bytes on large response
-# ---------------------------------------------------------------------------
 class TestMaxBytes:
     def test_body_exceeds_limit(self):
         """Response body larger than max_bytes raises SafeFetchTooLargeError."""
@@ -354,12 +328,9 @@ class TestMaxBytes:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
-# 11. Enforce read/connect timeout
-# ---------------------------------------------------------------------------
 class TestTimeout:
     def test_slow_server_timeout(self):
-        """Server that never respondstriggers SafeFetchTimeoutError."""
+        """Server that never responds triggers SafeFetchTimeoutError."""
 
         class SlowHandler(BaseHTTPRequestHandler):
             def do_GET(self):
@@ -380,9 +351,6 @@ class TestTimeout:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
-# 12. Reject disallowed content types
-# ---------------------------------------------------------------------------
 class TestContentType:
     def test_reject_json_content_type(self):
         """application/json is not in the allowlist."""
@@ -450,9 +418,6 @@ class TestContentType:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
-# 13. Preserve redirect chain in result
-# ---------------------------------------------------------------------------
 class TestRedirectChain:
     def test_redirect_chain_recorded(self):
         """Two redirects produce a redirect_chain with two entries."""
@@ -491,9 +456,6 @@ class TestRedirectChain:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
-# 14. Successful fetch returns correct data
-# ---------------------------------------------------------------------------
 class TestSuccessfulFetch:
     def test_result_fields(self):
         """SafeFetchResult has all expected fields populated."""
@@ -525,9 +487,6 @@ class TestSuccessfulFetch:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
-# 15. Content-Type with charset is handled
-# ---------------------------------------------------------------------------
 class TestContentCharset:
     def test_charset_utf8(self):
         """UTF-8 charset in Content-Type is extracted and used for decoding."""
@@ -593,9 +552,6 @@ class TestContentCharset:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
-# 16. Missing Content-Type allows fetch
-# ---------------------------------------------------------------------------
 class TestMissingContentType:
     def test_no_content_type_header(self):
         """Response with no Content-Type should not raise."""
@@ -620,9 +576,6 @@ class TestMissingContentType:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
-# 17. Non-2xx status raises SafeFetchError
-# ---------------------------------------------------------------------------
 class TestNon2xxStatus:
     def test_404_raises_error(self):
         """404 response raises SafeFetchError."""
@@ -665,11 +618,8 @@ class TestNon2xxStatus:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
-# 18. Connection refused raises SafeFetchError
-# ---------------------------------------------------------------------------
 class TestConnectionRefused:
-    @patch("services.safe_fetch._timeout_tuple", side_effect=lambda l: (l.connect_timeout, l.read_timeout))
+    @patch("services.safe_fetch._timeout_tuple", side_effect=lambda limits: (limits.connect_timeout, limits.read_timeout))
     @patch("services.safe_fetch._validate_and_resolve", side_effect=lambda u: (u, ["192.0.2.1"]))
     def test_connection_refused(self, _mock_validate, _mock_timeout):
         """Connecting to a non-listening port raises SafeFetchError."""
@@ -677,9 +627,6 @@ class TestConnectionRefused:
             safe_fetch_url("http://192.0.2.1:1/")
 
 
-# ---------------------------------------------------------------------------
-# 19. Custom limits integration
-# ---------------------------------------------------------------------------
 class TestCustomLimits:
     def test_custom_limits_override_defaults(self):
         """Limits passed to safe_fetch_url override SafeFetchLimits defaults."""
@@ -704,11 +651,8 @@ class TestCustomLimits:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
-# 20. HTTPS scheme accepted (validation only)
-# ---------------------------------------------------------------------------
 class TestHttpsScheme:
-    @patch("services.safe_fetch._timeout_tuple", side_effect=lambda l: (l.connect_timeout, l.read_timeout))
+    @patch("services.safe_fetch._timeout_tuple", side_effect=lambda limits: (limits.connect_timeout, limits.read_timeout))
     @patch("services.url._resolve_and_check", return_value=["93.184.216.34"])
     def test_https_scheme_accepted(self, _mock, _mock_timeout):
         """HTTPS URLs pass scheme validation (connection may fail without TLS)."""
@@ -716,9 +660,6 @@ class TestHttpsScheme:
             safe_fetch_url("https://192.0.2.1:1/")
 
 
-# ---------------------------------------------------------------------------
-# 21. Redirect to private hostname via redirect (section 5.1)
-# ---------------------------------------------------------------------------
 class TestRedirectToPrivateHostname:
     def test_redirect_to_private_ip(self):
         """Server redirects to http://10.0.0.1/ — SSRF blocks it."""
@@ -747,9 +688,6 @@ class TestRedirectToPrivateHostname:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
-# 22. Relative redirect resolved and followed (section 5.2)
-# ---------------------------------------------------------------------------
 class TestRelativeRedirectResolved:
     def test_relative_redirect_followed(self):
         """Server redirects to /relative-path — resolved and validated."""
@@ -783,9 +721,6 @@ class TestRelativeRedirectResolved:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
-# 23. Unsupported redirect scheme rejected (section 5.3)
-# ---------------------------------------------------------------------------
 class TestUnsupportedRedirectScheme:
     def test_redirect_to_ftp(self):
         """Server redirects to ftp:// — unsupported scheme rejected."""
@@ -813,9 +748,6 @@ class TestUnsupportedRedirectScheme:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
-# 24. Missing Location header on redirect (section 5.4)
-# ---------------------------------------------------------------------------
 class TestMissingLocationHeader:
     def test_redirect_without_location(self):
         """302 with no Location header raises SafeFetchError."""
@@ -837,9 +769,6 @@ class TestMissingLocationHeader:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
-# 25. Redirect chain metadata in error (section 5.5)
-# ---------------------------------------------------------------------------
 class TestRedirectChainInError:
     def test_redirect_chain_in_error_message(self):
         """Unsafe redirect error includes the redirect target URL."""
@@ -872,9 +801,6 @@ class TestRedirectChainInError:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
-# 26. Body exactly at max_bytes succeeds (section 6.1)
-# ---------------------------------------------------------------------------
 class TestBodyExactlyAtLimit:
     def test_body_exactly_at_limit(self):
         """Response body exactly at max_bytes succeeds."""
@@ -901,9 +827,6 @@ class TestBodyExactlyAtLimit:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
-# 27. Body one byte over max_bytes fails (section 6.2)
-# ---------------------------------------------------------------------------
 class TestBodyOneByteOverLimit:
     def test_body_one_byte_over_limit(self):
         """Response body one byte over max_bytes raises SafeFetchTooLargeError."""
@@ -929,9 +852,6 @@ class TestBodyOneByteOverLimit:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
-# 28. Content-Length larger than max_bytes — streaming enforced (section 6.3)
-# ---------------------------------------------------------------------------
 class TestContentLengthPreReject:
     def test_large_content_length_streaming_enforced(self):
         """Large Content-Length is not used for pre-rejection; streaming enforces limit.
@@ -971,16 +891,12 @@ class TestContentLengthPreReject:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
-# 29. Connect timeout triggers timeout error (section 7.1)
-# ---------------------------------------------------------------------------
 class TestConnectTimeout:
     def test_connect_timeout(self):
         """Connect timeout triggers SafeFetchTimeoutError."""
 
         class AcceptNeverRespondHandler(BaseHTTPRequestHandler):
             def do_GET(self):
-                # Accept connection but never send response headers
                 self.connection.settimeout(None)
                 time.sleep(60)
 
@@ -999,9 +915,6 @@ class TestConnectTimeout:
             server.server_close()
 
 
-# ---------------------------------------------------------------------------
-# 30. Accept application/xml content type (section 8.1)
-# ---------------------------------------------------------------------------
 class TestAcceptXml:
     def test_application_xml_accepted(self):
         """application/xml is in the default allowlist."""
@@ -1025,9 +938,6 @@ class TestAcceptXml:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
-# 31. Accept application/rss+xml content type (section 8.2)
-# ---------------------------------------------------------------------------
 class TestAcceptRSS:
     def test_rss_xml_accepted(self):
         """application/rss+xml is in the default allowlist."""
@@ -1051,9 +961,6 @@ class TestAcceptRSS:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
-# 32. Reject application/octet-stream (section 8.3)
-# ---------------------------------------------------------------------------
 class TestRejectOctetStream:
     def test_octet_stream_rejected(self):
         """application/octet-stream is not in the allowlist."""
@@ -1077,9 +984,6 @@ class TestRejectOctetStream:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
-# 33. Reject video/mp4 (section 8.4)
-# ---------------------------------------------------------------------------
 class TestRejectVideo:
     def test_video_rejected(self):
         """video/mp4 is not in the allowlist."""
@@ -1103,9 +1007,6 @@ class TestRejectVideo:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
-# 34. Reject application/zip (section 8.5)
-# ---------------------------------------------------------------------------
 class TestRejectZip:
     def test_zip_rejected(self):
         """application/zip is not in the allowlist."""
@@ -1129,9 +1030,6 @@ class TestRejectZip:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
-# 35. IP pinning — PinnedIPAdapter tests
-# ---------------------------------------------------------------------------
 class TestPinnedIPAdapter:
     def test_adapter_connects_to_pinned_ip(self):
         """PinnedIPAdapter stores pinned_ip and original_host, and connects via PinnedPoolManager."""
@@ -1366,7 +1264,7 @@ class TestPinnedIPAdapter:
                 ),
                 patch(
                     "services.safe_fetch._timeout_tuple",
-                    side_effect=lambda l: (l.connect_timeout, l.read_timeout),
+                    side_effect=lambda limits: (limits.connect_timeout, limits.read_timeout),
                 ),
             ):
                 result = safe_fetch_url(f"{base}/test")
@@ -1418,11 +1316,6 @@ class TestPinnedIPAdapter:
                 assert len(result.redirect_chain) == 1
         finally:
             server.shutdown()
-
-
-# ---------------------------------------------------------------------------
-# Concurrency and transport-layer tests (Workstream 3)
-# ---------------------------------------------------------------------------
 
 
 class TestNoGlobalSocketMonkeypatch:
@@ -1671,9 +1564,6 @@ class TestProxyBlocked:
             server.shutdown()
 
 
-# ---------------------------------------------------------------------------
-# 36. HTTPS connection-layer pinning (mocked, no TLS handshake needed)
-# ---------------------------------------------------------------------------
 class TestHttpsConnectionLayerPinning:
     """Verify that PinnedHTTPSConnection connects TCP to the pinned IP while
     preserving the original hostname for TLS SNI (server_hostname).
@@ -1701,7 +1591,6 @@ class TestHttpsConnectionLayerPinning:
         assert conn.host == "example.com"
 
         # Invariant 2: _new_conn() connects to the pinned IP, not self.host
-        original_new_conn = PinnedHTTPSConnection._new_conn
         captured_args = []
         def tracking_new_conn(self_conn):
             captured_args.append((self_conn._pinned_ip, self_conn.host))

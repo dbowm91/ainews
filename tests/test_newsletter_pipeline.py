@@ -5,8 +5,6 @@ from unittest.mock import MagicMock, patch
 
 
 class TestNewsletterBriefModel:
-    """Test NewsletterBrief Pydantic model."""
-
     def test_model_accepts_valid_data(self):
         from schemas.llm_responses import NewsletterBrief
 
@@ -34,8 +32,6 @@ class TestNewsletterBriefModel:
 
 
 class TestExecutiveSummaryModel:
-    """Test ExecutiveSummary Pydantic model."""
-
     def test_required_summary_field(self):
         from schemas.llm_responses import ExecutiveSummary
 
@@ -52,8 +48,6 @@ class TestExecutiveSummaryModel:
 
 
 class TestBuildReaderPrompt:
-    """Test reader prompt building."""
-
     def test_topic_context_included(self):
         from services.newsletter_pipeline import build_reader_prompt
 
@@ -72,8 +66,6 @@ class TestBuildReaderPrompt:
 
 
 class TestBuildWriterPrompt:
-    """Test writer prompt building."""
-
     def test_embed_brief_json(self):
         from services.newsletter_pipeline import build_writer_prompt
 
@@ -93,8 +85,6 @@ class TestBuildWriterPrompt:
 
 
 class TestBuildEditorPrompt:
-    """Test editor prompt building."""
-
     def test_review_instruction(self):
         from services.newsletter_pipeline import build_editor_prompt
 
@@ -107,8 +97,6 @@ class TestBuildEditorPrompt:
 
 
 class TestRoleConfig:
-    """Test role config loading."""
-
     def test_get_nl_role_config(self):
         from services.newsletter_pipeline import _get_nl_role_config
 
@@ -119,8 +107,6 @@ class TestRoleConfig:
 
 
 class TestNewsletterPipelineIntegration:
-    """Integration tests for newsletter pipeline."""
-
     @patch("services.llm.get_provider_for_role")
     @patch("services.limiter.get_limiter")
     @patch("schemas.pipeline.load_pipeline_config")

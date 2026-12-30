@@ -24,7 +24,6 @@ class BaseSearchProvider(BaseProvider, abc.ABC):
     def search(self, query: str, max_results: int = 5) -> list[SearchResult]: ...
 
 
-# Shared provider manager for web search providers
 _manager = ProviderManager("search")
 
 # Backward-compatible module-level exports
@@ -36,11 +35,6 @@ def get_search_provider_class(provider_type: str) -> type[BaseSearchProvider]:
     return cast(type[BaseSearchProvider], _manager.get_class(provider_type))
 
 
-# ---------------------------------------------------------------------------
-# Database Search Provider (DAL) for FTS5 / local article search
-# ---------------------------------------------------------------------------
-
-
 class SearchProvider(abc.ABC):
     """Abstract base class for database-backed article search (e.g., FTS5).
 
@@ -49,15 +43,9 @@ class SearchProvider(abc.ABC):
 
     @abc.abstractmethod
     def search(self, query: str, limit: int = 10, **kwargs) -> list[dict]:
-        """Search articles using full-text search.
+        """Return matching articles as dicts with at least 'id' and 'rank'.
 
-        Args:
-            query: Search query string.
-            limit: Maximum number of results.
-            **kwargs: Additional arguments (e.g., category, page, per_page).
-
-        Returns:
-            List of dicts with at least 'id' and 'rank' keys.
+        ``**kwargs`` carries filters such as category, page and per_page.
         """
         ...
 
@@ -81,19 +69,9 @@ class SearchProvider(abc.ABC):
     def hybrid_search(
         self, query: str, limit: int = 10, vector_weight: float = 0.5, **kwargs
     ) -> list[dict]:
-        """Search articles using hybrid FTS + vector similarity.
+        """Return hybrid FTS + vector results; dicts include 'id', 'rank', 'score'.
 
-        Default implementation falls back to standard search.
-        Subclasses should override for true hybrid search.
-
-        Args:
-            query: Search query string.
-            limit: Maximum number of results.
-            vector_weight: Weight for vector similarity score (0-1).
-            **kwargs: Additional arguments passed to search().
-
-        Returns:
-            List of dicts with 'id', 'rank', and optional 'score' keys.
+        Defaults to ``search()``; subclasses override for true hybrid ranking.
         """
         return self.search(query, limit=limit, **kwargs)
 
@@ -122,7 +100,6 @@ class SearchProviderManager:
         return self._instances[name]
 
 
-# Global manager for database search providers
 _db_search_manager = SearchProviderManager()
 register_db_search_provider = _db_search_manager.register
 get_db_search_provider = _db_search_manager.get_provider

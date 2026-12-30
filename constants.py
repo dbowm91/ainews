@@ -2,29 +2,24 @@
 
 import os
 
-# Celery task retry configuration
 CELERY_TASK_MAX_RETRIES = int(os.environ.get("CELERY_TASK_MAX_RETRIES", 3))
 
-# Pipeline retry limits (single source of truth)
+# Single source of truth for pipeline retry limits.
 MAX_STAGE_RETRIES = 3
 MAX_STAGE_FAILURES = 3
 MAX_TOTAL_RETRIES = 10
 
-# Pipeline hard timeout (article can be in pipeline for at most this many seconds)
+# Maximum seconds an article may stay in the pipeline.
 PIPELINE_TIMEOUT_SECONDS = 3600
 
-# LLM request timeout
 DEFAULT_LLM_TIMEOUT_SECONDS = 120.0
 
-# Pagination constants
 PER_PAGE_PUBLIC = 20
 PER_PAGE_ADMIN_ARTICLES = 25
 PER_PAGE_ADMIN_SUBSCRIBERS = 50
 PER_PAGE_PIPELINE = 20
 PER_PAGE_NEWSLETTERS = 20
 PER_PAGE_PIPELINE_LOGS = 100
-
-# Pipeline status values
 
 
 class PipelineStatus:
@@ -43,22 +38,16 @@ class PipelineStatus:
     FAILED = "failed"
 
 
-# Pipeline monitoring stages (order matters for display)
+# Stage order matters for display.
 PIPELINE_STAGES = ("crawl", "select", "research", "write", "edit")
 
 
-# Valid pipeline status transitions
-# Each status maps to the set of statuses it can transition to
-#
-# Every edge here has to match a transition the pipeline actually performs.
-# A missing edge does not merely reject a transition -- it raises
-# InvalidStateTransitionError in the middle of a stage, which strands the
-# article in its current status. It then sits there until the retry task
-# dead-letters it an hour later as "stuck in 'pending'".
+# Every edge must match a transition the pipeline performs: a missing edge
+# raises InvalidStateTransitionError mid-stage and strands the article until
+# the retry task dead-letters it.
 VALID_TRANSITIONS: dict[str, frozenset] = {
-    # pending -> skipped: the selector rejects the article (tasks/select.py)
-    # pending -> failed:  the pipeline times out before the first stage moves
-    #                     the article on (tasks/pipeline.py)
+    # pending -> skipped: the selector rejects the article (tasks/select.py).
+    # pending -> failed: the pipeline times out before the first stage.
     PipelineStatus.PENDING: frozenset([
         PipelineStatus.SELECTING,
         PipelineStatus.RESEARCHING,
@@ -69,13 +58,13 @@ VALID_TRANSITIONS: dict[str, frozenset] = {
     PipelineStatus.SELECTING: frozenset([PipelineStatus.SELECTED, PipelineStatus.FAILED]),
     PipelineStatus.SELECTED: frozenset([PipelineStatus.RESEARCHING, PipelineStatus.FAILED]),
     PipelineStatus.RESEARCHING: frozenset([PipelineStatus.WRITING, PipelineStatus.FAILED]),
-    # writing -> review: the writer's quality gate routes the draft to review
+    # writing -> review: the writer's quality gate routes drafts to review.
     PipelineStatus.WRITING: frozenset([PipelineStatus.EDITING, PipelineStatus.REVIEW, PipelineStatus.FAILED]),
     PipelineStatus.WRITTEN: frozenset([PipelineStatus.EDITING, PipelineStatus.FAILED]),
     PipelineStatus.EDITING: frozenset([PipelineStatus.REVIEW, PipelineStatus.DONE, PipelineStatus.FAILED]),
     PipelineStatus.REVIEW: frozenset([PipelineStatus.DONE, PipelineStatus.FAILED]),
-    PipelineStatus.DONE: frozenset(),  # Terminal state
-    PipelineStatus.SKIPPED: frozenset(),  # Terminal state
+    PipelineStatus.DONE: frozenset(),
+    PipelineStatus.SKIPPED: frozenset(),
     PipelineStatus.FAILED: frozenset([PipelineStatus.PENDING]),  # Can be reprocessed
 }
 
@@ -124,7 +113,6 @@ VALID_PIPELINE_STATUSES = frozenset(
 )
 
 
-# Log truncation constants
 MAX_LOG_TITLE_LENGTH = 100
 
 
@@ -138,6 +126,5 @@ def truncate_for_log(text: str, max_length: int = MAX_LOG_TITLE_LENGTH) -> str:
     return text[: max_length - 3] + "..."
 
 
-# Impact score bounds
 IMPACT_SCORE_MIN = 0
 IMPACT_SCORE_MAX = 100

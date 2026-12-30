@@ -7,8 +7,6 @@ import pytest
 
 @pytest.mark.timeout(30)
 class TestReviewQueue:
-    """Test the admin review queue routes."""
-
     def test_review_requires_auth(self, client):
         resp = client.get("/admin/review")
         assert resp.status_code == 302
@@ -133,12 +131,9 @@ class TestReviewQueue:
 
 
 class TestPipelineEndToEnd:
-    """Integration tests for the full article pipeline flow."""
-
     def test_article_lifecycle_pending_to_done(
         self, app, create_source, create_article
     ):
-        """Test that an article moves through pipeline statuses correctly."""
         with app.app_context():
             source = create_source(source_key="test", name="Test", source_type="rss")
             article = create_article(
@@ -152,7 +147,6 @@ class TestPipelineEndToEnd:
 
             db.session.commit()
 
-            # Simulate pipeline progression
             article.pipeline_status = "researching"
             article.research_brief = json.dumps({"source_summary": "test"})
             db.session.commit()
@@ -169,7 +163,6 @@ class TestPipelineEndToEnd:
             article.pipeline_status = "done"
             db.session.commit()
 
-            # Verify final state
             from models import Article
 
             article = db.session.get(Article, article.id)
@@ -178,7 +171,6 @@ class TestPipelineEndToEnd:
             assert article.original_ai_article is not None
 
     def test_article_lifecycle_with_review(self, app, create_source, create_article):
-        """Test that articles route to review when configured."""
         with app.app_context():
             source = create_source(source_key="test", name="Test", source_type="rss")
             article = create_article(
@@ -192,20 +184,18 @@ class TestPipelineEndToEnd:
 
             db.session.commit()
 
-            # Manually set to review (simulating edit task with review enabled)
+            # Simulates the edit task with review enabled.
             article.pipeline_status = "review"
             db.session.commit()
 
             assert article.pipeline_status == "review"
 
-            # Approve
             article.pipeline_status = "done"
             db.session.commit()
 
             assert article.pipeline_status == "done"
 
     def test_deduplication(self, app, create_source, create_article):
-        """Test that duplicate articles are detected."""
         with app.app_context():
             source = create_source(source_key="test", name="Test", source_type="rss")
             article1 = create_article(
@@ -219,7 +209,6 @@ class TestPipelineEndToEnd:
 
             db.session.commit()
 
-            # Check for duplicate
             from tasks.extract import _find_duplicate_article
 
             duplicate = _find_duplicate_article(
@@ -229,7 +218,6 @@ class TestPipelineEndToEnd:
             assert duplicate is not None
             assert duplicate.id == article1.id
 
-            # Non-duplicate URL
             not_duplicate = _find_duplicate_article(
                 "https://example.com/article-2",
                 "Different Article",
@@ -237,7 +225,6 @@ class TestPipelineEndToEnd:
             assert not_duplicate is None
 
     def test_tag_assignment(self, app, create_source, create_article):
-        """Test that tags are created and linked correctly."""
         with app.app_context():
             source = create_source(source_key="test", name="Test", source_type="rss")
             article = create_article(
@@ -251,7 +238,6 @@ class TestPipelineEndToEnd:
 
             db.session.commit()
 
-            # Assign tags
             _assign_tags(article, ["machine-learning", "ai", "python"], db)
             db.session.commit()
 
@@ -259,7 +245,6 @@ class TestPipelineEndToEnd:
             _assign_tags(article, ["machine-learning", "ai", "python"], db)
             db.session.commit()
 
-            # Verify tags
             from models import Article, Tag
 
             article = db.session.get(Article, article.id)
@@ -268,12 +253,10 @@ class TestPipelineEndToEnd:
             assert "ai" in tag_names
             assert "python" in tag_names
 
-            # Verify slugs were created
             tags = Tag.query.all()
             assert len(tags) == 3
 
     def test_impact_score_bounds(self, app, create_source, create_article):
-        """Test that impact scores are validated."""
         with app.app_context():
             source = create_source(source_key="test", name="Test", source_type="rss")
             create_article(
@@ -292,7 +275,6 @@ class TestPipelineEndToEnd:
             assert IMPACT_SCORE_MAX == 100
 
     def test_pipeline_run_tracking(self, app, create_pipeline_run):
-        """Test that pipeline runs are tracked correctly."""
         with app.app_context():
             from extensions import db
 
@@ -318,7 +300,6 @@ class TestPipelineEndToEnd:
             assert run.articles_selected == 5
 
     def test_newsletter_creation(self, app, create_newsletter):
-        """Test that newsletters are created and tracked."""
         with app.app_context():
             from datetime import datetime, timezone
 
@@ -344,14 +325,12 @@ class TestPipelineEndToEnd:
             assert nl.sent_at is not None
 
     def test_subscriber_lifecycle(self, app):
-        """Test subscriber creation, verify, unsubscribe, and resubscribe."""
         from datetime import datetime, timezone
 
         from extensions import db
         from models import Subscriber
 
         with app.app_context():
-            # Subscribe (unverified)
             sub = Subscriber(
                 email="test@example.com",
                 newsletter_type="main",
@@ -365,21 +344,19 @@ class TestPipelineEndToEnd:
             assert sub.confirmed_at is None
             assert sub.is_verified is False
 
-            # Verify
             sub.confirmed_at = datetime.now(timezone.utc)
             sub.verification_token = None
             db.session.commit()
 
             assert sub.is_verified is True
 
-            # Unsubscribe
             sub.active = False
             db.session.commit()
 
             sub = Subscriber.query.filter_by(email="test@example.com").first()
             assert sub.active is False
 
-            # Resubscribe (requires re-verification)
+            # Resubscribing requires re-verification.
             sub.active = True
             sub.unsubscribe_token = "new-token-456"
             sub.verification_token = "new-verify-456"
@@ -392,22 +369,18 @@ class TestPipelineEndToEnd:
             assert sub.unsubscribe_token == "new-token-456"
 
     def test_cleanup_expired_verifications(self, app, create_subscriber):
-        """Expired unverified subscribers should be deleted by the cleanup task."""
         from datetime import datetime, timedelta, timezone
 
         from extensions import db
         from models import Subscriber
 
         with app.app_context():
-            # Verified subscriber — should be kept
             create_subscriber(email="verified@example.com")
-            # Expired unverified — should be deleted
             expired = create_subscriber(
                 email="expired@example.com",
                 confirmed_at=None,
             )
             expired.subscribed_at = datetime.now(timezone.utc) - timedelta(hours=2)
-            # Fresh unverified — should be kept (not expired yet)
             create_subscriber(
                 email="fresh@example.com",
                 confirmed_at=None,
@@ -416,7 +389,6 @@ class TestPipelineEndToEnd:
 
             assert Subscriber.query.count() == 3
 
-        # Run cleanup
         with app.app_context():
             from tasks.cleanup import cleanup_expired_verifications
 

@@ -60,10 +60,8 @@ class OpenAIConfig(ProviderRuntimeSettings):
     reasoning_effort: Literal["none", "low", "medium", "high"] | None = None
     timeout_seconds: int = Field(default=120, ge=1, le=1800)
     retry_attempts: int = Field(default=3, ge=1, le=8)
-    # An endpoint that needs no credential and may live on loopback or a
-    # private network: a local inference server such as LM Studio or
-    # llama.cpp. Declaring it is an explicit operator statement, and it is
-    # what allows the SSRF guard to let a private address through.
+    # Credential-free local inference server (LM Studio, llama.cpp) on loopback
+    # or a private network; declaring it lets the SSRF guard allow the address.
     local: bool = False
 
     @model_validator(mode="after")

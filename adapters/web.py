@@ -63,7 +63,7 @@ class WebAdapter(BaseSourceAdapter):
                     articles.append((soup, url))
             except UnsafeURLError as e:
                 logger.warning("[%s] Blocked unsafe URL %s: %s", self.source_id, url, e)
-            except (ValueError, KeyError, AttributeError) as e: 
+            except (ValueError, KeyError, AttributeError) as e:
                 logger.warning("[%s] Failed to scrape %s: %s", self.source_id, url, e)
         return articles
 
@@ -76,7 +76,6 @@ class WebAdapter(BaseSourceAdapter):
         if not title:
             return None
 
-        # URL: use source_url from listing, fallback to meta tags
         url = source_url
         if not url:
             canonical = soup.select_one("link[rel='canonical']")
@@ -88,7 +87,6 @@ class WebAdapter(BaseSourceAdapter):
 
         author = self._text(soup, acfg.author_selector)
 
-        # Date extraction
         published = None
         if acfg.date_selector:
             dt_str = self._attr(
@@ -99,7 +97,6 @@ class WebAdapter(BaseSourceAdapter):
             if dt_str:
                 published = self._parse_date(dt_str)
 
-        # Body text
         body = None
         if acfg.body_selector:
             body_el = soup.select_one(acfg.body_selector)
@@ -158,7 +155,6 @@ class WebAdapter(BaseSourceAdapter):
             if href:
                 urls.append(urljoin(cfg.base_url, href))
 
-        # Pagination
         if pag.enabled and pag.next_link_selector and depth < pag.max_pages and len(urls) < cfg.max_items:
             next_el = soup.select_one(pag.next_link_selector)
             if next_el and next_el.get("href"):
@@ -179,8 +175,7 @@ class WebAdapter(BaseSourceAdapter):
             try:
                 resp = self._session.get(url, headers=self._headers, timeout=15)
                 if resp.status_code == 429:
-                    # Note: Retry-After header is not currently respected
-                    # Using fixed exponential backoff instead
+                    # Retry-After is ignored; use fixed exponential backoff.
                     wait = 2**attempt * 5 + random.uniform(0, 2)
                     time.sleep(wait)
                     continue

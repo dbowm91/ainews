@@ -1,15 +1,8 @@
 """Regression tests for the critical CSS build step.
 
-The generator used to split the minified stylesheet on ``}`` and re-emit
-exactly one closing brace per fragment. Every adjacent ``}}`` sequence --
-the closing brace of a nested block directly following the closing brace of
-its last child -- therefore lost one brace. The result was a stylesheet that
-was no longer brace-balanced, so the browser truncated it at the first
-unbalanced rule and silently discarded every later rule, including the whole
-mobile navigation block and the reduced-motion safety net.
-
-These tests assert on the generated artefact, because the defect was in the
-generator and the committed output was faithfully reproducing it.
+Adjacent closing braces (``}}``) must survive minification and formatting so
+the generated stylesheet stays brace-balanced and the browser does not
+truncate it at the first unbalanced rule.
 """
 
 import re
@@ -77,7 +70,7 @@ class TestGeneratedCriticalCss:
 
 
 class TestCssFormatter:
-    """Unit tests for the formatter that replaced the brace-dropping one."""
+    """The formatter must preserve every brace in nested and sequential rules."""
 
     @pytest.mark.parametrize(
         "source",
@@ -151,7 +144,7 @@ class TestCriticalCssSources:
         assert source.count("{") == source.count("}")
 
     def test_committed_partial_has_no_import_statement(self):
-        """The palette is not imported into the critical sheet any more."""
+        """The palette is not imported into the critical sheet."""
         committed = OUTPUT_PATH.read_text()
 
         assert "@import" not in committed

@@ -1,8 +1,4 @@
-"""SQLite FTS5 implementation of the SearchProvider interface.
-
-Moves FTS5 search logic from services/pagination.py and routes/admin/api/articles.py
-into a dedicated provider class.
-"""
+"""SQLite FTS5 implementation of the SearchProvider interface."""
 
 import logging
 
@@ -22,11 +18,7 @@ def _escape_fts5_string(query: str) -> str:
 
 
 def _build_fts_query(query: str) -> str:
-    """Build a safe FTS5 query string from user input.
-
-    Wraps each word in quotes and joins with AND for phrase-safe matching.
-    Strips FTS5 special characters to prevent syntax errors.
-    """
+    """Build a phrase-safe FTS5 query, stripping special characters."""
     safe = (
         query.replace('"', "'")
         .replace("*", "")
@@ -55,16 +47,7 @@ class SQLiteFTSProvider(SearchProvider):
     """SQLite FTS5 implementation for article search."""
 
     def search(self, query: str, limit: int = 10, **kwargs) -> list[dict]:
-        """Search articles using SQLite FTS5.
-
-        Args:
-            query: Search query string.
-            limit: Maximum number of results.
-            **kwargs: Supports 'page', 'per_page', 'category' keys.
-
-        Returns:
-            List of dicts with 'id' and 'rank' keys.
-        """
+        """Search published articles with FTS5; supports 'page', 'per_page' and 'category'."""
         page = kwargs.get("page", 1)
         per_page = kwargs.get("per_page", limit)
         category = kwargs.get("category")
@@ -110,8 +93,6 @@ class SQLiteFTSProvider(SearchProvider):
     def index_article(self, article) -> None:
         """Index or update an article in the FTS5 search index."""
         try:
-            from sqlalchemy import text
-
             sql = text("""
                 INSERT OR REPLACE INTO articles_fts(rowid, headline, tldr, body)
                 VALUES (:rowid, :headline, :tldr, :body)
@@ -130,8 +111,6 @@ class SQLiteFTSProvider(SearchProvider):
     def delete_article(self, article_id: int) -> None:
         """Remove an article from the FTS5 search index."""
         try:
-            from sqlalchemy import text
-
             sql = text("DELETE FROM articles_fts WHERE rowid = :rowid")
             db.session.execute(sql, {"rowid": article_id})
             db.session.commit()
@@ -142,16 +121,7 @@ class SQLiteFTSProvider(SearchProvider):
     def search_admin(
         self, query: str, limit: int = 1000, **kwargs
     ) -> list[int]:
-        """Search using admin FTS table, return list of article IDs.
-
-        Args:
-            query: Search query string.
-            limit: Maximum number of results.
-            **kwargs: Supports 'url_search' boolean for URL-specific search.
-
-        Returns:
-            List of article IDs matching the query.
-        """
+        """Search the admin FTS table and return matching article IDs; supports 'url_search'."""
         from urllib.parse import urlparse
 
         def _query_looks_like_url(q_str):
@@ -164,18 +134,8 @@ class SQLiteFTSProvider(SearchProvider):
 
         fts_results = None
         try:
-            safe_query = (
-                query.replace('"', "'")
-                .replace("*", "")
-                .replace(":", " ")
-                .replace("(", " ")
-                .replace(")", " ")
-                .replace("-", " ")
-                .replace("+", " ")
-            )
-            words = [w.strip() for w in safe_query.split() if w.strip()]
-            if words:
-                fts_query = " AND ".join(f'"{w}"' for w in words)
+            fts_query = _build_fts_query(query)
+            if fts_query:
                 if _query_looks_like_url(query):
                     fts_query = f'original_url:"{_escape_fts5_string(query)}"'
                 sql = text(
@@ -191,16 +151,7 @@ class SQLiteFTSProvider(SearchProvider):
     def search_ilike_fallback(
         self, query: str, limit: int = 1000, **kwargs
     ) -> list[int]:
-        """Fallback search using ILIKE when FTS5 is unavailable.
-
-        Args:
-            query: Search query string.
-            limit: Maximum number of results.
-            **kwargs: Supports 'url_search' boolean.
-
-        Returns:
-            List of article IDs matching the query.
-        """
+        """Fallback ILIKE search returning article IDs; supports 'url_search'."""
         from models import Article
 
         url_search = kwargs.get("url_search", False)

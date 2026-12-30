@@ -1,16 +1,6 @@
 """Tests for the shared response cache namespace and enablement.
 
-The response cache stores fully rendered HTML documents. Two defects make
-that dangerous, and both are covered here:
-
-* a cached document rendered against one database could be served to a
-  process that serves a different database, because the cache key did not
-  identify the database;
-* a test run published its throwaway documents into the same Redis instance
-  a development instance reads, so a developer saw test content.
-
-Both are regressions of the frontend rendering milestone, where a stale
-cached document hid a stylesheet fix that was already on disk.
+Cache keys identify the served database; test configuration disables the cache.
 """
 
 from __future__ import annotations
@@ -96,14 +86,7 @@ class TestCacheEnablement:
         assert TestingConfig.RESPONSE_CACHE_ENABLED is False
 
     def test_development_config_disables_the_response_cache(self):
-        """A cached document hides the change you just made.
-
-        The cached HTML inlines the critical stylesheet, so with the cache
-        on, a template or CSS change keeps serving the previous markup --
-        including the previous CSS -- for up to the cache TTL. That makes
-        every change look like it did not land, and it cost a full
-        debugging cycle once already. Production keeps the cache.
-        """
+        """A cached document hides template and CSS changes until the TTL expires."""
         from config import DevelopmentConfig
 
         assert DevelopmentConfig.RESPONSE_CACHE_ENABLED is False

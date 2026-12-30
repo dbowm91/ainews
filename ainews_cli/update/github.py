@@ -1,7 +1,6 @@
 """GitHub API interactions for version resolution and artifact download.
 
-Replicates the logic from ``scripts/install.sh`` in Python.
-Uses only ``urllib.request`` — no external dependencies.
+Mirrors ``scripts/install.sh`` using only ``urllib.request``.
 """
 
 from __future__ import annotations
@@ -18,8 +17,6 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-# ── Constants ────────────────────────────────────────────────────────
-
 REPO_OWNER = "dbowm91"
 REPO_NAME = "ainews"
 GITHUB_API = f"https://api.github.com/repos/{REPO_OWNER}/{REPO_NAME}"
@@ -28,11 +25,8 @@ RETRY_DELAY = 2
 REQUEST_TIMEOUT = 30
 
 
-# ── Platform detection ───────────────────────────────────────────────
-
-
 def detect_platform() -> str:
-    """Return platform string like ``linux-x86_64``, ``macos-aarch64``.
+    """Return a platform string such as ``linux-x86_64`` or ``macos-aarch64``.
 
     Raises ``RuntimeError`` for unsupported platforms.
     """
@@ -56,14 +50,10 @@ def detect_platform() -> str:
     return f"{os_name}-{arch}"
 
 
-# ── HTTP helpers ─────────────────────────────────────────────────────
-
-
 def _build_opener() -> urllib.request.OpenerDirector:
-    """Build a URL opener with proxy and token support."""
+    """Build a URL opener with proxy support."""
     handlers: list[urllib.request.BaseHandler] = []
 
-    # Proxy support
     proxy_url = os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY")
     if proxy_url:
         handlers.append(urllib.request.ProxyHandler({"https": proxy_url, "http": proxy_url}))
@@ -73,10 +63,7 @@ def _build_opener() -> urllib.request.OpenerDirector:
 
 
 def _github_request(url: str) -> dict | list:
-    """Make a GET request to the GitHub API with retry logic.
-
-    Returns parsed JSON response.
-    """
+    """GET JSON from the GitHub API with retries; HTTP 404 raises immediately."""
     opener = _build_opener()
     headers = {"Accept": "application/vnd.github.v3+json", "User-Agent": "ainews-cli"}
 
@@ -121,10 +108,7 @@ def _github_request(url: str) -> dict | list:
 
 
 def _download_url(url: str, dest: Path, description: str = "file") -> None:
-    """Download a URL to a local file with retry logic.
-
-    Logs progress via the logging module.
-    """
+    """Download a URL to dest with retries, removing partial files on failure."""
     opener = _build_opener()
     headers = {"User-Agent": "ainews-cli"}
 
@@ -175,7 +159,6 @@ def _download_url(url: str, dest: Path, description: str = "file") -> None:
                 MAX_RETRIES,
                 exc,
             )
-            # Clean up partial file on failure
             dest.unlink(missing_ok=True)
 
         if attempt < MAX_RETRIES:
@@ -186,34 +169,19 @@ def _download_url(url: str, dest: Path, description: str = "file") -> None:
     )
 
 
-# ── Version resolution ───────────────────────────────────────────────
-
-
 def resolve_version(
     channel: str,
     version: str | None = None,
     commit: str | None = None,
 ) -> str:
-    """Resolve a version identifier for the given channel.
+    """Resolve channel, version, or commit to ``"tag:vX.Y.Z"`` or ``"commit:SHA"``.
 
-    Returns a string in one of these formats:
-    - ``"tag:vX.Y.Z"`` — for tagged releases
-    - ``"commit:SHA"`` — for main branch builds
-
-    Parameters
-    ----------
-    channel:
-        One of ``"stable"``, ``"prerelease"``, ``"main"``.
-    version:
-        Explicit version tag (e.g. ``"1.4.0"``). Overrides channel lookup.
-    commit:
-        Explicit commit SHA. Overrides everything.
+    Explicit commit overrides version, and version overrides channel lookup.
     """
     if commit:
         return f"commit:{commit}"
 
     if version:
-        # Strip leading 'v' if caller passed "v1.4.0"
         clean = version.lstrip("v")
         return f"tag:v{clean}"
 
@@ -248,26 +216,10 @@ def resolve_version(
     raise ValueError(f"Invalid channel: {channel!r}. Must be: stable, prerelease, or main")
 
 
-# ── Artifact URL construction ────────────────────────────────────────
-
-
 def resolve_artifact_url(
     resolved: str, platform: str
 ) -> tuple[str, str, str]:
-    """Resolve the download URL and metadata for an artifact.
-
-    Parameters
-    ----------
-    resolved:
-        Output of :func:`resolve_version` (e.g. ``"tag:v1.4.0"``).
-    platform:
-        Output of :func:`detect_platform` (e.g. ``"linux-x86_64"``).
-
-    Returns
-    -------
-    tuple[str, str, str]
-        ``(download_url, artifact_name, tag_or_commit)``
-    """
+    """Return ``(download_url, artifact_name, tag_or_commit)`` for a resolved artifact."""
     tag = ""
     commit = ""
 
@@ -286,7 +238,6 @@ def resolve_artifact_url(
     else:
         raise ValueError(f"Invalid resolved version format: {resolved!r}")
 
-    # Fetch release metadata to get asset download URL
     try:
         release_data = _github_request(download_url)
         for asset in release_data.get("assets", []):
@@ -298,7 +249,6 @@ def resolve_artifact_url(
     except (RuntimeError, urllib.error.HTTPError):
         logger.debug("Could not fetch release metadata, using fallback URL")
 
-    # Fallback: direct URL pattern
     fallback_ref = tag or f"main-{commit[:8]}"
     asset_url = (
         f"https://github.com/{REPO_OWNER}/{REPO_NAME}"
@@ -308,51 +258,18 @@ def resolve_artifact_url(
     return asset_url, artifact_name, tag_or_commit
 
 
-# ── Public download function ─────────────────────────────────────────
-
-
 def download_file(
     url: str, dest: Path, description: str = "file"
 ) -> None:
-    """Download a file with retry and progress logging.
-
-    Parameters
-    ----------
-    url:
-        The URL to download from.
-    dest:
-        Local destination path.
-    description:
-        Human-readable label for log messages.
-    """
+    """Download a file with retry and progress logging."""
     logger.info("Downloading %s from %s", description, url)
     _download_url(url, dest, description)
 
 
-# ── Checksum verification ────────────────────────────────────────────
-
-
 def verify_checksum(file_path: Path, expected_sha256: str) -> str:
-    """Compute and verify SHA-256 checksum of a file.
+    """Verify the file's SHA-256 and return the actual hex digest.
 
-    Parameters
-    ----------
-    file_path:
-        Path to the file to verify.
-    expected_sha256:
-        Expected hex-encoded SHA-256 hash.
-
-    Returns
-    -------
-    str
-        The actual hex-encoded SHA-256 hash.
-
-    Raises
-    ------
-    FileNotFoundError
-        If *file_path* does not exist.
-    ValueError
-        If the computed hash does not match *expected_sha256*.
+    Raises ``FileNotFoundError`` when missing and ``ValueError`` on mismatch.
     """
     if not file_path.exists():
         raise FileNotFoundError(f"File not found: {file_path}")
@@ -375,22 +292,8 @@ def verify_checksum(file_path: Path, expected_sha256: str) -> str:
     return actual
 
 
-# ── Release info ─────────────────────────────────────────────────────
-
-
 def fetch_release_info(channel: str) -> dict:
-    """Fetch release metadata from GitHub API.
-
-    Parameters
-    ----------
-    channel:
-        One of ``"stable"``, ``"prerelease"``, ``"main"``.
-
-    Returns
-    -------
-    dict
-        Parsed JSON release metadata.
-    """
+    """Fetch parsed release or branch metadata for *channel* from the GitHub API."""
     if channel == "stable":
         return _github_request(f"{GITHUB_API}/releases/latest")
 

@@ -28,8 +28,6 @@ def _call_process_item(**overrides):
 
 
 class TestProcessItem:
-    """Tests for the extract process_item task."""
-
     @patch("tasks.select.select_article")
     @patch("services.crawling.get_or_create_source")
     @patch("tasks.extract._find_duplicate_article")

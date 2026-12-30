@@ -146,7 +146,6 @@ def register_commands(  # noqa: C901
             pipeline = {}
             config.pipeline["pipeline"] = pipeline
 
-        # Define available profiles
         profiles = {
             "balanced": {
                 "selector": {"provider": "ollama-local", "model": "qwen3:8b"},

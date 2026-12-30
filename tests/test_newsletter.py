@@ -7,10 +7,7 @@ import pytest
 
 @pytest.mark.timeout(30)
 class TestGenerateNewsletterHTML:
-    """Tests for generate_newsletter_html function."""
-
     def test_generates_valid_html(self, app):
-        """Test that generated HTML is well-formed."""
         with app.app_context():
             from services.newsletter import generate_newsletter_html
 
@@ -35,7 +32,6 @@ class TestGenerateNewsletterHTML:
             assert "https://example.com/track/newsletter-click/random-public-id" in html
 
     def test_includes_executive_summary(self, app):
-        """Test that executive summary is included when provided."""
         with app.app_context():
             from services.newsletter import generate_newsletter_html
 
@@ -50,7 +46,6 @@ class TestGenerateNewsletterHTML:
             assert "With multiple paragraphs." in html
 
     def test_empty_executive_summary_excluded(self, app):
-        """Test that empty executive summary section is excluded."""
         with app.app_context():
             from services.newsletter import generate_newsletter_html
 
@@ -61,11 +56,9 @@ class TestGenerateNewsletterHTML:
                 executive_summary="",
             )
 
-            # Should not have the summary box
             assert "background:#f0f7ff" not in html
 
     def test_unsubscribe_url_substitution(self, app):
-        """Test that {site_url} placeholder is replaced in unsubscribe URL."""
         with app.app_context():
             from services.newsletter import generate_newsletter_html
 
@@ -79,7 +72,6 @@ class TestGenerateNewsletterHTML:
             assert "https://example.com/unsubscribe/token123" in html
 
     def test_handles_articles_without_category(self, app):
-        """Test that articles without category are handled gracefully."""
         with app.app_context():
             from services.newsletter import generate_newsletter_html
 
@@ -96,11 +88,9 @@ class TestGenerateNewsletterHTML:
             )
 
             assert "Test" in html
-            # Should not have category span
             assert "text-transform:uppercase" not in html or "null" not in html
 
     def test_handles_empty_articles_list(self, app):
-        """Test that empty articles list produces valid HTML."""
         with app.app_context():
             from services.newsletter import generate_newsletter_html
 
@@ -115,8 +105,6 @@ class TestGenerateNewsletterHTML:
 
 
 class TestGenerateMainNewsletter:
-    """Tests for generate_main_newsletter function."""
-
     def test_returns_tuple(self, app):
         """Test that function returns (html, subject, count) tuple."""
         with app.app_context():
@@ -124,7 +112,6 @@ class TestGenerateMainNewsletter:
             from models import Article, Source
             from services.newsletter import generate_main_newsletter
 
-            # Create a source and article
             source = Source(source_key="test", name="Test", source_type="rss")
             db.session.add(source)
             db.session.flush()
@@ -153,7 +140,6 @@ class TestGenerateMainNewsletter:
             assert "ainews" in subject
 
     def test_respects_max_articles(self, app):
-        """Test that max_articles limit is respected."""
         with app.app_context():
             from extensions import db
             from models import Article, Source
@@ -163,12 +149,11 @@ class TestGenerateMainNewsletter:
             db.session.add(source)
             db.session.flush()
 
-            # Create 5 articles
             for i in range(5):
                 article = Article(
                     source_id=source.id,
                     pipeline_status="done",
-                publicly_visible=True,
+                    publicly_visible=True,
                     impact_score=50 - i,
                     original_title=f"Article {i}",
                     final_article=f'{{"headline": "Article {i}", "tldr": "Summary"}}',
@@ -182,10 +167,7 @@ class TestGenerateMainNewsletter:
 
 
 class TestGenerateTopicNewsletter:
-    """Tests for generate_topic_newsletter function."""
-
     def test_filters_by_topic(self, app):
-        """Test that only articles from the specified topic are included."""
         with app.app_context():
             from extensions import db
             from models import Article, Source
@@ -195,12 +177,11 @@ class TestGenerateTopicNewsletter:
             db.session.add(source)
             db.session.flush()
 
-            # Create articles in different categories
             for category in ["ai", "security", "ai"]:
                 article = Article(
                     source_id=source.id,
                     pipeline_status="done",
-                publicly_visible=True,
+                    publicly_visible=True,
                     impact_score=50,
                     category=category,
                     original_title=f"{category} Article",
@@ -214,7 +195,6 @@ class TestGenerateTopicNewsletter:
             assert count == 2
 
     def test_returns_zero_for_empty_topic(self, app):
-        """Test that empty topic returns zero articles."""
         with app.app_context():
             from services.newsletter import generate_topic_newsletter
 
@@ -330,7 +310,6 @@ class TestNewsletterHtmlWellFormed:
     """Tests for HTML well-formedness in newsletter generation."""
 
     def test_generated_html_is_well_formed(self, app):
-        """Test that generated HTML is well-formed (no unclosed tags, proper nesting)."""
         from html.parser import HTMLParser
 
         from services.newsletter import generate_newsletter_html
@@ -378,7 +357,6 @@ class TestNewsletterHtmlWellFormed:
             assert not parser.stack, f"Unclosed tags: {parser.stack}"
 
     def test_newsletter_with_all_article_fields_is_well_formed(self, app):
-        """Test well-formedness with a fully populated article."""
         from html.parser import HTMLParser
 
         from services.newsletter import generate_newsletter_html
@@ -431,8 +409,6 @@ class TestNewsletterHtmlWellFormed:
 
 
 class TestGenerateDailyNewsletters:
-    """Tests for generate_daily_newsletters task."""
-
     def test_generation_no_longer_depends_on_redis_lock(self, app):
         """Publication uses database occurrence identity rather than a global Redis day lock."""
         with app.app_context():

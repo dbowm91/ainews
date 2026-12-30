@@ -3,8 +3,6 @@ from __future__ import annotations
 import logging
 from typing import Optional
 
-from typing import Optional
-
 from sqlalchemy.exc import SQLAlchemyError
 
 from extensions import db

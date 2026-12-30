@@ -1,20 +1,7 @@
 """Tests for the admin settings panel and the things it configures.
 
-The panel lets an operator choose the provider and model each pipeline
-stage uses, enable and disable providers, test that a provider works, and
-name the agent the site credits for its summaries. It also allows a
-provider that needs no credential -- a local inference server -- which
-means the SSRF guard has to be relaxed for a provider the operator has
-explicitly declared local.
-
-These tests lock in the parts that are easy to break silently:
-
-* the provider file keeps the *list* shape the application reads. The
-  loader normalises the list into a mapping, so a write that dumps the
-  mapping leaves the application with a file it cannot parse.
-* a credential never reaches the page or a response.
-* the agent name falls back to the model that wrote the article.
-* a provider that cannot work says so instead of reporting a green tick.
+Covers provider, role, and identity settings; credential redaction; the
+local-provider SSRF relaxation; and compatibility with the CLI writers.
 """
 
 from __future__ import annotations
@@ -96,7 +83,6 @@ topics:
 
 @pytest.fixture
 def config_dir(tmp_path, monkeypatch):
-    """Point the settings service at a throwaway copy of the config files."""
     from ainews_config.paths import PathProvenance, ResolvedPath, ResolvedPaths
     from services import admin_settings
 
@@ -508,8 +494,6 @@ class TestLocalProviders:
 
 
 class TestSettingsRoutes:
-    """The admin routes behind the panel."""
-
     def test_the_page_requires_authentication(self, client):
         response = client.get("/admin/settings")
         assert response.status_code in (302, 401, 403)
@@ -726,7 +710,6 @@ class TestTheCliWritesTheSameShape:
         assert [p["id"] for p in raw["providers"]] == ["hosted", "local"]
         assert raw["default_provider"] == "hosted"
 
-        # And the application can read it.
         from schemas.llm import load_providers_config
 
         config = load_providers_config(providers_file)

@@ -131,12 +131,10 @@ class TestValidConfigPasses:
 
 class TestDefaultProviderValidation:
     def test_mapping_provider_shape_is_validated(self):
-        """The ID-keyed mapping shape must validate like the legacy list shape.
+        """The ID-keyed mapping shape must validate like the list shape.
 
-        The shared config engine normalizes ``providers: [{id, ...}]`` into
-        ``providers: {id: {...}}``, and the CLI writes the mapping shape. The
-        cross-file validator must understand both, otherwise every mapping
-        shaped file reports the default provider as missing.
+        The config engine normalizes providers to a mapping and the CLI writes
+        that shape; otherwise mapping files report the default as missing.
         """
         cfg = _base_config()
         cfg["providers"]["providers"] = {

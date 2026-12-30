@@ -27,10 +27,9 @@ logger = logging.getLogger(__name__)
 
 
 def _safe_redirect_url(next_url: str) -> str:
-    """Return a safe redirect target, falling back to admin dashboard.
+    """Return a safe relative redirect target, or the admin dashboard.
 
-    Uses Werkzeug's safe_url_for to prevent open redirect attacks.
-    Only allows relative paths within the application.
+    Rejects absolute and protocol-relative URLs to prevent open redirects.
     """
     if not next_url:
         return url_for("admin.dashboard")

@@ -72,7 +72,6 @@ def _seed_share_configs():
 
 def _validate_config(app, config_name):
     """Validate configuration and emit warnings."""
-    # Development config warnings
     if config_name == "development":
         dev_cfg = config["development"]
         if not dev_cfg.ADMIN_PASSWORD:
@@ -83,7 +82,6 @@ def _validate_config(app, config_name):
                 "sessions are insecure. Set SECRET_KEY env var for production."
             )
 
-    # Check .env file permissions
     env_path = os.path.join(app.root_path, ".env")
     if os.path.exists(env_path):
         mode = oct(os.stat(env_path).st_mode)[-3:]
@@ -98,23 +96,19 @@ def _validate_config(app, config_name):
     else:
         logger.warning(".env file not found at %s", env_path)
 
-    # Production secret validation
     if config_name == "production":
         config["production"].validate()
 
-    # Warn if DEBUG is enabled in production context
     if app.config.get("DEBUG") and config_name == "production":
         logger.warning("DEBUG mode is enabled - do not use in production")
 
 
 def _setup_security(app):
     """Setup security headers, CSP, and response compression."""
-    # Response compression (gzip + brotli)
     from flask_compress import Compress
 
     Compress(app)
 
-    # Security headers
     from flask_talisman import Talisman
 
     csp = {
@@ -158,7 +152,7 @@ def _setup_middleware(app):
     @app.after_request
     def record_request_metrics(response):
         duration_ms = (time.monotonic() - getattr(request, "_request_start_time", time.monotonic())) * 1000
-        record_request(request.method, request.path, response.status_code, duration_ms)
+        record_request(request.method, response.status_code, duration_ms)
         return response
 
     @app.after_request
@@ -168,15 +162,10 @@ def _setup_middleware(app):
 
     @app.after_request
     def vary_on_htmx_request(response):
-        """Keep the HTMX fragment and the full page in separate cache entries.
+        """Keep HTMX fragments and full pages in separate cache entries.
 
-        A route that answers an HTMX request returns a bare fragment, and the
-        same URL returns a complete page for a normal navigation. Both are
-        cacheable, and without a ``Vary`` header the browser's HTTP cache
-        keys them only by URL -- so the fragment cached by an in-page swap is
-        handed to a later full page load. The reader then gets a document
-        with no header, no footer and no navigation, which looks nothing
-        like the rest of the site.
+        Without ``Vary: HX-Request`` the browser cache keys only by URL, so
+        a cached fragment can be served for a later full-page navigation.
         """
         response.vary.add("HX-Request")
         return response
@@ -225,10 +214,8 @@ def _register_blueprints(app):
     from routes.themes import themes_bp
     from routes.tts import tts_bp
 
-    # Exempt API blueprints from global Flask-WTF CSRF protection.
-    # These blueprints use auth-aware decorators (csrf_for_session_auth,
-    # validate_csrf_json) that handle CSRF policy correctly, including
-    # bypassing CSRF for bearer-token requests.
+    # API blueprints use auth-aware CSRF decorators (csrf_for_session_auth,
+    # validate_csrf_json) that also bypass CSRF for bearer-token requests.
     csrf.exempt(admin_api_bp)
     csrf.exempt(api_tokens_bp)
 
@@ -243,12 +230,8 @@ def _register_blueprints(app):
 def _wants_json() -> bool:
     """Detect if the client expects a JSON response.
 
-    Content negotiation must use the *best* match, not membership. Werkzeug's
-    ``MIMEAccept`` treats the ``*/*`` wildcard as matching
-    ``application/json``, and every browser navigation sends an ``Accept``
-    header ending in ``*/*;q=0.8``. A membership test therefore classified
-    every browser page view as a JSON client and served raw JSON in place of
-    the styled HTML error pages.
+    Uses the best content match: browsers send ``*/*``, which a membership
+    test would wrongly treat as JSON and replace HTML error pages.
     """
     if request.path.startswith("/api/v1/"):
         return True
@@ -344,12 +327,7 @@ def _register_template_filters(app):
 
     @app.template_filter("reading_time")
     def reading_time_filter(article):
-        """Return a human reading time for an article.
-
-        The word count is derived from the article body rather than stored:
-        a derived value does not belong in a column, and the body is the
-        thing the reader is about to read.
-        """
+        """Return a human reading time for an article, or an empty string."""
         from services.article_provenance import reading_time_minutes
 
         minutes = reading_time_minutes(article)
@@ -368,11 +346,7 @@ def _register_template_filters(app):
 
     @app.template_filter("agent_name")
     def agent_name_filter(article):
-        """Return the name the site attributes this article's summary to.
-
-        An operator can set a site-wide agent name and a per-topic
-        override. Without one, the article names the model that wrote it.
-        """
+        """Return the name the site attributes this article's summary to."""
         from services.agent_identity import agent_display_name
 
         return agent_display_name(article)
@@ -420,12 +394,10 @@ def _register_template_globals(app):
 
     @app.template_global("now")
     def now_global():
-        """Return the current UTC time.
+        """Return the current UTC time as a naive datetime.
 
-        The value is naive on purpose. ``db.DateTime`` columns are declared
-        without a timezone and SQLite returns them naive, so an aware value
-        here would raise ``TypeError: can't subtract offset-naive and
-        offset-aware datetimes`` the moment a template compares the two.
+        ``db.DateTime`` columns are timezone-naive, so an aware value would
+        raise ``TypeError`` when templates compare the two.
         """
         from datetime import datetime, timezone
 
@@ -443,78 +415,63 @@ def create_app(config_name=None):
     )
     app.config.from_object(config[config_name])
 
-    # Overlay shared config loader values (ainews_config). This bridges
-    # the shared config system with Flask's app.config dict. The loader
-    # returns empty dict on failure so existing behavior is never broken.
+    # Overlay shared config values onto app.config; the loader returns an
+    # empty dict on failure so existing behavior is unchanged.
     from config import load_from_shared_loader
     shared_overrides = load_from_shared_loader()
     if shared_overrides:
         app.config.update(shared_overrides)
 
-    # Secrets supplied through the process environment must remain authoritative.
-    # The shared loader can contain empty placeholders, which must not disable
-    # admin login or replace runtime secret values.
+    # Environment secrets remain authoritative; loader placeholders must not
+    # disable admin login or replace runtime secret values.
     for secret_key in ("SECRET_KEY", "ADMIN_PASSWORD", "CELERY_TASK_SECRET"):
         if secret_key in os.environ:
             app.config[secret_key] = os.environ[secret_key]
 
-    # Local development and test servers are served over plain HTTP.
-    # Keep their session cookie compatible with localhost; production stays secure.
+    # Dev/test servers use plain HTTP; keep their session cookie localhost-safe.
     if config_name in {"development", "testing"}:
         app.config["SESSION_COOKIE_SECURE"] = False
 
-    # Scope the shared response cache to this application's database, so two
-    # deployments that share a Redis instance never read each other's cached
-    # documents.
+    # Scope the shared response cache to this database so deployments sharing
+    # Redis never read each other's cached documents.
     from services.cache import scope_for_database, set_cache_scope
 
     set_cache_scope(
         scope_for_database(app.config.get("SQLALCHEMY_DATABASE_URI", "") or "")
     )
 
-    # Setup structured logging
     setup_logging(
         app,
         level=logging.DEBUG if config_name == "development" else logging.INFO,
         config_name=config_name,
     )
 
-    # Validate configuration and emit warnings
     _validate_config(app, config_name)
 
-    # Initialize extensions
     db.init_app(app)
     csrf.init_app(app)
     limiter.init_app(app)
 
-    # Setup security (Talisman, CSP, compression)
     _setup_security(app)
 
-    # Setup middleware (before/after request handlers)
     _setup_middleware(app)
 
-    # Setup database (migrations, SQLite pragmas, query logging, seed)
     _setup_database(app, config_name)
 
-    # Register blueprints
     _register_blueprints(app)
 
-    # Register error handlers
     _register_error_handlers(app)
 
-    # Register template filters
     _register_template_filters(app)
     _register_markup_filters(app)
     _register_template_globals(app)
 
-    # Initialize tool registry
     from services.subagent import initialize_tool_registry
 
     initialize_tool_registry()
 
-    # Build the theme registry (Phase 2). The registry is independent of the
-    # database / Celery / LLM providers, so it lives here rather than next to
-    # the other subsystems. Failures degrade gracefully to the emergency theme.
+    # The theme registry is independent of the database, Celery, and LLM
+    # providers; failures degrade gracefully to the emergency theme.
     from services.themes import build_app_registry
 
     build_app_registry(app)

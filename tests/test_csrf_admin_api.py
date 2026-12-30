@@ -1,10 +1,7 @@
 """Tests for CSRF behavior on admin API endpoints.
 
-Covers:
-- CSRF skipped when WTF_CSRF_ENABLED=False (TestingConfig)
-- CSRF enforced when WTF_CSRF_ENABLED=True
-- Bearer-token requests bypass CSRF
-- Unit tests for validate_csrf_token and csrf_for_session_auth decorators
+Covers testing-config bypass, enforced CSRF, bearer bypass, and unit tests
+for the validate_csrf_token and csrf_for_session_auth decorators.
 """
 
 from __future__ import annotations
@@ -18,17 +15,10 @@ from flask import jsonify
 from routes.decorators import csrf_for_session_auth, validate_csrf_token
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
 def _get_csrf_token_pair(app):
-    """Generate a (signed_token, raw_token) pair.
+    """Return a (signed_token, raw_token) pair for the app's secret key.
 
-    Uses URLSafeTimedSerializer directly to avoid issues with
-    generate_csrf() caching in g across multiple calls in the same
-    app_context.
+    Uses URLSafeTimedSerializer directly to avoid generate_csrf() caching in g.
     """
     from itsdangerous import URLSafeTimedSerializer
 
@@ -39,38 +29,13 @@ def _get_csrf_token_pair(app):
 
 
 def _setup_csrf_session(client, raw_token):
-    """Set the raw CSRF token and admin flag in the client session."""
     with client.session_transaction() as sess:
         sess["csrf_token"] = raw_token
         sess["admin"] = True
 
 
-def _create_api_token_on_csrf_app(csrf_app, csrf_client) -> str:
-    """Create an API token on a CSRF-enabled app.
-
-    Sets up session auth and a valid CSRF token, then POSTs to /api-tokens.
-    """
-    signed, raw = _get_csrf_token_pair(csrf_app)
-    with csrf_client.session_transaction() as sess:
-        sess["admin"] = True
-        sess["csrf_token"] = raw
-    resp = csrf_client.post(
-        "/api-tokens",
-        json={"name": "csrf-test-token"},
-        headers={"X-CSRFToken": signed},
-    )
-    assert resp.status_code == 201
-    return resp.get_json()["token"]
-
-
-# ---------------------------------------------------------------------------
-# Fixtures
-# ---------------------------------------------------------------------------
-
-
 @pytest.fixture
 def csrf_app(monkeypatch):
-    """App fixture with WTF_CSRF_ENABLED=True."""
     monkeypatch.setenv("ADMIN_PASSWORD", "")
     monkeypatch.setenv("SECRET_KEY", "test-secret-key")
     monkeypatch.setenv("FLASK_CONFIG", "testing")
@@ -102,28 +67,17 @@ def csrf_app(monkeypatch):
 
 @pytest.fixture
 def csrf_client(csrf_app):
-    """Test client for the CSRF-enabled app."""
     return csrf_app.test_client()
 
 
 @pytest.fixture
 def csrf_auth_client(csrf_app, csrf_client, hashed_password):
-    """Authenticated test client for the CSRF-enabled app.
-
-    Note: CSRF is enabled, so mutating requests need a valid X-CSRFToken header.
-    """
+    """CSRF is enabled, so mutating requests need a valid X-CSRFToken header."""
     csrf_app.config["ADMIN_PASSWORD"] = hashed_password
     return csrf_client
 
 
-# ---------------------------------------------------------------------------
-# 1. TestCsrfSkippedInTestingConfig
-# ---------------------------------------------------------------------------
-
-
 class TestCsrfSkippedInTestingConfig:
-    """Verify CSRF is skipped when WTF_CSRF_ENABLED=False."""
-
     def test_config_is_false(self, app):
         assert app.config["WTF_CSRF_ENABLED"] is False
 
@@ -136,17 +90,10 @@ class TestCsrfSkippedInTestingConfig:
         assert resp.status_code != 400
 
 
-# ---------------------------------------------------------------------------
-# 2. TestCsrfEnforcedWithConfig
-# ---------------------------------------------------------------------------
-
-
 class TestCsrfEnforcedWithConfig:
-    """Verify CSRF is enforced when WTF_CSRF_ENABLED=True.
+    """Flask-WTF enforces CSRF on non-exempt routes.
 
-    For non-exempted routes, Flask-WTF's CSRFProtect intercepts mutating
-    requests and validates the X-CSRFToken header. API blueprints are
-    exempted from global CSRF and use per-route decorators instead.
+    API blueprints are exempt from global CSRF and use per-route decorators.
     """
 
     def test_config_is_true(self, csrf_app):
@@ -175,26 +122,15 @@ class TestCsrfEnforcedWithConfig:
         assert resp.status_code != 400
 
 
-# ---------------------------------------------------------------------------
-# 3. TestCsrfBearerBypass
-# ---------------------------------------------------------------------------
-
-
 class TestCsrfBearerBypass:
-    """Verify bearer-token requests bypass global CSRF for API blueprints.
+    """Bearer requests bypass global CSRF because API blueprints are exempt.
 
-    API blueprints (admin_api_bp, api_tokens_bp) are exempted from
-    Flask-WTF's global CSRFProtect. This means bearer requests bypass the
-    global CSRF check and flow through to per-route auth-aware decorators.
-
-    Routes using csrf_for_session_auth skip CSRF entirely for bearer requests
-    (g.auth_mode == "bearer"). Routes using validate_csrf_token still require
-    CSRF (no bearer bypass).
+    csrf_for_session_auth skips CSRF when g.auth_mode == "bearer";
+    validate_csrf_token still requires it.
     """
 
     @pytest.fixture
     def api_token(self, csrf_app, hashed_password):
-        """Create an API token on the csrf_app using a separate client."""
         csrf_app.config["ADMIN_PASSWORD"] = hashed_password
         separate_client = csrf_app.test_client()
         signed, raw = _get_csrf_token_pair(csrf_app)
@@ -213,7 +149,6 @@ class TestCsrfBearerBypass:
     def test_bearer_without_csrf_succeeds(
         self, csrf_app, csrf_client, api_token
     ):
-        """Bearer without CSRF: passes global CSRF and csrf_for_session_auth skips CSRF."""
         resp = csrf_client.post(
             "/api/v1/config/reload",
             headers={"Authorization": f"Bearer {api_token}"},
@@ -238,7 +173,6 @@ class TestCsrfBearerBypass:
         assert resp.status_code == 200
 
     def test_invalid_bearer_does_not_fall_back_to_session(self, csrf_app, csrf_client):
-        """Invalid bearer token returns 401, not a CSRF error or session fallback."""
         _setup_csrf_session(csrf_client, "")
         resp = csrf_client.post(
             "/api/v1/config/reload",
@@ -249,26 +183,16 @@ class TestCsrfBearerBypass:
         assert "CSRF" not in data.get("error", "")
 
     def test_unauthenticated_returns_401_not_csrf_error(self, csrf_app, csrf_client):
-        """Unauthenticated request returns 401, not a misleading CSRF error."""
         resp = csrf_client.post("/api/v1/config/reload")
         assert resp.status_code == 401
         data = resp.get_json()
         assert "CSRF" not in data.get("error", "")
 
 
-# ---------------------------------------------------------------------------
-# 4. TestCsrfForSessionAuthDecorator
-# ---------------------------------------------------------------------------
-
-
 class TestCsrfForSessionAuthDecorator:
-    """Unit tests for the csrf_for_session_auth decorator.
+    """csrf_for_session_auth unit tests on minimal apps without CSRFProtect.
 
-    Uses minimal Flask apps WITHOUT CSRFProtect initialized, so the
-    decorator handles CSRF validation directly and returns JSON responses.
-
-    Sets g.auth_mode via before_request to simulate authenticate_request()
-    behavior (csrf_for_session_auth requires g.auth_mode to be set).
+    g.auth_mode is set via before_request to simulate authenticate_request().
     """
 
     @staticmethod
@@ -294,7 +218,6 @@ class TestCsrfForSessionAuthDecorator:
 
     @staticmethod
     def _generate_token(app) -> tuple[str, str]:
-        """Generate (signed_token, raw_token) for the app."""
         from itsdangerous import URLSafeTimedSerializer
 
         raw = hashlib.sha1(os.urandom(64)).hexdigest()
@@ -355,7 +278,6 @@ class TestCsrfForSessionAuthDecorator:
         assert "CSRF token invalid" in data["error"]
 
     def test_csrf_enabled_no_auth_mode_returns_401(self, monkeypatch):
-        """Without g.auth_mode set, csrf_for_session_auth returns 401."""
         app = self._make_app(monkeypatch, csrf_enabled=True, auth_mode=None)
         client = app.test_client()
         resp = client.post("/protected")
@@ -364,17 +286,8 @@ class TestCsrfForSessionAuthDecorator:
         assert "Authentication required" in data["error"]
 
 
-# ---------------------------------------------------------------------------
-# 5. TestValidateCsrfJsonDecorator
-# ---------------------------------------------------------------------------
-
-
 class TestValidateCsrfJsonDecorator:
-    """Unit tests for the validate_csrf_token decorator.
-
-    Uses minimal Flask apps WITHOUT CSRFProtect initialized, so the
-    decorator handles CSRF validation directly and returns JSON responses.
-    """
+    """validate_csrf_token unit tests on minimal apps without CSRFProtect."""
 
     @staticmethod
     def _make_app(monkeypatch, csrf_enabled: bool):
@@ -394,7 +307,6 @@ class TestValidateCsrfJsonDecorator:
 
     @staticmethod
     def _generate_token(app) -> tuple[str, str]:
-        """Generate (signed_token, raw_token) for the app."""
         from itsdangerous import URLSafeTimedSerializer
 
         raw = hashlib.sha1(os.urandom(64)).hexdigest()

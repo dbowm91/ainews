@@ -1,17 +1,8 @@
 """Regression tests for provider-chain and stage-resolution resilience.
 
-Three defects are covered here:
-
-1. A fallback provider that cannot be constructed (a missing credential, a
-   malformed block) used to take the whole chain down with it -- including a
-   primary that had already been yielded. The pipeline then had no provider
-   at all and no visible error.
-2. ``run_stage`` resolved the provider chain outside its try block, so a
-   resolution failure escaped the stage untouched: no pipeline log, no error
-   on the article, no metric. The article sat in ``pending`` forever.
-3. A reasoning model can spend its whole token budget thinking and leave
-   ``content`` empty while the answer sits in ``reasoning_content``. Structured
-   output must not parse hidden reasoning as a complete answer.
+Covers unusable providers in the fallback chain, provider-resolution failures
+inside ``run_stage``, and reasoning-content fallback when a reasoning model
+leaves ``content`` empty.
 """
 
 from unittest.mock import MagicMock, patch
@@ -33,7 +24,6 @@ class TestProviderChainResilience:
     """``get_provider_chain`` must survive an unusable provider."""
 
     def test_broken_fallback_does_not_break_the_primary(self):
-        """The defect: a broken fallback killed a working primary."""
         from services.llm import get_provider_chain
 
         providers = [
@@ -115,7 +105,6 @@ class TestProviderChainResilience:
         assert chain[0][3] == "backup"
 
     def test_healthy_primary_does_not_claim_the_circuit_is_open(self, caplog):
-        """The 'circuit open' warning was logged unconditionally."""
         from services.llm import get_provider_chain
 
         providers = [_provider_def("local")]
@@ -173,7 +162,6 @@ class TestProviderChainResilience:
         assert "circuit open" in caplog.text
 
     def test_broken_fallback_is_reported(self, caplog):
-        """A skipped fallback is visible in the log."""
         from services.llm import get_provider_chain
 
         providers = [
@@ -216,7 +204,6 @@ class TestRunStageProviderResolution:
     """A provider-resolution failure must be recorded, not swallowed."""
 
     def test_resolution_failure_is_recorded_not_raised(self):
-        """The defect: the error escaped the stage and vanished."""
         from tasks.pipeline import run_stage
 
         article = MagicMock()
@@ -241,7 +228,6 @@ class TestRunStageProviderResolution:
         assert result == {"article_id": 7, "result": "error"}
 
     def test_resolution_failure_does_not_escape_the_stage(self):
-        """The stage must not raise out of run_stage."""
         from tasks.pipeline import run_stage
 
         article = MagicMock()
@@ -256,7 +242,6 @@ class TestRunStageProviderResolution:
             mock_resolve.side_effect = RuntimeError("boom")
             mock_handle.return_value = {"article_id": 7, "result": "error"}
 
-            # Must not raise.
             run_stage("selector", 7, MagicMock(), task_self=MagicMock(), run_id=None)
 
     def test_open_circuit_uses_the_circuit_open_handler(self):
@@ -297,7 +282,7 @@ class TestRunStageProviderResolution:
                 patch("schemas.pipeline.get_role_config") as mock_rc, \
                 patch("tasks.pipeline._get_provider_for_stage") as mock_resolve, \
                 patch("tasks.pipeline._log_pipeline") as mock_log, \
-                patch("tasks.pipeline.get_metrics") as mock_metrics, \
+                patch("tasks.pipeline.get_metrics"), \
                 patch("tasks.pipeline.record_stage_result"), \
                 patch("services.pipeline_cancellation.is_pipeline_run_cancelled", return_value=False), \
                 patch("tasks.pipeline._handle_stage_failure", return_value=False):

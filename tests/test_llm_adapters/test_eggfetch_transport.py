@@ -1,4 +1,4 @@
-"""AInews contracts for the released EggFetch HTTPX transport."""
+"""Contract tests for the EggFetch HTTPX transport."""
 
 from __future__ import annotations
 

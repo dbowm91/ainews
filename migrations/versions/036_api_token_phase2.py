@@ -1,4 +1,4 @@
-"""API Token Phase 2: widen token_hash, add revoked_at.
+"""API token schema: widen token_hash and add revoked_at.
 
 Revision ID: 036_api_token_phase2
 Revises: 035_add_trend_memory_embedding

@@ -1,9 +1,4 @@
-"""Application metrics collection.
-
-Provides Redis-backed counters, gauges, and histograms for monitoring with
-in-memory fallback when Redis is unavailable.
-Exposes metrics via a JSON endpoint suitable for scraping or health checks.
-"""
+"""Redis-backed counters, gauges, and histograms with in-memory fallback."""
 
 import logging
 import threading
@@ -154,19 +149,23 @@ class MetricsCollector:
                     metric_name = key_str.replace(f"{self._REDIS_PREFIX}:histogram:", "", 1)
                     values = [float(v) for v in self._redis.lrange(key, 0, -1)]
                     if values:
-                        sorted_vals = sorted(values)
-                        result[metric_name] = {  # type: ignore[assignment]
-                            "count": len(values),
-                            "min": sorted_vals[0],
-                            "max": sorted_vals[-1],
-                            "avg": round(sum(values) / len(values), 3),
-                            "p50": sorted_vals[len(sorted_vals) // 2],
-                            "p95": sorted_vals[int(len(sorted_vals) * 0.95)],
-                            "p99": sorted_vals[int(len(sorted_vals) * 0.99)],
-                        }
+                        result[metric_name] = values
         except redis.exceptions.RedisError:
             pass
         return result
+
+    @staticmethod
+    def _summarize_histogram(values: list[float]) -> dict[str, float]:
+        sorted_vals = sorted(values)
+        return {
+            "count": len(values),
+            "min": sorted_vals[0],
+            "max": sorted_vals[-1],
+            "avg": round(sum(values) / len(values), 3),
+            "p50": sorted_vals[len(sorted_vals) // 2],
+            "p95": sorted_vals[int(len(sorted_vals) * 0.95)],
+            "p99": sorted_vals[int(len(sorted_vals) * 0.99)],
+        }
 
     def get_metrics(self) -> dict[str, Any]:
         """Return all metrics as a structured dict."""
@@ -187,21 +186,16 @@ class MetricsCollector:
             with self._lock:
                 result["gauges"] = dict(self._gauges)
 
-        result["histograms"] = self._get_histograms_from_redis()
-        if not result["histograms"]:
+        histogram_values = self._get_histograms_from_redis()
+        if not histogram_values:
             with self._lock:
-                for key, values in self._histograms.items():
-                    if values:
-                        sorted_vals = sorted(values)
-                        result["histograms"][key] = {
-                            "count": len(values),
-                            "min": sorted_vals[0],
-                            "max": sorted_vals[-1],
-                            "avg": round(sum(values) / len(values), 3),
-                            "p50": sorted_vals[len(sorted_vals) // 2],
-                            "p95": sorted_vals[int(len(sorted_vals) * 0.95)],
-                            "p99": sorted_vals[int(len(sorted_vals) * 0.99)],
-                        }
+                histogram_values = {
+                    key: list(values) for key, values in self._histograms.items() if values
+                }
+        result["histograms"] = {
+            key: self._summarize_histogram(values)
+            for key, values in histogram_values.items()
+        }
 
         return result
 
@@ -284,12 +278,7 @@ def reset_metrics() -> None:
 
 @contextmanager
 def time_histogram(name: str, labels: dict[str, str] | None = None):
-    """Context manager that records duration as a histogram observation.
-
-    Usage:
-        with time_histogram("pipeline.stage.duration", {"stage": "write"}):
-            run_write_stage()
-    """
+    """Record the duration of the wrapped block as a histogram observation."""
     start = time.monotonic()
     try:
         yield
@@ -298,17 +287,8 @@ def time_histogram(name: str, labels: dict[str, str] | None = None):
         get_metrics().histogram_observe(name, duration, labels)
 
 
-def record_request(
-    method: str, path: str, status_code: int, duration_ms: float,
-) -> None:
-    """Record an HTTP request metric.
-
-    Args:
-        method: HTTP method (GET, POST, etc.)
-        path: Request path
-        status_code: HTTP status code
-        duration_ms: Request duration in milliseconds
-    """
+def record_request(method: str, status_code: int, duration_ms: float) -> None:
+    """Record request count and duration metrics."""
     m = get_metrics()
     m.counter_inc(
         "http_requests_total",

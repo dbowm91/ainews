@@ -1,21 +1,7 @@
 """Regression tests for the admin panel controls.
 
-Four separate defects lived behind the operator's complaint that the admin
-panel was not usable:
-
-* The "trigger crawl" button answered ``CSRF token missing``. The endpoint
-  demanded the token in the ``X-CSRFToken`` header, but a plain HTML form
-  posts it in a field, and a browser form never sends a custom header.
-* Several buttons carried ``btn-primary`` without ``btn``, so they lost the
-  button geometry entirely and rendered as bare text.
-* Most of the settings an operator needs -- the topics the site follows, how
-  often the pipeline runs, and whether articles publish without a human --
-  were not reachable from the panel at all.
-* A trend memory entry was shown truncated behind an ellipsis, so the stored
-  signal could never be read in full.
-
-Each of those gets a test here, because each one is the kind of thing that
-silently comes back.
+Covers CSRF token handling for form and JSON posts, button base classes,
+the settings routes and auto-review gating, and full trend-memory display.
 """
 
 from __future__ import annotations
@@ -34,11 +20,6 @@ import yaml
 from services.auto_review import is_auto_approve_enabled as _real_is_auto_approve_enabled
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
 
 
 def _csrf_token_pair(app):
@@ -89,18 +70,11 @@ def csrf_client(csrf_app):
     return csrf_app.test_client()
 
 
-# ---------------------------------------------------------------------------
-# 1. The CSRF token may arrive in a form field
-# ---------------------------------------------------------------------------
-
-
 class TestFormPostCarriesTheCsrfToken:
     """A form post must not be rejected for a missing CSRF header.
 
-    The decorator that guards the admin endpoints read the token from the
-    ``X-CSRFToken`` header only. An HTML form cannot send that header, so
-    every form post on the admin panel -- "trigger crawl" most obviously --
-    failed with "CSRF token missing" before it reached the view.
+    The admin guard reads the token from the header, the form field, or the
+    JSON body, because an HTML form cannot send a custom header.
     """
 
     def test_form_post_with_the_token_in_the_field_is_accepted(self, csrf_app, csrf_client):
@@ -116,7 +90,6 @@ class TestFormPostCarriesTheCsrfToken:
         assert "CSRF token missing" not in resp.get_data(as_text=True)
 
     def test_header_post_is_still_accepted(self, csrf_app, csrf_client):
-        """The JSON clients that send the header keep working."""
         signed, raw = _csrf_token_pair(csrf_app)
         _login(csrf_client, raw)
 
@@ -128,7 +101,6 @@ class TestFormPostCarriesTheCsrfToken:
         assert resp.status_code != 400, resp.get_data(as_text=True)[:400]
 
     def test_post_without_any_token_is_rejected(self, csrf_app, csrf_client):
-        """No token at all is still a failure."""
         _login(csrf_client, "")
 
         resp = csrf_client.post("/admin/trigger-crawl")
@@ -136,7 +108,6 @@ class TestFormPostCarriesTheCsrfToken:
         assert resp.status_code == 400
 
     def test_post_with_a_forged_token_is_rejected(self, csrf_app, csrf_client):
-        """A token that was not signed by this app is still a failure."""
         _login(csrf_client, "nonsense")
 
         resp = csrf_client.post(
@@ -164,9 +135,8 @@ class TestFormPostCarriesTheCsrfToken:
     def test_the_token_is_accepted_from_a_json_body(self, csrf_app, csrf_client):
         """A JSON client may carry the token in the body.
 
-        The global Flask-WTF protection only reads the header and the form
-        field, so this path matters for the API blueprint, which is exempt
-        from the global protection and relies on the decorator alone.
+        The API blueprint is exempt from Flask-WTF's global protection, so
+        this path relies on the decorator alone.
         """
         signed, raw = _csrf_token_pair(csrf_app)
         _login(csrf_client, raw)
@@ -181,7 +151,6 @@ class TestFormPostCarriesTheCsrfToken:
         assert "CSRF token invalid" not in body
 
     def test_the_token_is_read_from_the_form_field(self, csrf_app, csrf_client):
-        """The form field is the path an HTML form takes."""
         from routes.decorators import _csrf_token_from_request
 
         signed, raw = _csrf_token_pair(csrf_app)
@@ -195,12 +164,7 @@ class TestFormPostCarriesTheCsrfToken:
             assert _csrf_token_from_request() == signed
 
     def test_every_admin_form_post_route_accepts_a_form_token(self, csrf_app, csrf_client):
-        """No admin endpoint may insist on a header a form cannot send.
-
-        The guard reads the token from the header, the form field or the JSON
-        body. An endpoint that reads it from somewhere else would fail for
-        every HTML form that posts to it.
-        """
+        """The guard must read header, form field, or JSON body; never header only."""
         import routes.decorators as decorators
 
         source = Path(decorators.__file__).read_text()
@@ -208,18 +172,10 @@ class TestFormPostCarriesTheCsrfToken:
         assert "request.form.get(field_name)" in source
 
 
-# ---------------------------------------------------------------------------
-# 2. Every button carries the base class
-# ---------------------------------------------------------------------------
-
-
 class TestButtonsAreStyled:
     """A button without ``btn`` renders as bare text.
 
-    ``.btn-primary`` only sets the colours. The geometry -- the padding, the
-    border radius, the minimum height, the font -- lives in ``.btn``. A
-    template that wrote ``class="btn-primary"`` produced a control that was
-    technically a button and looked like a word.
+    ``.btn-primary`` only sets colours; geometry lives in ``.btn``.
     """
 
     def _templates(self):
@@ -248,14 +204,8 @@ class TestButtonsAreStyled:
         assert re.search(r"^\.btn-primary \{", css, re.MULTILINE)
 
     def test_the_link_button_variant_exists(self):
-        """A button styled as a link needs its own rule to exist."""
         css = (REPO_ROOT / "static" / "css" / "components.css").read_text()
         assert re.search(r"^\.btn-link \{", css, re.MULTILINE)
-
-
-# ---------------------------------------------------------------------------
-# 3. Auto-review mode
-# ---------------------------------------------------------------------------
 
 
 class TestAutoReviewMode:
@@ -336,7 +286,6 @@ class TestAutoReviewMode:
         assert _real_is_auto_approve_enabled() is False
 
     def test_a_broken_setting_leaves_the_articles_waiting(self, monkeypatch):
-        """Failing closed means the article stays in the queue."""
         from services import auto_review
 
         def _boom():
@@ -368,7 +317,6 @@ class TestAutoReviewMode:
         assert fake_task.apply_async.call_count == 0
 
     def test_the_review_dispatch_still_happens_in_manual_mode(self, monkeypatch):
-        """With a human waiting in the queue, the editor still runs."""
         from unittest.mock import MagicMock
 
         from services import auto_review
@@ -460,13 +408,7 @@ class TestAutoReviewMode:
         assert article.pipeline_status == "done"
 
     def test_an_ineligible_article_does_not_run_post_finalize_work(self, monkeypatch):
-        """A review action cannot publish or run publish side effects without evidence.
-
-        Trend memory, the webhooks and the embedding are what a published
-        article is for. An article that went through the review queue has to
-        get those side effects only after it passes the same eligibility gate
-        as one that passed the editor on the first try.
-        """
+        """Publish side effects require the same evidence gate as the editor path."""
         from services import pipeline_degradation
 
         called = []
@@ -484,7 +426,6 @@ class TestAutoReviewMode:
         assert article.pipeline_status == "review"
 
     def test_an_ineligible_article_is_not_published_when_finalize_is_unavailable(self, monkeypatch):
-        """Missing eligibility blocks publication before post-finalize work."""
         from services import pipeline_degradation
 
         def _boom(article, run_id=None):
@@ -524,11 +465,6 @@ class TestAutoReviewMode:
         assert by_hand.scheduled_publish_at == by_machine.scheduled_publish_at
         assert by_hand.published_at is None
         assert by_machine.published_at is None
-
-
-# ---------------------------------------------------------------------------
-# 4. The settings the panel exposes
-# ---------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -637,7 +573,6 @@ class TestAdminTopics:
         by_id = {t.id: t for t in read_topics()}
         assert by_id["ai"].display_name == "Artificial Intelligence"
         assert by_id["ai"].color == "blue"
-        # The untouched field survives.
         assert by_id["ai"].description == "machine learning"
 
     def test_a_topic_can_be_added(self, config_files):
@@ -671,11 +606,7 @@ class TestAdminTopics:
         assert {t.id for t in read_topics()} == {"ai"}
 
     def test_removing_a_topic_cleans_up_the_sources(self, config_files):
-        """A source that follows a topic that no longer exists is invalid.
-
-        The validator rejects it, so leaving the reference behind would break
-        the configuration for everything else.
-        """
+        """The validator rejects sources that reference a removed topic."""
         from services.admin_settings import remove_topic
 
         remove_topic("ai")
@@ -807,18 +738,8 @@ class TestAdminReviewSettings:
         assert config.pipeline.review.auto_publish_threshold == 5
 
 
-# ---------------------------------------------------------------------------
-# 5. The panel shows the whole stored memory
-# ---------------------------------------------------------------------------
-
-
 class TestTrendMemoryPulldown:
-    """A trend memory entry has to be readable in full.
-
-    The signal was rendered into a cell that clipped it at 300 pixels with
-    an ellipsis, so the operator could see that a memory existed and nothing
-    about what it said.
-    """
+    """A trend memory entry must be readable in full, not clipped at 300px."""
 
     def test_the_template_offers_the_whole_signal(self):
         template = (REPO_ROOT / "templates" / "admin" / "trend_memory.html").read_text()
@@ -831,7 +752,6 @@ class TestTrendMemoryPulldown:
         template = (REPO_ROOT / "templates" / "admin" / "trend_memory.html").read_text()
 
         assert "memory.signal | truncate(" in template
-        # The full text is rendered inside the details body.
         body = template.split("<div class=\"memory-full\">", 1)[1]
         body = body.split("</div>", 1)[0]
         assert "{{ memory.signal | e }}" in body
@@ -851,11 +771,6 @@ class TestTrendMemoryPulldown:
 
         assert re.search(r"^\.memory-summary \{", css, re.MULTILINE)
         assert re.search(r"^\.memory-full \{", css, re.MULTILINE)
-
-
-# ---------------------------------------------------------------------------
-# 6. The panel reaches the settings
-# ---------------------------------------------------------------------------
 
 
 class TestTheSettingsPanelExposesTheSettings:
@@ -918,14 +833,12 @@ class TestTheSettingsPanelExposesTheSettings:
         for rule in admin_bp.url_values_defaults and admin_bp.deferred_functions or []:
             found.add(rule)
 
-        # The blueprint records the endpoint names; the guard is applied by
-        # the require_auth decorator, which wraps the view.
         import routes.admin.settings as settings_module
 
         for name in guarded:
             view = getattr(settings_module, name)
             assert view.__name__ == name, f"{name} must be a named view"
-            # require_auth wraps the view, so the wrapper is not the raw view.
+            # require_auth wraps the view; the raw function sits under __wrapped__.
             assert getattr(view, "__wrapped__", None) is not None, (
                 f"{name} must be wrapped by the authentication guard"
             )

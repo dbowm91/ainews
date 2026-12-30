@@ -97,7 +97,7 @@ class TestLockRelease:
         lock_path.parent.mkdir(parents=True, exist_ok=True)
 
         with pytest.raises(ValueError):
-            with transaction(paths) as txn:
+            with transaction(paths):
                 raise ValueError("test")
 
         fd = os.open(str(lock_path), os.O_RDONLY)
@@ -112,7 +112,7 @@ class TestLockRelease:
     def test_lock_is_released_on_success(self, tmp_path):
         paths = _make_paths(tmp_path)
 
-        with transaction(paths) as txn:
+        with transaction(paths):
             pass
 
         fd = os.open(str(paths.transaction_lock.path), os.O_RDONLY)
@@ -279,6 +279,7 @@ class TestLockExclusivity:
         barrier = threading.Event()
         first_done = threading.Event()
         second_blocked = threading.Event()
+        second_acquired = threading.Event()
 
         def first_txn():
             with transaction(paths) as txn:
@@ -290,19 +291,23 @@ class TestLockExclusivity:
             barrier.wait(timeout=5)
             time.sleep(0.05)
             try:
-                with transaction(paths) as txn:
-                    pass
-                second_blocked.set()
+                with transaction(paths):
+                    second_acquired.set()
             except TransactionError:
-                pass
+                second_blocked.set()
 
         t1 = threading.Thread(target=first_txn)
         t2 = threading.Thread(target=second_txn)
         t1.start()
         t2.start()
+        blocked = second_blocked.wait(timeout=5)
         first_done.set()
         t1.join(timeout=5)
         t2.join(timeout=5)
+        assert blocked
+        assert not second_acquired.is_set()
+        assert not t1.is_alive()
+        assert not t2.is_alive()
 
 
 class TestStagingDirectoryCreation:
@@ -311,7 +316,7 @@ class TestStagingDirectoryCreation:
         staging_dir = paths.transaction_staging.path
         assert not staging_dir.exists()
 
-        with transaction(paths) as txn:
+        with transaction(paths):
             pass
 
         assert staging_dir.exists()
@@ -325,7 +330,7 @@ class TestTransactionContextManager:
 
     def test_context_manager_releases_lock_on_normal_exit(self, tmp_path):
         paths = _make_paths(tmp_path)
-        with transaction(paths) as txn:
+        with transaction(paths):
             pass
 
         fd = os.open(str(paths.transaction_lock.path), os.O_RDONLY)
@@ -341,7 +346,7 @@ class TestTransactionContextManager:
 class TestEdgeCases:
     def test_empty_transaction(self, tmp_path):
         paths = _make_paths(tmp_path)
-        with transaction(paths) as txn:
+        with transaction(paths):
             pass
 
         assert not list_rollbacks(paths.backup_dir.path)
@@ -384,7 +389,6 @@ class TestEdgeCases:
         assert deep.read_text() == "deep: true\n"
 
     def test_transaction_error_has_code(self, tmp_path):
-        paths = _make_paths(tmp_path)
         err = TransactionError(message="test", code="TEST_CODE")
         assert err.code == "TEST_CODE"
         assert err.message == "test"
@@ -499,12 +503,10 @@ class TestStaleLockRecovery:
         lock_path = paths.transaction_lock.path
         lock_path.parent.mkdir(parents=True, exist_ok=True)
 
-        # Create a stale lock file (old mtime)
         lock_path.write_text("stale")
         old_time = time.time() - 700  # 12 minutes ago
         os.utime(lock_path, (old_time, old_time))
 
-        # Should be able to acquire despite stale lock
         target = tmp_path / "test.txt"
         with transaction(paths) as txn:
             txn.modify_file(target, b"content\n")
@@ -520,7 +522,6 @@ class TestRollbackRetention:
         backup_dir = paths.backup_dir.path
         backup_dir.mkdir(parents=True, exist_ok=True)
 
-        # Create more rollback dirs than MAX_ROLLBACKS
         for i in range(MAX_ROLLBACKS + 5):
             rollback_dir = backup_dir / f"txn-{i}_20240101T000000Z"
             rollback_dir.mkdir()
@@ -547,5 +548,4 @@ class TestRedactedDiffExposed:
         with transaction(paths) as txn:
             txn.modify_file(target, b"SECRET_KEY=new_secret_value\n")
 
-        # Redacted diff should be available
         assert isinstance(txn.redacted_diff, list)

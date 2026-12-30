@@ -16,10 +16,7 @@ logger = logging.getLogger(__name__)
 @admin_api_bp.route("/articles/<int:article_id>/pipeline/history", methods=["GET"])
 @require_auth
 def get_pipeline_history(article_id: int) -> tuple[Response, int]:
-    """Get pipeline history for an article.
-
-    Returns pipeline log entries for the article, sorted by creation time descending.
-    """
+    """Return pipeline history for an article, newest first."""
     article = db.session.get(Article, article_id)
     if not article:
         return api_response(error=f"Article {article_id} not found", status=404)
@@ -37,13 +34,8 @@ def get_pipeline_history(article_id: int) -> tuple[Response, int]:
 def replay_article_stage(article_id: int) -> tuple[Response, int]:
     """Replay an article from a specific stage.
 
-    Request body:
-    {
-        "stage": "select|research|write|edit",
-        "provider_id": null,  # optional, currently ignored
-        "model": null,        # optional, currently ignored
-        "reason": "manual_replay_after_quality_failure"
-    }
+    The JSON body requires ``stage``; ``provider_id`` and ``model`` are accepted
+    but currently ignored (a warning is returned when supplied).
     """
     article = db.session.get(Article, article_id)
     if not article:
@@ -110,13 +102,7 @@ def replay_article_stage(article_id: int) -> tuple[Response, int]:
 @require_auth
 @csrf_for_session_auth
 def restore_article_version(article_id: int) -> tuple[Response, int]:
-    """Restore an article to a previous version.
-
-    Request body:
-    {
-        "version_id": int
-    }
-    """
+    """Restore an article to a previous version given ``version_id`` in the JSON body."""
     article = db.session.get(Article, article_id)
     if not article:
         return api_response(error=f"Article {article_id} not found", status=404)

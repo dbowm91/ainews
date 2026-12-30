@@ -12,10 +12,8 @@ from extensions import db
 
 
 class TestMigrationChain:
-    """Verify migration script chain is well-formed."""
 
     def test_heads(self, app):
-        """Alembic should report exactly one head revision."""
         with app.app_context():
             from alembic.script import ScriptDirectory
             from flask_migrate import Migrate
@@ -30,7 +28,6 @@ class TestMigrationChain:
             assert len(heads) == 1, f"Expected 1 head, got {len(heads)}: {heads}"
 
     def test_chain_no_gaps(self, app):
-        """Every revision's down_revision should exist in the chain."""
         with app.app_context():
             from alembic.script import ScriptDirectory
             from flask_migrate import Migrate
@@ -66,7 +63,6 @@ class TestMigrationChain:
             assert script.get_heads() == ["048_merge_editorial_and_narration_heads"]
 
     def test_all_revisions_loadable(self, app):
-        """Each revision file should import without errors."""
         with app.app_context():
             from alembic.script import ScriptDirectory
             from flask_migrate import Migrate
@@ -82,10 +78,8 @@ class TestMigrationChain:
 
 
 class TestCreateAllSchema:
-    """Verify db.create_all() produces a valid schema matching migration targets."""
 
     def test_tables_created(self, app):
-        """db.create_all() should create all expected tables."""
         with app.app_context():
             insp = inspect(db.engine)
             tables = set(insp.get_table_names())
@@ -100,7 +94,6 @@ class TestCreateAllSchema:
             assert expected.issubset(tables), f"Missing tables: {expected - tables}"
 
     def test_article_columns(self, app):
-        """Articles table should have columns added by migrations."""
         with app.app_context():
             insp = inspect(db.engine)
             columns = {c["name"] for c in insp.get_columns("articles")}
@@ -108,7 +101,6 @@ class TestCreateAllSchema:
             assert "total_retries" in columns
 
     def test_source_columns(self, app):
-        """Sources table should have columns added by migrations."""
         with app.app_context():
             insp = inspect(db.engine)
             columns = {c["name"] for c in insp.get_columns("sources")}

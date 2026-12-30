@@ -92,7 +92,6 @@ def create_token():
 @api_tokens_bp.route("/api-tokens/<int:token_id>", methods=["DELETE"])
 @csrf_for_session_auth
 def delete_token(token_id):
-    """Hard delete an API token."""
     api_token = ApiToken.query.get_or_404(token_id)
     db.session.delete(api_token)
     db.session.commit()

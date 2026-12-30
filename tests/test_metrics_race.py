@@ -9,7 +9,6 @@ from services.article import track_metric
 
 @pytest.fixture
 def article_with_source(app):
-    """Create a source and article for metric tests."""
     from models import Source
 
     with app.app_context():
@@ -29,7 +28,6 @@ def article_with_source(app):
 
 
 class TestTrackMetric:
-    """Test track_metric correctness and upsert behavior."""
 
     def test_first_page_load_creates_row(self, app, article_with_source):
         with app.app_context():
@@ -69,7 +67,6 @@ class TestTrackMetric:
             ).first()
             assert metric.share_link_views == 1
 
-            # Second call goes through the IntegrityError → UPDATE path
             track_metric(article_with_source, ArticleMetric.share_link_views)
             db.session.expire_all()
             metric = ArticleMetric.query.filter_by(
@@ -78,7 +75,6 @@ class TestTrackMetric:
             assert metric.share_link_views == 2
 
     def test_many_sequential_increments_no_lost_updates(self, app, article_with_source):
-        """Verify no lost updates across many sequential calls."""
         with app.app_context():
             for _ in range(20):
                 track_metric(article_with_source, ArticleMetric.page_loads)
@@ -88,7 +84,6 @@ class TestTrackMetric:
             assert metric.page_loads == 20
 
     def test_concurrent_upsert_increments_correctly(self, app, article_with_source):
-        """Simulate concurrent-style increments and verify each one is persisted."""
         with app.app_context():
             for i in range(1, 11):
                 track_metric(article_with_source, ArticleMetric.page_loads)
@@ -99,7 +94,6 @@ class TestTrackMetric:
                 assert metric.page_loads == i
 
     def test_interleaved_metric_columns_no_crosstalk(self, app, article_with_source):
-        """Interleaved increments on different columns stay independent."""
         with app.app_context():
             columns = [
                 ArticleMetric.page_loads,
@@ -117,7 +111,6 @@ class TestTrackMetric:
             assert metric.share_link_views == 5
 
     def test_upsert_creates_single_row_per_article(self, app, article_with_source):
-        """Multiple calls produce exactly one ArticleMetric row."""
         with app.app_context():
             for _ in range(5):
                 track_metric(article_with_source, ArticleMetric.page_loads)

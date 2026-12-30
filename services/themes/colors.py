@@ -34,7 +34,7 @@ def _hex_to_int(hex_str: str) -> int:
     try:
         return int(hex_str, 16)
     except (ValueError, TypeError):
-        raise ThemeParseError(f"Invalid hex component: {hex_str!r}")
+        raise ThemeParseError(f"Invalid hex component: {hex_str!r}") from None
 
 
 def parse_hex_color(value: str) -> Color:
@@ -56,14 +56,14 @@ def parse_hex_color(value: str) -> Color:
         g = _hex_to_int(hex_part[2:4])
         b = _hex_to_int(hex_part[4:6])
     except ThemeParseError:
-        raise ThemeParseError(f"Invalid hex color: {stripped!r}")
+        raise ThemeParseError(f"Invalid hex color: {stripped!r}") from None
 
     a = 255
     if len(hex_part) == 8:
         try:
             a = _hex_to_int(hex_part[6:8])
         except ThemeParseError:
-            raise ThemeParseError(f"Invalid hex color (bad alpha): {stripped!r}")
+            raise ThemeParseError(f"Invalid hex color (bad alpha): {stripped!r}") from None
 
     return Color(r=r, g=g, b=b, a=a)
 
@@ -124,11 +124,11 @@ def _rgb_to_hsl(r: float, g: float, b: float) -> tuple[float, float, float]:
     return (hue / 360.0, saturation, lightness)
 
 
-def _hsl_to_rgb(h: float, s: float, l: float) -> tuple[int, int, int]:
+def _hsl_to_rgb(h: float, s: float, lightness: float) -> tuple[int, int, int]:
     h = h * 360.0
 
     if s == 0:
-        v = int(round(l * 255.0))
+        v = int(round(lightness * 255.0))
         return (v, v, v)
 
     def hue_to_rgb(p: float, q: float, t: float) -> float:
@@ -144,8 +144,8 @@ def _hsl_to_rgb(h: float, s: float, l: float) -> tuple[int, int, int]:
             return p + (q - p) * (2.0 / 3.0 - t) * 6.0
         return p
 
-    q = l * (1.0 + s) if l < 0.5 else l + s - l * s
-    p = 2.0 * l - q
+    q = lightness * (1.0 + s) if lightness < 0.5 else lightness + s - lightness * s
+    p = 2.0 * lightness - q
 
     r = hue_to_rgb(p, q, h / 360.0 + 1.0 / 3.0)
     g = hue_to_rgb(p, q, h / 360.0)
@@ -159,14 +159,14 @@ def _hsl_to_rgb(h: float, s: float, l: float) -> tuple[int, int, int]:
 
 
 def lightness_hsl(color: Color) -> float:
-    _, _, l = _rgb_to_hsl(float(color.r), float(color.g), float(color.b))
-    return l
+    _, _, lightness = _rgb_to_hsl(float(color.r), float(color.g), float(color.b))
+    return lightness
 
 
 def adjust_lightness(color: Color, delta: float) -> Color:
-    h, s, l = _rgb_to_hsl(float(color.r), float(color.g), float(color.b))
-    l = min(max(l + delta, 0.0), 1.0)
-    r, g, b = _hsl_to_rgb(h, s, l)
+    h, s, lightness = _rgb_to_hsl(float(color.r), float(color.g), float(color.b))
+    lightness = min(max(lightness + delta, 0.0), 1.0)
+    r, g, b = _hsl_to_rgb(h, s, lightness)
     return Color(r=r, g=g, b=b, a=color.a)
 
 
@@ -220,23 +220,23 @@ def safe_foreground(bg: Color, light: Color, dark: Color) -> Color:
 
 
 def derive_hover(color: Color) -> Color:
-    h, s, l = _rgb_to_hsl(float(color.r), float(color.g), float(color.b))
-    if l < 0.5:
-        l = min(l + 0.06, 1.0)
+    h, s, lightness = _rgb_to_hsl(float(color.r), float(color.g), float(color.b))
+    if lightness < 0.5:
+        lightness = min(lightness + 0.06, 1.0)
     else:
-        l = max(l - 0.06, 0.0)
-    r, g, b = _hsl_to_rgb(h, s, l)
+        lightness = max(lightness - 0.06, 0.0)
+    r, g, b = _hsl_to_rgb(h, s, lightness)
     return Color(r=r, g=g, b=b, a=color.a)
 
 
 def derive_border(color: Color) -> Color:
-    h, s, l = _rgb_to_hsl(float(color.r), float(color.g), float(color.b))
+    h, s, lightness = _rgb_to_hsl(float(color.r), float(color.g), float(color.b))
     s = min(s + 0.1, 1.0)
-    if l < 0.5:
-        l = min(l + 0.04, 1.0)
+    if lightness < 0.5:
+        lightness = min(lightness + 0.04, 1.0)
     else:
-        l = max(l - 0.04, 0.0)
-    r, g, b = _hsl_to_rgb(h, s, l)
+        lightness = max(lightness - 0.04, 0.0)
+    r, g, b = _hsl_to_rgb(h, s, lightness)
     return Color(r=r, g=g, b=b, a=color.a)
 
 
@@ -285,13 +285,13 @@ def ensure_fill_legible(
     label_is_dark = relative_luminance(label) < 0.5
     target_lightness = 1.0 if label_is_dark else 0.0
 
-    h, s, l = _rgb_to_hsl(float(fill.r), float(fill.g), float(fill.b))
+    h, s, lightness = _rgb_to_hsl(float(fill.r), float(fill.g), float(fill.b))
     best = fill
     best_ratio = contrast_ratio(label, fill)
 
     for step in range(1, 101):
         fraction = step / 100.0
-        candidate_lightness = l + (target_lightness - l) * fraction
+        candidate_lightness = lightness + (target_lightness - lightness) * fraction
         r, g, b = _hsl_to_rgb(h, s, candidate_lightness)
         candidate = Color(r=r, g=g, b=b, a=fill.a)
         ratio = contrast_ratio(label, candidate)
@@ -331,13 +331,13 @@ def ensure_contrast(
     average = sum(relative_luminance(bg) for bg in backgrounds) / len(backgrounds)
     target_lightness = 0.0 if average > 0.5 else 1.0
 
-    h, s, l = _rgb_to_hsl(float(fg.r), float(fg.g), float(fg.b))
+    h, s, lightness = _rgb_to_hsl(float(fg.r), float(fg.g), float(fg.b))
     best = fg
     best_ratio = worst_ratio(fg)
 
     for step in range(1, 101):
         fraction = step / 100.0
-        candidate_lightness = l + (target_lightness - l) * fraction
+        candidate_lightness = lightness + (target_lightness - lightness) * fraction
         r, g, b = _hsl_to_rgb(h, s, candidate_lightness)
         candidate = Color(r=r, g=g, b=b, a=fg.a)
         ratio = worst_ratio(candidate)

@@ -6,30 +6,12 @@ from flask import Flask
 
 @pytest.fixture
 def app_with_filter():
-    """Create a minimal Flask app with the safe_href filter registered."""
+    """Create a minimal Flask app with the production safe_href filter."""
+    from app import _register_template_filters
+
     app = Flask(__name__)
     app.config["TESTING"] = True
-
-    import logging
-
-    from services.url import UnsafeURLError, validate_url_safe
-
-    @app.template_filter("safe_href")
-    def safe_href_filter(value):
-        """Return URL only if it uses an http/https scheme and passes SSRF checks."""
-        if not value:
-            return "#"
-        url = str(value).strip().lower()
-        if not url.startswith(("http://", "https://")):
-            return "#"
-        try:
-            validate_url_safe(value)
-            return value
-        except (UnsafeURLError, ValueError) as e:
-            logger = logging.getLogger(__name__)
-            logger.warning("safe_href validation failed for %s: %s", value, e)
-            return "#"
-
+    _register_template_filters(app)
     return app
 
 
@@ -86,10 +68,8 @@ def test_safe_href_data_scheme(app_with_filter):
 
 
 def test_safe_href_ssrf_blocked(app_with_filter):
-    """Test that URLs with private IPs are blocked."""
     with app_with_filter.app_context():
         filter_func = app_with_filter.jinja_env.filters["safe_href"]
-        # Private IP should be blocked
         result = filter_func("http://127.0.0.1/admin")
         assert result == "#"
 

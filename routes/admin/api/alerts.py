@@ -14,13 +14,7 @@ logger = logging.getLogger(__name__)
 @admin_api_bp.route("/alerts")
 @require_auth
 def list_alerts() -> tuple[Response, int]:
-    """Return active alerts grouped by severity.
-
-    GET /api/v1/alerts
-
-    Returns active alerts with code, severity, title, message, source,
-    created_at, and metadata. Also dispatches critical alerts via webhooks.
-    """
+    """Return active alerts grouped by severity and dispatch them via webhooks."""
     alerts = get_active_alerts()
     dispatch_alerts(alerts)
 

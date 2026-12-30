@@ -1,4 +1,4 @@
-"""Tests for ainews_cli.service.logrotate_commands — path validation, duplicate detection, docker/journald checks."""
+"""Tests for ainews_cli.service.logrotate_commands."""
 
 from __future__ import annotations
 
@@ -15,9 +15,7 @@ from ainews_cli.service.logrotate_commands import (
 )
 
 
-# ---------------------------------------------------------------------------
 # _validate_log_path
-# ---------------------------------------------------------------------------
 
 
 class TestValidateLogPath:
@@ -46,7 +44,6 @@ class TestValidateLogPath:
     def test_accept_simple_path(self):
         checks = _validate_log_path("/var/log/ainews/web.log")
         assert len(checks) >= 1
-        # Should not have any FAIL
         assert not any(c["status"] == "FAIL" for c in checks)
 
     def test_accept_glob_pattern(self):
@@ -54,7 +51,6 @@ class TestValidateLogPath:
         assert not any(c["status"] == "FAIL" for c in checks)
 
     def test_symlink_to_sensitive_warns(self, tmp_path):
-        # Create a symlink pointing to /etc
         sensitive_link = tmp_path / "sensitive"
         try:
             sensitive_link.symlink_to("/etc")
@@ -76,9 +72,7 @@ class TestValidateLogPath:
             pytest.skip("Cannot create symlinks in test environment")
 
 
-# ---------------------------------------------------------------------------
 # _detect_duplicate_rules
-# ---------------------------------------------------------------------------
 
 
 class TestDetectDuplicateRules:
@@ -131,9 +125,7 @@ class TestDetectDuplicateRules:
         assert checks == []
 
 
-# ---------------------------------------------------------------------------
 # _check_docker_logs
-# ---------------------------------------------------------------------------
 
 
 class TestCheckDockerLogs:
@@ -147,7 +139,7 @@ class TestCheckDockerLogs:
         with patch("shutil.which", return_value="/usr/bin/docker"), \
              patch("subprocess.run", return_value=mock_result):
             checks = _check_docker_logs()
-            # json-file is default, should not produce checks
+            # json-file is Docker's default driver, so it produces no checks.
             assert checks == []
 
     def test_docker_other_driver_warns(self):
@@ -173,9 +165,7 @@ class TestCheckDockerLogs:
             assert checks == []
 
 
-# ---------------------------------------------------------------------------
 # _check_journald_config
-# ---------------------------------------------------------------------------
 
 
 class TestCheckJournaldConfig:
@@ -190,15 +180,11 @@ class TestCheckJournaldConfig:
         with patch("pathlib.Path.exists", return_value=True), \
              patch("pathlib.Path.read_text", return_value=journald_conf.read_text()):
             checks = _check_journald_config()
-            # This depends on whether the mock matches /etc/systemd/journald.conf
-            # The function checks /etc/systemd/journald.conf specifically
-            # Since we can't easily mock the specific path, this tests the code path
+            # The check reads /etc/systemd/journald.conf, which this mock cannot target.
             assert isinstance(checks, list)
 
 
-# ---------------------------------------------------------------------------
 # Logrotate CLI integration tests
-# ---------------------------------------------------------------------------
 
 
 class TestLogrotateConfigureRotation:
@@ -208,9 +194,8 @@ class TestLogrotateConfigureRotation:
         from ainews_cli.service.logrotate_commands import app
 
         runner = CliRunner()
-        with patch("os.geteuid", return_value=1000):  # Non-root
+        with patch("os.geteuid", return_value=1000):
             result = runner.invoke(app, ["configure-rotation", "--scope", "system"])
-            # Should error about root requirement
             assert result.exit_code != 0 or "root" in result.output.lower()
 
     def test_configure_user_scope(self, tmp_path):
@@ -230,7 +215,6 @@ class TestLogrotateConfigureRotation:
             mock_ctx.ensure_loaded.return_value = mock_config
             mock_ctx.json_output = False
             result = runner.invoke(app, ["configure-rotation", "--scope", "user", "--force"])
-            # Should succeed or fail gracefully
             assert result.exit_code in (0, 1, 2)
 
 

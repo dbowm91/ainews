@@ -247,8 +247,8 @@ def _build_provenance_from_yaml(
 def _normalize_legacy_provider_list(data: dict[str, Any]) -> dict[str, Any]:
     """Normalize the legacy list-based providers.yaml shape for shared validation.
 
-    The Flask app still reads ``providers: [{id, type, enabled, config}]`` while
-    the shared config engine stores providers as an ID-keyed mapping.
+    The Flask app reads ``providers: [{id, type, enabled, config}]`` while the
+    shared config engine stores providers as an ID-keyed mapping.
     """
     raw_providers = data.get("providers")
     if not isinstance(raw_providers, list):
@@ -540,11 +540,7 @@ def load_all_configs(
 
 
 def _providers_dict_to_list(providers_cfg: dict[str, Any]) -> list[dict[str, Any]]:
-    """Convert dict-format providers to list-format for validate_cross_file.
-
-    The loader stores providers as a dict keyed by provider ID, but
-    validate_cross_file expects a list of provider dicts with 'id' fields.
-    """
+    """Convert dict-format providers to the list shape validate_cross_file expects."""
     raw = providers_cfg.get("providers", {})
     if not isinstance(raw, dict):
         return []
@@ -562,22 +558,11 @@ def load_config_for_app(
     env_overrides: dict[str, str] | None = None,
     explicit_paths: dict[str, Path | None] | None = None,
 ) -> EffectiveConfiguration:
-    """Load all configuration files and validate cross-file consistency.
+    """Resolve paths, load all configuration files, and validate cross-file consistency.
 
-    This is the bridge function between the shared ainews_config system and the
-    Flask/Celery runtime. It resolves paths, loads all config files, and runs
-    cross-file validation.
-
-    Args:
-        env_overrides: Optional environment variable overrides.
-        explicit_paths: Optional explicit path overrides passed to
-            ``resolve_paths()``. When ``None``, paths are resolved using
-            the standard precedence chain (env vars, install metadata,
-            dev fallback).
-
-    Returns:
-        EffectiveConfiguration with diagnostics. On failure, returns a config
-        object with error diagnostics rather than raising.
+    Bridges the shared ``ainews_config`` engine to the Flask/Celery runtime.
+    Returns an ``EffectiveConfiguration`` whose diagnostics include validation
+    errors instead of raising.
     """
     from ainews_config.validation import validate_cross_file
 

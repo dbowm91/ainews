@@ -81,13 +81,11 @@ def article_detail(public_id: str) -> Response:
         "related_articles": related,
         "share_configs": share_configs,
         "reading_time": reading_time,
-        # The navigation lists the topic taxonomy. Without it the article
-        # page renders a shorter header than every other page, so the frame
-        # jumps when the reader moves between the feed and an article.
+        # Without the topic taxonomy the article header is shorter than every
+        # other page, so the frame jumps between feed and article.
         "categories": _get_categories(),
-        # The article page keeps the sidebar so that the page frame does not
-        # change when the reader moves between the index, a topic tab and an
-        # article.
+        # Keep the sidebar so the page frame does not change between the
+        # index, a topic tab and an article.
         "show_rail": True,
         "feed_stats": _rail_stats(),
     }
@@ -156,9 +154,8 @@ def short_url_tracking_page(short_id: str) -> str:
     )
 
 
-# Note: This endpoint is CSRF-protected via Flask-WTF but the read-only nature
-# (metrics recording only) limits impact. The endpoint is also rate-limited
-# globally via Flask-Limiter (configured in extensions.py).
+# CSRF-protected via Flask-WTF; metrics-only writes limit impact. Rate-limited
+# globally by Flask-Limiter (configured in extensions.py).
 
 
 @public_bp.route("/api/v1/track/share-click/<public_id>", methods=["POST"])

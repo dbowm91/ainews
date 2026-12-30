@@ -117,7 +117,6 @@ def trend_memory_delete_expired():
 @admin_api_bp.route("/trend-memory/semantic-search", methods=["GET"])
 @require_auth
 def trend_memory_semantic_search():
-    """Semantic search endpoint for trend memory."""
     query = request.args.get("q", "").strip()
     limit = request.args.get("limit", 10, type=int)
 
@@ -146,7 +145,6 @@ def trend_memory_semantic_search():
 @admin_api_bp.route("/memory/overview", methods=["GET"])
 @require_auth
 def memory_overview():
-    """Authenticated operational view for the additive category memory store."""
     from datetime import datetime, timedelta, timezone
     from sqlalchemy import and_, func, or_
     from sqlalchemy.exc import SQLAlchemyError

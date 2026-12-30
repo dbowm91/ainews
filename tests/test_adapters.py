@@ -7,8 +7,6 @@ import pytest
 
 
 class TestBaseAdapter:
-    """Test base adapter functionality."""
-
     def test_raw_item_dataclass(self):
         from adapters.base import RawItem
 
@@ -37,7 +35,6 @@ class TestBaseAdapter:
     def test_adapter_registry(self):
         from adapters.base import _ADAPTER_REGISTRY, get_adapter_class
 
-        # RSS adapter should be registered
         assert "rss" in _ADAPTER_REGISTRY
         adapter_class = get_adapter_class("rss")
         assert adapter_class is not None
@@ -51,12 +48,9 @@ class TestBaseAdapter:
 
 
 class TestRSSAdapter:
-    """Test RSS adapter functionality."""
-
     def test_parse_item_with_full_content(self):
         from adapters.rss import RSSAdapter
 
-        # Create a mock source config
         source_config = MagicMock()
         source_config.id = "test-rss"
         source_config.config = {
@@ -70,7 +64,6 @@ class TestRSSAdapter:
 
         adapter = RSSAdapter(source_config)
 
-        # Create a mock feed entry - using a dict-like object
         class MockEntry:
             def __init__(self):
                 self.title = "Test Article Title"
@@ -110,7 +103,6 @@ class TestRSSAdapter:
 
         adapter = RSSAdapter(source_config)
 
-        # Create a mock feed entry without content, but with summary
         class MockEntry:
             def __init__(self):
                 self.title = "Test Article"
@@ -146,7 +138,6 @@ class TestRSSAdapter:
 
         adapter = RSSAdapter(source_config)
 
-        # Create a mock feed entry with empty title
         class MockEntry:
             def __init__(self):
                 self.title = ""
@@ -176,7 +167,6 @@ class TestRSSAdapter:
 
         adapter = RSSAdapter(source_config)
 
-        # Create a mock feed entry
         class MockEntry:
             def __init__(self):
                 self.title = "Test Article"
@@ -210,7 +200,6 @@ class TestRSSAdapter:
 
         adapter = RSSAdapter(source_config)
 
-        # Create a mock feed entry without URL
         class MockEntry:
             def __init__(self):
                 self.title = "Article Without URL"

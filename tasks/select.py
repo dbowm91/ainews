@@ -10,10 +10,8 @@ from services.task_security import verify_invocation
 
 logger = get_task_logger(__name__)
 
-# Error response convention:
-# - Leaf tasks: re-raise for Celery retry
-# - Pipeline stages (select, research, write, edit): re-raise for Celery retry
-# - Orchestration tasks: return error dict with aggregated results
+# Error convention: leaf tasks and pipeline stages re-raise for Celery retry;
+# orchestration tasks return an error dict with aggregated results.
 
 
 def _assign_experiment_group(article_id: int, salt: str = "") -> str:
@@ -29,7 +27,6 @@ def _assign_experiment_group(article_id: int, salt: str = "") -> str:
     if not prompt_variants:
         return "control"
 
-    # Use hash for deterministic assignment
     hash_input = f"{article_id}:{salt}:experiment"
     hash_val = int(hashlib.md5(hash_input.encode()).hexdigest(), 16)
 
@@ -163,7 +160,6 @@ def select_article(self, article_id: int, run_id=None, _signature=None, task_nam
 
         article.selector_result = result.model_dump()
 
-        # A/B experiment assignment (if experiments configured)
         from schemas.pipeline import load_pipeline_config
         config = load_pipeline_config()
         experiments = config.experiments

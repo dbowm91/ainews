@@ -1,17 +1,9 @@
-"""Tests for theme packaging artifacts and runtime loader.
-
-These tests cover:
-
-- the packaged-theme manifest at ``resources/themes/manifest.json``;
-- bundled-theme inclusion in the Docker build context;
-- the runtime loader (importlib.resources fallback to filesystem);
-- the build_app_registry() Flask integration;
-- the emergency theme is always present.
-"""
+"""Tests for theme packaging artifacts and runtime loader."""
 
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -90,7 +82,6 @@ class TestManifestArtifacts:
 
 class TestBundledThemeParsing:
     def test_every_bundled_theme_parses_and_translates(self) -> None:
-        """Verify each packaged theme round-trips through parser + translator."""
         from services.themes import (
             detect_appearance,
             parse_halloy_toml,
@@ -102,7 +93,6 @@ class TestBundledThemeParsing:
             halloy = parse_halloy_toml(raw)
             appearance, _ = detect_appearance(halloy)
             result = translate_theme(halloy)
-            # All bundled themes must produce a usable theme
             assert result.theme.appearance == appearance
 
     def test_every_bundled_theme_matches_manifest_appearance(self) -> None:
@@ -125,11 +115,7 @@ class TestLoaderPublicAPI:
         from services.themes import load_bundled_manifest
 
         manifest, diags = load_bundled_manifest()
-        # Some excluded themes (contrast failures) are not bundled.
-        assert len(manifest.entries) >= 40, (
-            f"Got {len(manifest.entries)} entries"
-        )
-        # No error diagnostics on a healthy manifest.
+        assert len(manifest.entries) == 48
         for d in diags:
             assert d.severity.value != "error", d.message
 
@@ -148,10 +134,8 @@ class TestLoaderPublicAPI:
         """Explicit theme_dir argument should be honored."""
         from services.themes import load_bundle_from_resources
 
-        # Copy one bundled theme to tmp_path
         original = next(THEMES_DIR.glob("*.toml"))
-        shutil_copy = __import__("shutil").copy2
-        shutil_copy(original, tmp_path / original.name)
+        shutil.copy2(original, tmp_path / original.name)
 
         bundle, _ = load_bundle_from_resources(theme_dir=tmp_path)
         assert bundle is not None
@@ -178,7 +162,6 @@ class TestLoaderPublicAPI:
         from services.themes import build_settings_from_config
 
         settings = build_settings_from_config({})
-        # defaults
         assert settings.enabled is True
         assert settings.custom_dir is None
         assert settings.allow_custom is True
@@ -189,10 +172,9 @@ class TestLoaderPublicAPI:
 
 class TestDockerignoreRules:
     def test_themes_root_dir_excluded(self) -> None:
-        """The .dockerignore must exclude the root uncommitted themes/ dir."""
+        """The .dockerignore must exclude the root themes/ directory."""
         path = REPO_ROOT / ".dockerignore"
         text = path.read_text(encoding="utf-8")
-        # Must mention themes/
         assert "themes/" in text
 
     def test_resource_fork_pattern_excluded(self) -> None:
@@ -272,7 +254,6 @@ class TestEmergencyTheme:
         assert theme.appearance == "dark"
         css = get_emergency_css(theme)
         assert css.startswith(":root {")
-        assert EMERGENCY_THEME_ID  # sanity
         assert EMERGENCY_THEME_ID == "__emergency__"
 
     def test_emergency_registry_has_only_emergency(self) -> None:
@@ -288,7 +269,6 @@ class TestEmergencyTheme:
 
 class TestBuildAppRegistry:
     def test_build_attaches_to_app(self) -> None:
-        """Smoke test: build_app_registry works against a minimal Flask app."""
         import os
 
         # Set required env vars for TestingConfig
@@ -306,5 +286,4 @@ class TestBuildAppRegistry:
             registry = get_app_registry()
             assert registry is not None
             assert EMERGENCY_THEME_ID in registry.themes
-            # Bundled themes present
             assert len(registry.themes) >= 41

@@ -1,12 +1,4 @@
-"""Tests for production config validation (Milestone B.1).
-
-Covers:
-- ConfigValidationIssue / ConfigValidationResult data structures
-- ProductionConfig.validate() error accumulation
-- Individual validators (_validate_debug, _validate_session_security, _validate_secrets, _validate_llm_providers)
-- Fail-closed behavior for missing/invalid LLM provider config
-- App factory smoke test with valid production config
-"""
+"""Production config validation: fail-closed startup checks and app factory smoke tests."""
 
 import os
 import textwrap
@@ -34,7 +26,6 @@ from schemas.llm import LLMProvidersConfig
 
 
 def _make_provider_config(providers, default_provider="openai"):
-    """Build an LLMProvidersConfig from a list of provider dicts."""
     from schemas.common import ProviderDef
 
     pdefs = [ProviderDef(**p) for p in providers]
@@ -42,20 +33,15 @@ def _make_provider_config(providers, default_provider="openai"):
 
 
 def _patch_load_providers(config):
-    """Patch load_providers_config to return a specific LLMProvidersConfig.
+    """Patch load_providers_config at its source module.
 
-    Since _validate_llm_providers imports load_providers_config inside the
-    function body from schemas.llm, we must patch it at the source module.
+    _validate_llm_providers imports it inside the function body from
+    schemas.llm, so patching there is required.
     """
     return patch(
         "schemas.llm.load_providers_config",
         return_value=config,
     )
-
-
-# ---------------------------------------------------------------------------
-# ConfigValidationIssue / ConfigValidationResult unit tests
-# ---------------------------------------------------------------------------
 
 
 class TestConfigValidationIssue:
@@ -75,7 +61,7 @@ class TestConfigValidationResult:
         assert not r.has_errors
         assert r.errors == []
         assert r.warnings == []
-        r.raise_on_errors()  # should not raise
+        r.raise_on_errors()
 
     def test_error_severity(self):
         r = ConfigValidationResult()
@@ -115,12 +101,7 @@ class TestConfigValidationResult:
     def test_no_raise_when_only_warnings(self):
         r = ConfigValidationResult()
         r.add(field="x", message="hmm", severity="warning")
-        r.raise_on_errors()  # should not raise
-
-
-# ---------------------------------------------------------------------------
-# _is_strong_secret_key
-# ---------------------------------------------------------------------------
+        r.raise_on_errors()
 
 
 class TestIsStrongSecretKey:
@@ -143,11 +124,6 @@ class TestIsStrongSecretKey:
         assert _is_strong_secret_key(None) is False  # type: ignore[arg-type]
 
 
-# ---------------------------------------------------------------------------
-# _validate_debug
-# ---------------------------------------------------------------------------
-
-
 class TestValidateDebug:
     def test_debug_false_passes(self, monkeypatch):
         monkeypatch.setattr(ProductionConfig, "DEBUG", False)
@@ -163,11 +139,6 @@ class TestValidateDebug:
         assert "DEBUG" in r.errors[0].field
 
 
-# ---------------------------------------------------------------------------
-# _validate_session_security
-# ---------------------------------------------------------------------------
-
-
 class TestValidateSessionSecurity:
     def test_secure_true_passes(self, monkeypatch):
         monkeypatch.setattr(ProductionConfig, "SESSION_COOKIE_SECURE", True)
@@ -181,11 +152,6 @@ class TestValidateSessionSecurity:
         _validate_session_security(r)
         assert r.has_errors
         assert "SESSION_COOKIE_SECURE" in r.errors[0].field
-
-
-# ---------------------------------------------------------------------------
-# _validate_secrets
-# ---------------------------------------------------------------------------
 
 
 class TestValidateSecrets:
@@ -255,11 +221,6 @@ class TestValidateSecrets:
         assert any("CELERY_TASK_SECRET" in i.field for i in r.errors)
 
 
-# ---------------------------------------------------------------------------
-# _validate_llm_providers (fail-closed)
-# ---------------------------------------------------------------------------
-
-
 class TestValidateLLMProviders:
     def test_valid_provider_passes(self, monkeypatch):
         cfg = _make_provider_config([
@@ -327,8 +288,6 @@ class TestValidateLLMProviders:
     def test_missing_providers_file_fails(self, monkeypatch):
         import schemas.llm
 
-        original = schemas.llm.load_providers_config
-
         def _raise_file_not_found(*args, **kwargs):
             raise FileNotFoundError("providers.yaml not found")
 
@@ -372,7 +331,6 @@ class TestValidateLLMProviders:
             assert any("unknown type" in i.message.lower() for i in r.errors)
 
     def test_invalid_config_shape_fails(self, monkeypatch):
-        # ollama requires 'model' but we provide an invalid value
         cfg = _make_provider_config(
             [{"id": "bad-ollama", "type": "ollama", "enabled": True, "config": {"model": ""}}],
             default_provider="bad-ollama",
@@ -416,7 +374,6 @@ class TestValidateLLMProviders:
             r = ConfigValidationResult()
             _validate_llm_providers(r)
             assert r.has_errors
-            # Should have both "No LLM providers" and "default_provider" errors
             assert any("No LLM providers" in i.message for i in r.errors)
             assert any("default_provider" in i.field for i in r.errors)
 
@@ -432,9 +389,7 @@ class TestValidateLLMProviders:
             r = ConfigValidationResult()
             _validate_llm_providers(r)
             assert r.has_errors
-            # Bad anthropic should fail (missing api_key), ollama should pass
             assert any("bad-anthropic" in i.field for i in r.errors)
-            # ollama should NOT be in errors
             assert not any("ollama-local" in i.field for i in r.errors)
 
     def test_disabled_provider_missing_key_passes(self, monkeypatch):
@@ -445,7 +400,6 @@ class TestValidateLLMProviders:
         with _patch_load_providers(cfg):
             r = ConfigValidationResult()
             _validate_llm_providers(r)
-            # No enabled providers -> "No LLM providers" error, but openai should not be flagged
             assert r.has_errors
             assert not any("openai" in i.field for i in r.errors)
 
@@ -463,11 +417,6 @@ class TestValidateLLMProviders:
             assert r.has_errors
             assert any("default_provider" in i.field for i in r.errors)
             assert any("invalid" in i.message.lower() for i in r.errors)
-
-
-# ---------------------------------------------------------------------------
-# ProductionConfig.validate() integration
-# ---------------------------------------------------------------------------
 
 
 class TestProductionConfigValidate:
@@ -502,14 +451,7 @@ class TestProductionConfigValidate:
             assert "CELERY_TASK_SECRET" in msg
 
 
-# ---------------------------------------------------------------------------
-# App factory smoke test
-# ---------------------------------------------------------------------------
-
-
 class TestProductionAppFactorySmoke:
-    """Smoke test: create_app('production') with valid config should not crash."""
-
     def test_production_app_factory_valid_config(self, tmp_path, monkeypatch):
         from werkzeug.security import generate_password_hash
 
@@ -551,7 +493,6 @@ class TestProductionAppFactorySmoke:
 
     def test_production_app_factory_missing_secret_key_fails(self, monkeypatch):
         monkeypatch.setenv("FLASK_CONFIG", "production")
-        # Patch class attributes to simulate missing/invalid config
         monkeypatch.setattr(ProductionConfig, "SECRET_KEY", "")
         monkeypatch.setattr(ProductionConfig, "ADMIN_PASSWORD", generate_password_hash("pass"))
         monkeypatch.setattr(ProductionConfig, "CELERY_TASK_SECRET", "c" * 32)
@@ -580,11 +521,6 @@ class TestProductionAppFactorySmoke:
             create_app("production")
 
 
-# ---------------------------------------------------------------------------
-# Docker environment detection and Ollama host validation
-# ---------------------------------------------------------------------------
-
-
 class TestDockerDetection:
     def test_detects_docker_env_var(self, monkeypatch):
         from config import _detect_docker_environment
@@ -605,7 +541,6 @@ class TestDockerDetection:
                 return FakePath()
             return original_path(p)
         monkeypatch.setattr(config_mod, "Path", mock_path)
-        # Also mock /proc/1/cgroup
         assert _detect_docker_environment() is False
 
 
@@ -672,16 +607,8 @@ class TestValidateDockerOllamaHost:
             assert len(r.warnings) == 1
 
 
-# ---------------------------------------------------------------------------
-# Safe-fetch env validation (Workstream 4)
-# ---------------------------------------------------------------------------
-
-
 class TestSafeFetchEnvValidation:
-    """Tests that malformed SAFE_FETCH_* env vars produce structured validation errors."""
-
     def test_malformed_max_bytes_raises_runtime_error(self, monkeypatch):
-        """SAFE_FETCH_MAX_BYTES=abc produces structured validation error."""
         monkeypatch.setenv("SAFE_FETCH_MAX_BYTES", "abc")
         with pytest.raises(RuntimeError, match="SAFE_FETCH_MAX_BYTES"):
             from config import _validate_safe_fetch
@@ -690,7 +617,6 @@ class TestSafeFetchEnvValidation:
             r.raise_on_errors()
 
     def test_malformed_connect_timeout_raises_runtime_error(self, monkeypatch):
-        """SAFE_FETCH_CONNECT_TIMEOUT=bad produces structured validation error."""
         monkeypatch.setenv("SAFE_FETCH_CONNECT_TIMEOUT", "bad")
         with pytest.raises(RuntimeError, match="SAFE_FETCH_CONNECT_TIMEOUT"):
             from config import _validate_safe_fetch
@@ -699,7 +625,6 @@ class TestSafeFetchEnvValidation:
             r.raise_on_errors()
 
     def test_max_redirects_zero_raises_runtime_error(self, monkeypatch):
-        """SAFE_FETCH_MAX_REDIRECTS=0 produces structured validation error."""
         monkeypatch.setenv("SAFE_FETCH_MAX_REDIRECTS", "0")
         with pytest.raises(RuntimeError, match="SAFE_FETCH_MAX_REDIRECTS"):
             from config import _validate_safe_fetch
@@ -708,7 +633,6 @@ class TestSafeFetchEnvValidation:
             r.raise_on_errors()
 
     def test_max_bytes_too_large_raises_runtime_error(self, monkeypatch):
-        """SAFE_FETCH_MAX_BYTES=20000001 produces upper-bound validation error."""
         monkeypatch.setenv("SAFE_FETCH_MAX_BYTES", "20000001")
         with pytest.raises(RuntimeError, match="SAFE_FETCH_MAX_BYTES"):
             from config import _validate_safe_fetch
@@ -717,7 +641,6 @@ class TestSafeFetchEnvValidation:
             r.raise_on_errors()
 
     def test_malformed_total_timeout_raises_runtime_error(self, monkeypatch):
-        """SAFE_FETCH_TOTAL_TIMEOUT=xyz produces structured validation error."""
         monkeypatch.setenv("SAFE_FETCH_TOTAL_TIMEOUT", "xyz")
         with pytest.raises(RuntimeError, match="SAFE_FETCH_TOTAL_TIMEOUT"):
             from config import _validate_safe_fetch
@@ -726,7 +649,6 @@ class TestSafeFetchEnvValidation:
             r.raise_on_errors()
 
     def test_total_timeout_below_connect_plus_read_raises(self, monkeypatch):
-        """Total timeout less than connect+read produces validation error."""
         monkeypatch.setenv("SAFE_FETCH_CONNECT_TIMEOUT", "10")
         monkeypatch.setenv("SAFE_FETCH_READ_TIMEOUT", "10")
         monkeypatch.setenv("SAFE_FETCH_TOTAL_TIMEOUT", "5")
@@ -737,7 +659,6 @@ class TestSafeFetchEnvValidation:
             r.raise_on_errors()
 
     def test_valid_env_values_pass(self, monkeypatch):
-        """Valid env values pass validation without errors."""
         monkeypatch.setenv("SAFE_FETCH_MAX_BYTES", "5000000")
         monkeypatch.setenv("SAFE_FETCH_CONNECT_TIMEOUT", "10")
         from config import _validate_safe_fetch
@@ -746,14 +667,7 @@ class TestSafeFetchEnvValidation:
         assert len(r.errors) == 0
 
 
-# ---------------------------------------------------------------------------
-# Theme env validation (Phase 2)
-# ---------------------------------------------------------------------------
-
-
 class TestThemeEnvValidation:
-    """Tests for production theme config validation."""
-
     def _validate(self, monkeypatch=None):
         from config import _validate_themes
         r = ConfigValidationResult()

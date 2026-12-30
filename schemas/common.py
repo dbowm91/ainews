@@ -33,14 +33,8 @@ class ProviderDef(BaseModel):
 def resolve_env_var(val: str, required: bool = False) -> str:
     """Resolve a single ${ENV_VAR} placeholder.
 
-    Args:
-        val: The value to resolve. If it matches ${ENV_VAR} pattern, the env var is resolved.
-        required: If True, raise ValueError when the environment variable is not set.
-                   If False, return empty string and log a warning (default behavior).
-
-    Returns the environment variable value if set, or an empty string
-    if the variable is not found and required=False.
-    Only warns once per variable name to avoid log spam.
+    Raises ValueError when required and unset; otherwise warns once per
+    variable name and returns an empty string.
     """
     if isinstance(val, str) and val.startswith("${") and val.endswith("}"):
         var_name = val[2:-1]
@@ -86,13 +80,8 @@ def load_yaml_file(path: str | Path) -> dict[str, Any]:
 def config_cache_key(name: str, path: str | Path) -> str:
     """Return a cache key that identifies the source file.
 
-    The configuration cache is shared: every process on the host, and every
-    deployment that shares the Redis instance, reads and writes the same
-    entries. A key that names only the kind of configuration would let one
-    file be served in place of another — for example a process that points
-    ``LLM_PROVIDERS_FILE`` at a different providers.yaml would be served the
-    repository's. The key therefore carries an identity of the file it was
-    loaded from.
+    The configuration cache is shared across processes and deployments, so a
+    key naming only the config kind could serve one file in place of another.
     """
     identity = hashlib.sha256(str(Path(path)).encode("utf-8")).hexdigest()[:16]
     return f"{name}:{identity}"
@@ -100,8 +89,7 @@ def config_cache_key(name: str, path: str | Path) -> str:
 
 def cached_config(key: str, loader_fn: Callable[[], T], ttl: int = 300) -> T:
     """Load a config object through the Redis cache with fallback to file."""
-    # Layer violation: schemas should not import from services.
-    # This is intentional - config caching requires services layer knowledge.
+    # Intentional layer dependency: config caching lives in services.
     try:
         from services.config_cache import get_config_cache
 
@@ -114,8 +102,7 @@ def cached_config_with_mtime(
     key: str, loader_fn: Callable[[], T], config_path: Path, ttl: int = 300
 ) -> T:
     """Load a config with automatic invalidation when the source file changes."""
-    # Layer violation: schemas should not import from services.
-    # This is intentional - config caching requires services layer knowledge.
+    # Intentional layer dependency: config caching lives in services.
     try:
         from services.config_cache import get_config_cache
 

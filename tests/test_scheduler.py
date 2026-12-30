@@ -68,8 +68,6 @@ def _make_eligible_for_scheduling(article, db):
 
 
 class TestPublishScheduledArticles:
-    """Tests for publish_scheduled_articles task."""
-
     @patch("extensions.get_redis")
     @patch("services.redis_utils.release_lock")
     def test_lock_prevents_execution(self, mock_release_lock, mock_get_redis, app):

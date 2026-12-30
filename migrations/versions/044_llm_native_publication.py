@@ -114,7 +114,17 @@ def upgrade():
 
 
 def downgrade():
-    for table in ("delivery_attempts", "delivery_intents", "agent_access_config", "agent_credentials", "newsletter_edition_items", "newsletter_editions", "newsletter_delivery_config", "newsletter_occurrences", "newsletter_schedules"):
+    for table in (
+        "delivery_attempts",
+        "delivery_intents",
+        "agent_access_config",
+        "agent_credentials",
+        "newsletter_edition_items",
+        "newsletter_editions",
+        "newsletter_delivery_config",
+        "newsletter_occurrences",
+        "newsletter_schedules",
+    ):
         op.drop_table(table)
     with op.batch_alter_table("newsletter_profiles") as batch:
         batch.drop_column("timezone_name")

@@ -48,11 +48,6 @@ def _make_record(**overrides) -> InstalledUnitRecord:
     return InstalledUnitRecord(**defaults)
 
 
-# ---------------------------------------------------------------------------
-# validate_path
-# ---------------------------------------------------------------------------
-
-
 class TestValidatePath:
     def test_valid_absolute_path(self):
         validate_path(Path("/opt/ainews/bin/python"))
@@ -133,11 +128,6 @@ class TestValidatePath:
             validate_path(Path("./test"), label="config_file")
 
 
-# ---------------------------------------------------------------------------
-# validate_executable
-# ---------------------------------------------------------------------------
-
-
 class TestValidateExecutable:
     def test_none_exec_string(self):
         checks = validate_executable(None, None)
@@ -209,11 +199,6 @@ class TestValidateExecutable:
         assert checks[0]["status"] == "PASS"
 
 
-# ---------------------------------------------------------------------------
-# validate_env_file_permissions
-# ---------------------------------------------------------------------------
-
-
 class TestValidateEnvFilePermissions:
     def test_none_path(self):
         checks = validate_env_file_permissions(None)
@@ -267,7 +252,6 @@ class TestValidateEnvFilePermissions:
         assert perm_check["status"] == "PASS"
 
     def test_env_file_returns_empty_for_missing(self, tmp_path):
-        # Verify function handles non-existent files gracefully
         checks = validate_env_file_permissions(tmp_path / "nonexistent.env")
         assert checks == []
 
@@ -279,11 +263,6 @@ class TestValidateEnvFilePermissions:
         assert len(checks) >= 1
         perm_check = next(c for c in checks if c["name"] == "env_file_perms")
         assert perm_check["status"] == "PASS"
-
-
-# ---------------------------------------------------------------------------
-# detect_conflicts
-# ---------------------------------------------------------------------------
 
 
 class TestDetectConflicts:
@@ -317,11 +296,6 @@ class TestDetectConflicts:
         )
         checks = detect_conflicts(spec, [record])
         assert any(c["status"] == "WARN" for c in checks)
-
-
-# ---------------------------------------------------------------------------
-# validate_unit_spec_comprehensive
-# ---------------------------------------------------------------------------
 
 
 class TestValidateUnitSpecComprehensive:

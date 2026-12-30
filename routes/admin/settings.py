@@ -1,35 +1,24 @@
 """The admin settings panel.
 
-Three things an operator needs to be able to change without opening a text
-editor:
-
-* which provider and model each pipeline stage uses,
-* which providers exist, which are enabled, which is the default, and
-  whether each one actually works,
-* the name the site attributes its summaries to.
-
-The first two are written to the same configuration files the operator CLI
-edits. The third lives in ``topics.yaml`` next to the topic definitions.
-
-The credential a provider uses is never shown, never rendered and never
-carried through this module. The panel shows whether one is configured, and
-the test button uses it without revealing it.
+Edits provider/model roles, providers and credentials, agent identity, topics,
+schedule, review mode, and TTS settings. Credentials are never rendered or
+carried through this module.
 """
 
 from __future__ import annotations
 
-import logging
+import hashlib
 import json
+import logging
+import re
+import secrets
+from datetime import datetime, timezone
 
 from flask import abort, flash, jsonify, redirect, render_template, request, send_file, url_for
-from datetime import datetime, timezone
-import hashlib
-import secrets
-import re
 from sqlalchemy import func
+
 from extensions import db
 from models import NarrationJob, TTSWorkerCredential
-
 from routes.admin import admin_bp, require_auth
 
 logger = logging.getLogger(__name__)
@@ -177,16 +166,35 @@ def tts_job_action(job_id: int):
     if job is None:
         flash("Narration job not found.", "error")
     elif action == "cancel" and job.state in {"pending", "claimed", "encoding"}:
-        job.state = "cancelled"; job.claim_token_hash = None; job.claim_deadline = None
-        db.session.commit(); _audit_tts_action("tts_job_cancel", job.id); flash("Narration job cancelled.", "success")
+        job.state = "cancelled"
+        job.claim_token_hash = None
+        job.claim_deadline = None
+        db.session.commit()
+        _audit_tts_action("tts_job_cancel", job.id)
+        flash("Narration job cancelled.", "success")
     elif action == "retry" and job.state in {"failed", "cancelled"}:
-        job.state = "pending"; job.error_code = None; job.claim_token_hash = None; job.claim_deadline = None; job.attempt_count = 0
-        db.session.commit(); _audit_tts_action("tts_job_retry", job.id); flash("Narration job queued for retry.", "success")
+        job.state = "pending"
+        job.error_code = None
+        job.claim_token_hash = None
+        job.claim_deadline = None
+        job.attempt_count = 0
+        db.session.commit()
+        _audit_tts_action("tts_job_retry", job.id)
+        flash("Narration job queued for retry.", "success")
     elif action == "regenerate" and job.state == "ready" and recipe_still_current(job) and target_still_current(job):
         old_key = job.storage_key
-        job.state = "pending"; job.claim_token_hash = None; job.claim_deadline = None; job.error_code = None
-        job.storage_key = None; job.audio_sha256 = None; job.duration_seconds = None; job.channels = None
-        job.sample_rate = None; job.codec = None; job.byte_size = None; job.ready_at = None
+        job.state = "pending"
+        job.claim_token_hash = None
+        job.claim_deadline = None
+        job.error_code = None
+        job.storage_key = None
+        job.audio_sha256 = None
+        job.duration_seconds = None
+        job.channels = None
+        job.sample_rate = None
+        job.codec = None
+        job.byte_size = None
+        job.ready_at = None
         db.session.commit()
         if old_key:
             from services.tts.storage import get_audio_path
@@ -239,7 +247,8 @@ def tts_backfill():
             job = ensure_narration_job_for_published(target, kind=kind)
             created += int(job is not None)
         except Exception:  # noqa: BLE001 - backfill proceeds for later bounded rows
-            db.session.rollback(); logger.warning("TTS backfill failed for target %s", target.id, exc_info=True)
+            db.session.rollback()
+            logger.warning("TTS backfill failed for target %s", target.id, exc_info=True)
     _audit_tts_action("tts_backfill", 0)
     flash(f"Processed a bounded {kind} batch; {created} eligible narration jobs exist.", "success")
     return redirect(url_for("admin.settings", _anchor="tts"))
@@ -431,7 +440,6 @@ def update_identity():
 @admin_bp.route("/settings/topics", methods=["POST"])
 @require_auth
 def update_topics():
-    """Change the topics that already exist."""
     admin_settings = _services()
 
     submitted = set(request.form.getlist("topic_row"))
@@ -465,7 +473,6 @@ def update_topics():
 @admin_bp.route("/settings/topics/add", methods=["POST"])
 @require_auth
 def add_topic():
-    """Add a topic the site follows."""
     admin_settings = _services()
     try:
         topic_id = admin_settings.add_topic(
@@ -515,7 +522,6 @@ def delete_topic():
 @admin_bp.route("/settings/schedule", methods=["POST"])
 @require_auth
 def update_schedule():
-    """Change how often the pipeline runs."""
     admin_settings = _services()
     values: dict[str, int] = {}
     for name, _label, _low, _high in admin_settings.SCHEDULE_FIELDS:
@@ -542,7 +548,6 @@ def update_schedule():
 @admin_bp.route("/settings/review", methods=["POST"])
 @require_auth
 def update_review():
-    """Change the review behaviour, including auto-review mode."""
     admin_settings = _services()
 
     threshold_raw = request.form.get("auto_publish_threshold", "").strip()

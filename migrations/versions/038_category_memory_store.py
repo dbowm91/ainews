@@ -117,14 +117,20 @@ def upgrade():
                 "CREATE TRIGGER memory_items_fts_ai AFTER INSERT ON memory_items BEGIN INSERT INTO memory_items_fts(rowid,text,owner_category) VALUES (new.id,new.text,new.owner_category); END"
             )
             bind.exec_driver_sql(
-                "CREATE TRIGGER memory_items_fts_ad AFTER DELETE ON memory_items BEGIN INSERT INTO memory_items_fts(memory_items_fts,rowid,text,owner_category) VALUES ('delete',old.id,old.text,old.owner_category); END"
+                "CREATE TRIGGER memory_items_fts_ad AFTER DELETE ON memory_items BEGIN "
+                "INSERT INTO memory_items_fts(memory_items_fts,rowid,text,owner_category) "
+                "VALUES ('delete',old.id,old.text,old.owner_category); END"
             )
             bind.exec_driver_sql(
-                "CREATE TRIGGER memory_items_fts_au AFTER UPDATE ON memory_items BEGIN INSERT INTO memory_items_fts(memory_items_fts,rowid,text,owner_category) VALUES ('delete',old.id,old.text,old.owner_category); INSERT INTO memory_items_fts(rowid,text,owner_category) VALUES (new.id,new.text,new.owner_category); END"
+                "CREATE TRIGGER memory_items_fts_au AFTER UPDATE ON memory_items BEGIN "
+                "INSERT INTO memory_items_fts(memory_items_fts,rowid,text,owner_category) "
+                "VALUES ('delete',old.id,old.text,old.owner_category); "
+                "INSERT INTO memory_items_fts(rowid,text,owner_category) "
+                "VALUES (new.id,new.text,new.owner_category); END"
             )
             bind.exec_driver_sql("INSERT INTO memory_items_fts(memory_items_fts) VALUES ('rebuild')")
         except sa.exc.OperationalError:
-            # FTS5 may not be compiled into SQLite. Search retains a bounded LIKE fallback.
+            # FTS5 may be unavailable; search keeps a bounded LIKE fallback.
             pass
 
 

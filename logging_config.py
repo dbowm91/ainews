@@ -9,13 +9,10 @@ import uuid
 from contextvars import ContextVar
 from datetime import datetime, timezone
 
-# Context variable to store request ID across async contexts
 request_id_var: ContextVar[str] = ContextVar("request_id", default="")
 
-# Slow query threshold in milliseconds
 SLOW_QUERY_THRESHOLD_MS = 500
 
-# Correlation ID for pipeline/lifecycle tracking
 correlation_id_var: ContextVar[str] = ContextVar("correlation_id", default="")
 
 
@@ -55,7 +52,6 @@ class JSONFormatter(logging.Formatter):
             "message": record.getMessage(),
         }
 
-        # Include request ID if available
         request_id = get_request_id()
         if request_id:
             log_data["request_id"] = request_id
@@ -63,7 +59,7 @@ class JSONFormatter(logging.Formatter):
         if record.exc_info:
             log_data["exception"] = self.formatException(record.exc_info)
 
-        # Include any extra fields passed via logger.info("msg", extra={"key": "value"})
+        # Include JSON-serializable fields passed via logger extra.
         for key, value in record.__dict__.items():
             if key not in log_data and key not in (
                 "name",
@@ -89,7 +85,6 @@ class JSONFormatter(logging.Formatter):
                 "message",
             ):
                 try:
-                    # Only include JSON-serializable values
                     json.dumps(value)
                     log_data[key] = value
                 except (TypeError, ValueError):
@@ -111,17 +106,14 @@ class PlainFormatter(logging.Formatter):
 class RequestIDMiddleware:
     """WSGI middleware that assigns a unique request ID to each request.
 
-    The request ID is stored in contextvars for use in logging and
-    is returned in the X-Request-ID response header. The context is
-    properly cleaned up after each request via token reset.
-    Also logs request timing for performance monitoring.
+    Stores it in contextvars for logging, returns it as ``X-Request-ID``,
+    and resets the context after the request.
     """
 
     def __init__(self, app):
         self.app = app
 
     def __call__(self, environ, start_response):
-        # Generate or use existing request ID
         request_id = environ.get("HTTP_X_REQUEST_ID") or uuid.uuid4().hex[:12]
         token = request_id_var.set(request_id)
         request_logger = logging.getLogger("request")
@@ -152,14 +144,11 @@ class RequestIDMiddleware:
 
 
 def setup_logging(app=None, level=logging.INFO, config_name=None):
-    """Configure structured logging for the application.
+    """Configure structured logging and return the root logger.
 
-    Args:
-        app: Flask application instance (optional)
-        level: Logging level (default: INFO)
-        config_name: Configuration name for environment-specific settings
+    When ``app`` is given, its logger is configured and the request ID
+    middleware is installed.
     """
-    # Get the root logger
     root_logger = logging.getLogger()
     root_logger.setLevel(level)
 
@@ -167,13 +156,11 @@ def setup_logging(app=None, level=logging.INFO, config_name=None):
     for handler in root_logger.handlers[:]:
         root_logger.removeHandler(handler)
 
-    # Console handler with configurable formatting
     console_handler = logging.StreamHandler(sys.stdout)
     log_format = os.environ.get("LOG_FORMAT", "json").lower()
     if log_format == "json":
         console_handler.setFormatter(JSONFormatter())
     else:
-        # Plain text format with request ID
         formatter = PlainFormatter(
             fmt="%(asctime)s %(levelname)s %(name)s: %(message)s",
             datefmt="%Y-%m-%dT%H:%M:%S",
@@ -181,7 +168,6 @@ def setup_logging(app=None, level=logging.INFO, config_name=None):
         console_handler.setFormatter(formatter)
     root_logger.addHandler(console_handler)
 
-    # Set specific loggers
     logging.getLogger("werkzeug").setLevel(logging.WARNING)
     logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)
 
@@ -191,23 +177,17 @@ def setup_logging(app=None, level=logging.INFO, config_name=None):
             logging.getLogger("sqlalchemy.engine").setLevel(getattr(logging, db_log_level))
 
     if app:
-        # Configure Flask app logger
         app.logger.handlers = []
         app.logger.addHandler(console_handler)
         app.logger.setLevel(level)
 
-        # Wrap app with request ID middleware
         app.wsgi_app = RequestIDMiddleware(app.wsgi_app)
 
     return root_logger
 
 
 def setup_query_logging(engine):
-    """Set up SQLAlchemy query logging with slow query detection.
-
-    Args:
-        engine: SQLAlchemy engine to attach listeners to
-    """
+    """Attach SQLAlchemy listeners that log slow queries and debug timings."""
     import traceback
 
     query_logger = logging.getLogger("db.query")

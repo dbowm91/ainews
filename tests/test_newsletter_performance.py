@@ -9,10 +9,7 @@ from models import Subscriber
 
 @pytest.mark.timeout(30)
 class TestNewsletterPerformanceEndpoint:
-    """Tests for GET /api/v1/newsletters/performance endpoint."""
-
     def test_returns_performance_metrics(self, app, auth_client):
-        """Returns performance metrics with all required fields."""
         with app.app_context():
             from extensions import db
             from models import Newsletter, Source
@@ -86,7 +83,6 @@ class TestNewsletterPerformanceEndpoint:
             assert data["subscriber_counts"]["active"]["main"] == 1
 
     def test_defaults_to_30_days(self, app, auth_client):
-        """Uses 30 days as default when no days param provided."""
         with app.app_context():
             resp = auth_client.get("/api/v1/newsletters/performance")
             assert resp.status_code == 200
@@ -94,7 +90,6 @@ class TestNewsletterPerformanceEndpoint:
             assert data["period_days"] == 30
 
     def test_caps_at_365_days(self, app, auth_client):
-        """Caps lookback period at 365 days."""
         with app.app_context():
             resp = auth_client.get("/api/v1/newsletters/performance?days=999")
             assert resp.status_code == 200
@@ -102,7 +97,6 @@ class TestNewsletterPerformanceEndpoint:
             assert data["period_days"] == 365
 
     def test_minimum_1_day(self, app, auth_client):
-        """Uses minimum of 1 day when days=0 or negative."""
         with app.app_context():
             resp = auth_client.get("/api/v1/newsletters/performance?days=0")
             assert resp.status_code == 200
@@ -110,14 +104,12 @@ class TestNewsletterPerformanceEndpoint:
             assert data["period_days"] == 1
 
     def test_requires_auth(self, app):
-        """Returns 401 without authentication."""
         with app.app_context():
             with app.test_client() as client:
                 resp = client.get("/api/v1/newsletters/performance")
                 assert resp.status_code == 401
 
     def test_empty_data_returns_zeros(self, app, auth_client):
-        """Returns zero counts when no data exists."""
         with app.app_context():
             resp = auth_client.get("/api/v1/newsletters/performance?days=7")
             assert resp.status_code == 200
@@ -130,7 +122,6 @@ class TestNewsletterPerformanceEndpoint:
             assert data["top_clicked_articles"] == []
 
     def test_tracks_failed_newsletters(self, app, auth_client):
-        """Correctly counts newsletters with error messages as failed."""
         with app.app_context():
             from extensions import db
             from models import Newsletter
@@ -152,7 +143,6 @@ class TestNewsletterPerformanceEndpoint:
             assert data["summary"]["failed_count"] == 1
 
     def test_click_through_by_type(self, app, auth_client):
-        """Groups click data by newsletter type."""
         with app.app_context():
             from extensions import db
             from models import Newsletter, Source
@@ -209,7 +199,6 @@ class TestNewsletterPerformanceEndpoint:
             assert data["by_newsletter_type"]["security"]["clicks"] == 10
 
     def test_subscriber_counts_by_type(self, app, auth_client):
-        """Groups subscriber counts by newsletter type."""
         with app.app_context():
             from extensions import db
 

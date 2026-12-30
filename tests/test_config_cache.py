@@ -29,7 +29,6 @@ class TestSerialize:
         assert result == data
 
     def test_pydantic_model_roundtrip(self):
-        """Pydantic models from schemas.* can be serialized and deserialized."""
         from schemas.llm import OpenAIConfig
 
         model = OpenAIConfig(model="gpt-4", api_key="test-key")
@@ -40,7 +39,6 @@ class TestSerialize:
         assert result.api_key == "test-key"
 
     def test_pydantic_list_roundtrip(self):
-        """Lists of Pydantic models from schemas.* can roundtrip."""
         from schemas.llm import OpenAIConfig
 
         models = [
@@ -145,7 +143,6 @@ class TestConfigCache:
 
 class TestStalenessDetection:
     def test_invalidate_if_stale_skips_when_mtime_unchanged(self, mock_redis):
-        """When cached mtime equals current file mtime, no invalidation occurs."""
         with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False) as f:
             f.write("key: value\n")
             f.flush()
@@ -160,7 +157,6 @@ class TestStalenessDetection:
             os.unlink(config_path)
 
     def test_invalidate_if_stale_invalidates_when_file_changed(self, mock_redis):
-        """When file mtime is newer than cached mtime, cache entry is invalidated."""
         with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False) as f:
             f.write("key: value\n")
             f.flush()
@@ -177,7 +173,6 @@ class TestStalenessDetection:
             os.unlink(config_path)
 
     def test_invalidate_if_stale_noops_when_no_cached_mtime(self, mock_redis):
-        """When there's no cached mtime (first load), no invalidation happens."""
         with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False) as f:
             f.write("key: value\n")
             f.flush()
@@ -191,14 +186,12 @@ class TestStalenessDetection:
             os.unlink(config_path)
 
     def test_invalidate_if_stale_noops_when_file_missing(self, mock_redis):
-        """When the config file doesn't exist, no invalidation happens."""
         mock_redis.get = MagicMock(return_value=b"12345.0")
         cache = ConfigCache(mock_redis, prefix="test")
         cache.invalidate_if_stale("myconfig", "/nonexistent/path.yaml")
         mock_redis.delete.assert_not_called()
 
     def test_record_mtime_stores_mtime(self, mock_redis):
-        """_record_mtime should store the file's mtime in Redis."""
         with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False) as f:
             f.write("key: value\n")
             f.flush()
@@ -215,17 +208,14 @@ class TestStalenessDetection:
             os.unlink(config_path)
 
     def test_record_mtime_noops_when_file_missing(self, mock_redis):
-        """_record_mtime should not store anything if the file doesn't exist."""
         mock_redis.setex = MagicMock()
         cache = ConfigCache(mock_redis, prefix="test")
         cache._record_mtime("myconfig", "/nonexistent/path.yaml")
         mock_redis.setex.assert_not_called()
 
     def test_graceful_on_redis_error_in_staleness_check(self, mock_redis):
-        """Redis errors during staleness check should not raise."""
         mock_redis.get = MagicMock(side_effect=redis.exceptions.ConnectionError("down"))
         cache = ConfigCache(mock_redis, prefix="test")
-        # Should not raise
         cache.invalidate_if_stale("myconfig", "/dev/null")
 
 
@@ -272,7 +262,6 @@ sources:
             os.unlink(config_path)
 
     def test_load_sources_returns_empty_for_missing_file(self):
-        """load_sources should return empty list when file doesn't exist."""
         from services import config_cache
         from tests.mock_redis import MockRedis
 

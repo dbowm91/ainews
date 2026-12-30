@@ -472,7 +472,7 @@ class TestCssVariables:
     def test_variable_order(self) -> None:
         result = translate_theme(_parse_fixture(CATPPUCCIN_MOCHA))
         css = to_css_variables(result.theme)
-        lines = [l.strip() for l in css.strip().split("\n") if l.strip().startswith("--")]
+        lines = [line.strip() for line in css.strip().split("\n") if line.strip().startswith("--")]
         assert lines[0] == "--bg-primary: #11111b;"
         assert lines[1] == "--bg-secondary: #181825;"
         assert lines[2] == "--bg-tertiary: #1e1e2e;"

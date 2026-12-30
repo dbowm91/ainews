@@ -365,7 +365,6 @@ def register_commands(  # noqa: C901
         values = _collect_fields_interactive(adapter, out)
         values["type"] = provider_type
 
-        endpoint = adapter.normalize_endpoint(values)
         definition = adapter.build_definition(values)
 
         if skip_probe:

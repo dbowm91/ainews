@@ -1,8 +1,4 @@
-"""Source intelligence service for performance metrics and recommendations.
-
-Provides aggregation over configurable time windows for source-level operational
-intelligence: signal quality, noise levels, health state, and recommendations.
-"""
+"""Source-level performance aggregation and operational recommendations."""
 
 from __future__ import annotations
 
@@ -59,15 +55,7 @@ def get_source_performance(
     days: int = 7,
     limit: Optional[int] = None,
 ) -> list[SourcePerformance]:
-    """Get performance metrics for all sources within the time window.
-
-    Args:
-        days: Number of days to look back
-        limit: Optional limit on number of sources returned
-
-    Returns:
-        List of SourcePerformance objects sorted by articles_created desc
-    """
+    """Return per-source metrics for the past days, most active first."""
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
 
     query = Source.query.order_by(Source.name.asc())
@@ -173,14 +161,7 @@ def get_source_performance(
 
 
 def get_topic_coverage(days: int = 7) -> dict:
-    """Get topic coverage distribution across all sources.
-
-    Args:
-        days: Number of days to look back
-
-    Returns:
-        Dict with topic counts, source counts per topic, and top sources per topic
-    """
+    """Return topic coverage counts, average impact and top sources for the window."""
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
 
     articles = (
@@ -228,14 +209,7 @@ def get_topic_coverage(days: int = 7) -> dict:
 
 
 def get_source_recommendations(days: int = 30) -> list[SourceRecommendation]:
-    """Get actionable recommendations for sources based on performance patterns.
-
-    Args:
-        days: Number of days to look back
-
-    Returns:
-        List of SourceRecommendation objects sorted by severity
-    """
+    """Return source recommendations ordered by severity."""
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
 
     sources = Source.query.all()

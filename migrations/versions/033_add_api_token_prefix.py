@@ -11,7 +11,6 @@ depends_on = None
 def upgrade():
     op.add_column('api_tokens', sa.Column('token_prefix', sa.String(length=16), nullable=True))
 
-    # Set existing rows' token_prefix to first 16 chars of token_hash
     op.execute("""
         UPDATE api_tokens
         SET token_prefix = SUBSTR(token_hash, 1, 16)

@@ -206,11 +206,8 @@ def _candidate_ids(  # noqa: C901 - bounded candidate generation keeps scope and
         scoped_sql = " OR ".join(scope_terms) or "0"
         ranked_matches: dict[int, float] = {}
         try:
-            # SAVEPOINT (not a full rollback): the FTS virtual table may
-            # not exist, and recovering must not discard the caller's
-            # uncommitted work (e.g. an in-flight article on the edit
-            # path). Rolling back only to the savepoint keeps the outer
-            # transaction — and its pending writes — intact.
+            # SAVEPOINT, not a full rollback: the FTS table may be missing and
+            # a full rollback would discard the caller's uncommitted work.
             with db.session.begin_nested():
                 for fts_query in fts_queries:
                     remaining = candidate_cap - len(ranked_matches)
@@ -320,13 +317,11 @@ def memory_search(  # noqa: C901 - bounded filtering, ranking and diversity are 
         return []
     ids = [item_id for item_id, _ in pairs]
     items = db.session.execute(select(MemoryItem).where(MemoryItem.id.in_(ids))).scalars().all()
-    shared_by_id = dict(pairs)
     query_tokens = set(tokenize(query))
     now = datetime.now(timezone.utc)
     from schemas.pipeline import load_pipeline_config
 
     memory_config = load_pipeline_config().memory
-    high_review_cutoff = _high_review_cutoff(now, memory_config.high_review_grace_days)
     evidence_rows = db.session.execute(
         select(MemoryEvidence.memory_id, MemoryEvidence.source_article_id, MemoryEvidence.source_url).where(
             MemoryEvidence.memory_id.in_(ids), MemoryEvidence.source_article_id.is_not(None)

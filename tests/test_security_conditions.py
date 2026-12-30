@@ -1,4 +1,4 @@
-"""Tests for AST-based condition evaluation (W1.3/W1.4)."""
+"""Tests for AST-based condition evaluation."""
 import pytest
 
 from services.subagent import _evaluate_condition
@@ -210,8 +210,6 @@ class TestEvaluateConditionEdgeCases:
 
 
 class TestEvaluateConditionSpecialValues:
-    """Test special Python values."""
-
     def test_true_literal(self):
         context = {"flag": True}
         assert _evaluate_condition("results.flag == True", context) is True

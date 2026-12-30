@@ -1,9 +1,4 @@
-"""Structured logging helpers for pipeline and article operations.
-
-Wrappers for standard logging with consistent structured context for
-pipeline stages, article processing, and admin actions. Also provides
-OpenTelemetry tracing integration for distributed tracing.
-"""
+"""Structured logging and OpenTelemetry tracing helpers."""
 
 import json
 import logging
@@ -59,10 +54,7 @@ def _setup_opentelemetry():
 
 
 def get_tracer(name: str = __name__) -> Optional[Tracer]:
-    """Get or create an OpenTelemetry tracer.
-
-    Returns None if OpenTelemetry is not available.
-    """
+    """Return an OpenTelemetry tracer, or None when OpenTelemetry is unavailable."""
     global _tracer
     if not _OTEL_AVAILABLE:
         return None
@@ -90,16 +82,7 @@ def log_pipeline_event(
     level: str = "info",
     **extra: Any,
 ) -> None:
-    """Log a pipeline event with structured context.
-
-    Args:
-        stage: Pipeline stage name (crawl, select, research, write, edit)
-        event: Event description
-        article_id: Optional article ID
-        run_id: Optional pipeline run ID
-        level: Log level (debug, info, warning, error)
-        **extra: Additional context fields
-    """
+    """Log a pipeline event with structured context fields."""
     ctx: dict[str, Any] = {"stage": stage, "event": event}
     if article_id is not None:
         ctx["article_id"] = article_id
@@ -117,14 +100,7 @@ def log_article_event(
     level: str = "info",
     **extra: Any,
 ) -> None:
-    """Log an article-related event with structured context.
-
-    Args:
-        article_id: Article ID
-        event: Event description
-        level: Log level
-        **extra: Additional context fields
-    """
+    """Log an article event with structured context fields."""
     ctx = {"article_id": article_id, "event": event}
     ctx.update(extra)
 
@@ -138,15 +114,9 @@ def log_admin_event(
     target: Optional[str] = None,
     **extra: Any,
 ) -> None:
-    """Log an admin event with structured context.
+    """Log an admin action with structured context.
 
-    For audit-grade logging with persistence, use services.audit.log_admin_action.
-
-    Args:
-        action: Action performed
-        user: User performing the action
-        target: Optional target of the action
-        **extra: Additional context fields
+    For persisted audit logging, use services.audit.log_admin_action.
     """
     ctx = {"action": action, "user": user}
     if target:
@@ -196,13 +166,7 @@ def get_pipeline_logger(
     base_logger: Optional[logging.Logger] = None,
     task_id: Optional[str] = None,
 ) -> PipelineLogger:
-    """Get a structured logger for a pipeline stage.
-
-    Args:
-        stage: Pipeline stage name
-        base_logger: Optional base logger to wrap
-        task_id: Optional Celery task ID for request tracing
-    """
+    """Return a structured logger bound to a pipeline stage."""
     return PipelineLogger(stage, base_logger, task_id=task_id)
 
 
@@ -228,12 +192,7 @@ def task_request_id_context(request_id: str):
 
 @contextmanager
 def log_duration(operation: str, **extra: Any):
-    """Context manager that logs the duration of an operation.
-
-    Usage:
-        with log_duration("fetch_articles", source="hn"):
-            articles = fetch_from_source()
-    """
+    """Log the duration of the wrapped block."""
     start = time.monotonic()
     try:
         yield
@@ -249,20 +208,7 @@ def log_duration(operation: str, **extra: Any):
 
 @contextmanager
 def traced_llm_call(provider: str, model: str, stage: str):
-    """Context manager for tracing LLM calls.
-
-    Creates an OpenTelemetry span for an LLM provider call if tracing
-    is available. Works as a no-op when OpenTelemetry is not installed.
-
-    Args:
-        provider: LLM provider name (e.g., "ollama", "openai")
-        model: Model name being used
-        stage: Pipeline stage (selector, researcher, writer, editor)
-
-    Usage:
-        with traced_llm_call("ollama", "qwen3:8b", "selector"):
-            result = provider.chat_structured(...)
-    """
+    """Trace an LLM call as an OpenTelemetry span; no-op without OpenTelemetry."""
     tracer = get_tracer()
     if tracer is None:
         yield
@@ -277,16 +223,7 @@ def traced_llm_call(provider: str, model: str, stage: str):
 
 @contextmanager
 def traced_stage(stage: str, operation: str = "execute"):
-    """Context manager for tracing pipeline stage execution.
-
-    Args:
-        stage: Pipeline stage name
-        operation: Operation being performed within the stage
-
-    Usage:
-        with traced_stage("selector", "evaluate_article"):
-            result = work_fn(article, provider, model, max_tokens)
-    """
+    """Trace a pipeline stage operation as an OpenTelemetry span."""
     tracer = get_tracer()
     if tracer is None:
         yield

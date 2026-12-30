@@ -1,18 +1,7 @@
 """Halloy theme system.
 
-Public API for parsing, translating, packaging, and delivering Halloy-compatible
-IRC client themes as ainews themes.
-
-Architecture:
-
-- ``colors`` — pure hex color math (WCAG contrast, HSL adjustment, compositing)
-- ``errors`` — exception classes and ``ThemeDiagnostic`` structured warnings
-- ``models`` — Pydantic schemas and dataclasses for parsed/translated themes
-- ``halloy`` — bounded-file TOML parser and identifier normalization
-- ``translate`` — Halloy → AinewsTheme translation and CSS serialization
-- ``manifest`` — packaged-theme metadata schema
-- ``registry`` — startup-built immutable registry with bundled/external discovery
-- ``emergency`` — code-defined fallback theme independent of TOML resources
+Parse, translate, package, and deliver Halloy-compatible IRC client themes as
+ainews themes. See docs/halloy-theme-contract.md for the full contract.
 """
 
 from __future__ import annotations
@@ -37,6 +26,7 @@ from services.themes.loader import (
     build_app_registry,
     build_settings_from_config,
     get_app_registry,
+    get_diagnostics,
     load_bundle_from_resources,
     load_bundled_manifest,
 )

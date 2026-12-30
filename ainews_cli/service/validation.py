@@ -10,10 +10,6 @@ from ainews_cli.service.models import (
     ServiceUnitSpec,
 )
 
-# ---------------------------------------------------------------------------
-# Path validation constants
-# ---------------------------------------------------------------------------
-
 _UNSAFE_PATH_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 _RELATIVE_COMPONENTS = {"..", ".", ""}
 _MAX_PATH_LENGTH = 4096
@@ -28,25 +24,11 @@ class PathValidationError(Exception):
         self.reason = reason
 
 
-# ---------------------------------------------------------------------------
-# Path validation functions
-# ---------------------------------------------------------------------------
-
-
 def validate_path(path: Path, *, label: str = "path") -> None:
     """Validate a path is safe for use in service unit files.
 
-    Rejects:
-    - Empty paths
-    - Root (/) or home directory
-    - Paths with unresolved variables (${...}) or tildes (~)
-    - Relative paths
-    - Paths containing control characters or newlines
-    - Paths exceeding maximum length
-    - Symlinks (for install targets)
-
-    Raises:
-        PathValidationError if path is unsafe.
+    Raises ``PathValidationError`` for empty, root, home, relative, overlong,
+    control-character, or unresolved-variable paths.
     """
     s = str(path)
 
@@ -77,10 +59,7 @@ def validate_path(path: Path, *, label: str = "path") -> None:
 
 
 def validate_executable(path: Path | None, exec_str: str | None) -> list[dict[str, str]]:
-    """Validate that an executable exists and is accessible.
-
-    Returns a list of check results.
-    """
+    """Return check results for an executable's existence and accessibility."""
     checks: list[dict[str, str]] = []
 
     if not exec_str:
@@ -91,7 +70,6 @@ def validate_executable(path: Path | None, exec_str: str | None) -> list[dict[st
         })
         return checks
 
-    # Extract the binary path from the exec string (first token)
     parts = exec_str.split()
     if not parts:
         checks.append({
@@ -103,7 +81,7 @@ def validate_executable(path: Path | None, exec_str: str | None) -> list[dict[st
 
     binary = parts[0]
 
-    # Skip validation for paths with arguments or complex expressions
+    # Bare command names resolve via PATH; only explicit paths are checked.
     if binary.startswith("/") or binary.startswith("./"):
         binary_path = Path(binary)
         if binary_path.exists():
@@ -126,7 +104,6 @@ def validate_executable(path: Path | None, exec_str: str | None) -> list[dict[st
                 "message": f"Executable not found: {binary}",
             })
     else:
-        # For commands in PATH (like "ainews"), just check it's not empty
         checks.append({
             "name": "exec_exists",
             "status": "PASS",
@@ -152,7 +129,6 @@ def validate_env_file_permissions(env_path: Path | None) -> list[dict[str, str]]
         uid = stat.st_uid
         gid = stat.st_gid
 
-        # Check permissions are not world-readable
         if int(mode[2]) > 0:  # Others have any permission
             checks.append({
                 "name": "env_file_perms",
@@ -194,15 +170,11 @@ def detect_conflicts(
     spec: ServiceUnitSpec,
     installed_units: list[InstalledUnitRecord],
 ) -> list[dict[str, str]]:
-    """Detect conflicts with existing installed units.
-
-    Returns a list of check results.
-    """
+    """Return check results for conflicts with existing installed units."""
     checks: list[dict[str, str]] = []
 
     for existing in installed_units:
         if existing.unit_name == spec.name:
-            # Same unit name - check if it's a different path
             if existing.install_path != spec.name + ".service":
                 checks.append({
                     "name": f"conflict:{spec.name}",
@@ -220,7 +192,6 @@ def detect_conflicts(
                 })
             break
 
-    # Check for name collisions with system units
     systemd_paths = ["/etc/systemd/system", "/usr/lib/systemd/system"]
     for systemd_path in systemd_paths:
         unit_file = Path(systemd_path) / f"{spec.name}.service"
@@ -242,13 +213,9 @@ def validate_unit_spec_comprehensive(
     check_env_perms: bool = True,
     check_conflicts: bool = True,
 ) -> list[dict[str, str]]:
-    """Run comprehensive validation on a unit specification.
-
-    Combines all validation checks into a single call.
-    """
+    """Return combined validation results for a unit specification."""
     checks: list[dict[str, str]] = []
 
-    # Basic spec validation
     if not spec.exec_start:
         checks.append({
             "name": "exec_start",
@@ -262,7 +229,6 @@ def validate_unit_spec_comprehensive(
             "message": f"ExecStart: {spec.exec_start}",
         })
 
-    # Secret detection
     secret_patterns = ["password=", "secret=", "token=", "key=", "credential="]
     lower_cmd = (spec.exec_start or "").lower()
     for pattern in secret_patterns:
@@ -280,21 +246,17 @@ def validate_unit_spec_comprehensive(
             "message": "No secrets detected in command line",
         })
 
-    # Executable existence checks
     if check_executables:
         checks.extend(validate_executable(None, spec.exec_start))
         if spec.exec_stop:
             checks.extend(validate_executable(None, spec.exec_stop))
 
-    # Environment file permissions
     if check_env_perms and spec.environment_file:
         checks.extend(validate_env_file_permissions(spec.environment_file))
 
-    # Conflict detection
     if check_conflicts:
         checks.extend(detect_conflicts(spec, installed_units))
 
-    # Hardening checks
     if spec.no_new_privileges:
         checks.append({
             "name": "hardening_nonewprivileges",
@@ -329,7 +291,6 @@ def validate_unit_spec_comprehensive(
             "message": "ProtectHome=true",
         })
 
-    # Root user check
     user = spec.user
     if user in ("root", ""):
         checks.append({

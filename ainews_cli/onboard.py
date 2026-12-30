@@ -35,11 +35,6 @@ ONBOARDING_SCHEMA_VERSION = 1
 ONBOARDING_STATE_FILE = "onboarding-state.json"
 
 
-# ---------------------------------------------------------------------------
-# Stage enum
-# ---------------------------------------------------------------------------
-
-
 class OnboardingStage(str, enum.Enum):
     RESOLVE_PATHS = "resolve_paths"
     SELECT_DEPLOYMENT_PROFILE = "select_deployment_profile"
@@ -57,11 +52,6 @@ class OnboardingStage(str, enum.Enum):
     START_SERVICES = "optionally_start"
     VERIFY_HEALTH = "verify_health"
     WRITE_RECORD = "write_completion_record"
-
-
-# ---------------------------------------------------------------------------
-# Stage metadata
-# ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -176,11 +166,6 @@ _STAGE_INFO: dict[OnboardingStage, StageInfo] = {
 }
 
 
-# ---------------------------------------------------------------------------
-# Onboarding state
-# ---------------------------------------------------------------------------
-
-
 @dataclass
 class OnboardingState:
     schema_version: int = ONBOARDING_SCHEMA_VERSION
@@ -243,11 +228,6 @@ class OnboardingState:
         )
 
 
-# ---------------------------------------------------------------------------
-# Stage execution result
-# ---------------------------------------------------------------------------
-
-
 @dataclass
 class StageResult:
     stage: str
@@ -267,11 +247,6 @@ class StageResult:
         if self.error_code:
             d["error_code"] = self.error_code
         return d
-
-
-# ---------------------------------------------------------------------------
-# OnboardingService
-# ---------------------------------------------------------------------------
 
 
 class OnboardingService:
@@ -307,10 +282,6 @@ class OnboardingService:
             OnboardingStage.VERIFY_HEALTH: self._stage_verify_health,
             OnboardingStage.WRITE_RECORD: self._stage_write_record,
         }
-
-    # ------------------------------------------------------------------
-    # State persistence
-    # ------------------------------------------------------------------
 
     def _state_path(self) -> Path:
         return self._config_dir / ONBOARDING_STATE_FILE
@@ -389,10 +360,6 @@ class OnboardingService:
             if stage.value not in self._state.completed_stages:
                 return stage
         return None
-
-    # ------------------------------------------------------------------
-    # Stage execution
-    # ------------------------------------------------------------------
 
     def run_stage(
         self,
@@ -489,10 +456,6 @@ class OnboardingService:
                 break
 
         return results
-
-    # ------------------------------------------------------------------
-    # Stage implementations
-    # ------------------------------------------------------------------
 
     def _stage_resolve_paths(
         self, inputs: dict[str, Any], *, dry_run: bool, non_interactive: bool
@@ -686,16 +649,19 @@ class OnboardingService:
         self._state.provider_type = provider_type
         self._state.provider_id = provider_id
 
+        provider_config: dict[str, Any] = {
+            "base_url": base_url,
+            "default_model": default_model,
+        }
+        if api_key_env:
+            provider_config["api_key_env"] = api_key_env
         self._staged_providers = {
             "default_provider": provider_id,
             "providers": {
                 provider_id: {
                     "type": provider_type,
                     "enabled": True,
-                    "config": {
-                        "base_url": base_url,
-                        "default_model": default_model,
-                    },
+                    "config": provider_config,
                 }
             },
         }
@@ -833,7 +799,6 @@ class OnboardingService:
         try:
             from ainews_config.validation import validate_cross_file
 
-            # Convert staged_providers from dict-of-dicts to list-of-dicts format
             providers_dict = self._staged_providers or {}
             providers_list = []
             raw_providers = providers_dict.get("providers", {})

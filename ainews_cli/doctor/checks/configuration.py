@@ -94,7 +94,6 @@ def _check_config_validation(
         }
         result = validate_cross_file(validation_input)
         error_msgs = [e.message for e in result.errors if e.severity == "error"]
-        warning_msgs = [e.message for e in result.errors if e.severity == "warning"]
 
         if production and not result.is_valid:
             checks.append(check_fail(

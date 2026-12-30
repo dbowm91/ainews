@@ -73,7 +73,7 @@ class APIConfig(BaseModel):
     request_timeout: int = 15
     user_agent: str = "AINewsBot/1.0"
     api_key: Optional[str] = None
-    auth_header: Optional[str] = None  # Header name; only Bearer auth supported (value always 'Bearer {api_key}')
+    auth_header: Optional[str] = None  # Header name; value is always "Bearer {api_key}".
 
 
 class ListingConfig(BaseModel):

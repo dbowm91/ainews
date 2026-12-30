@@ -1,9 +1,4 @@
-"""Read-only deduplication candidate service.
-
-Finds potential duplicate articles by URL or title normalization.
-This is a read-only service wrapper around the existing dedup logic used
-during extraction - it does NOT mutate or create any records.
-"""
+"""Read-only lookup of potential duplicate articles by normalized URL or title."""
 
 from __future__ import annotations
 
@@ -24,18 +19,10 @@ def find_dedupe_candidates(
     url: Optional[str] = None,
     limit: int = 10,
 ) -> list[dict]:
-    """Find articles that may be duplicates of the given title/url.
+    """Return up to limit candidate duplicates; never mutates records.
 
-    Checks normalized URL first, then normalized title.
-    Returns read-only candidate info - no mutation occurs.
-
-    Args:
-        title: Article title to check.
-        url: Optional article URL to check.
-        limit: Maximum number of candidates to return (default 10).
-
-    Returns:
-        List of dicts with id, title, url, pipeline_status, created_at.
+    Checks normalized URL first, then normalized title. Results carry id,
+    title, url, pipeline_status and created_at.
     """
     candidates: list[dict] = []
     seen_ids: set[int] = set()

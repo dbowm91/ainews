@@ -153,8 +153,6 @@ def _setup_ollama_provider_files(tmp_path: Path, base_url: str) -> None:
 
 
 class TestProviderIntegration:
-    """Provider management tests using local fake HTTP servers."""
-
     def test_generic_probe_success(self, tmp_path):
         server, base_url = _start_fake_server(200, {"object": "list", "data": []})
         try:

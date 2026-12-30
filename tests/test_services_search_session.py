@@ -22,7 +22,6 @@ def _make_response(is_redirect=True, location="http://safe.example.com/next"):
 
 
 def _make_request():
-    """Create a mock PreparedRequest."""
     return MagicMock(spec=requests.PreparedRequest)
 
 
@@ -71,7 +70,7 @@ class TestSSRFSafeRedirectHandlerTooManyRedirects:
         handler._redirect_count = 29
         req = _make_request()
         resp = _make_response(is_redirect=True, location="http://safe.example.com/next")
-        with patch("services.search.session.validate_url_safe") as mock_validate:
+        with patch("services.search.session.validate_url_safe"):
             result = handler(req, resp)
             assert result is not None
 

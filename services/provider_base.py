@@ -105,7 +105,6 @@ class ProviderManager:
         config = config_loader()
         default_id = default_provider or config.default_provider
 
-        # Try default provider first
         for pdef in config.providers:
             if pdef.id == default_id and pdef.enabled:
                 try:
@@ -115,7 +114,6 @@ class ProviderManager:
                         "Default %s provider %s failed: %s", self.category, pdef.id, e,
                     )
 
-        # Fallback: first enabled provider
         for pdef in config.providers:
             if not pdef.enabled:
                 continue

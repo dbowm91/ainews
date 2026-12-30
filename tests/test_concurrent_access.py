@@ -11,10 +11,7 @@ from services.metrics import get_metrics, reset_metrics
 
 
 class TestConfigCacheConcurrency:
-    """Test ConfigCache thread safety under concurrent access."""
-
     def test_concurrent_get_and_invalidate(self):
-        """Multiple threads calling get and invalidate concurrently."""
         mock_redis = MagicMock()
         mock_redis.get.side_effect = redis.exceptions.RedisError("simulate miss")
         cache = ConfigCache(redis_client=mock_redis, prefix="test:")
@@ -39,7 +36,6 @@ class TestConfigCacheConcurrency:
         assert not errors, f"Errors occurred: {errors}"
 
     def test_concurrent_reads(self, mock_redis):
-        """Multiple threads reading from cache should not corrupt data."""
         cache = ConfigCache(mock_redis, prefix="test")
         cache._memory["test:key"] = (time.monotonic() + 300, {"value": 42})
 
@@ -65,7 +61,6 @@ class TestConfigCacheConcurrency:
         assert all(r == {"value": 42} for r in results)
 
     def test_concurrent_writes(self):
-        """Multiple threads writing to cache should not corrupt data."""
         from tests.mock_redis import MockRedis
 
         cache = ConfigCache(MockRedis(), prefix="test")
@@ -91,7 +86,6 @@ class TestConfigCacheConcurrency:
         assert len(written) == 250
 
     def test_concurrent_invalidate(self, mock_redis):
-        """Concurrent invalidate calls should not raise."""
         cache = ConfigCache(mock_redis, prefix="test")
         cache._memory["test:a"] = (time.monotonic() + 300, "a")
         cache._memory["test:b"] = (time.monotonic() + 300, "b")
@@ -114,7 +108,6 @@ class TestConfigCacheConcurrency:
         assert not errors, f"Errors during concurrent invalidate: {errors}"
 
     def test_redis_failure_does_not_corrupt_memory(self, mock_redis):
-        """Redis failures should not corrupt the in-memory cache."""
         mock_redis.get = MagicMock(side_effect=redis.exceptions.ConnectionError("down"))
         cache = ConfigCache(mock_redis, prefix="test")
 
@@ -140,10 +133,7 @@ class TestConfigCacheConcurrency:
 
 
 class TestMetricsSingletonConcurrency:
-    """Test metrics singleton uniqueness under concurrent access."""
-
     def test_concurrent_get_metrics(self):
-        """Multiple threads calling get_metrics simultaneously."""
         errors = []
 
         def worker():
@@ -163,7 +153,6 @@ class TestMetricsSingletonConcurrency:
         assert not errors, f"Errors occurred: {errors}"
 
     def test_singleton_uniqueness(self):
-        """Multiple threads calling get_metrics() should get the same instance."""
         reset_metrics()
         instances = []
         errors = []
@@ -185,7 +174,6 @@ class TestMetricsSingletonConcurrency:
         assert len(set(instances)) == 1, "Multiple metrics instances created"
 
     def test_concurrent_counter_increments(self):
-        """Concurrent counter increments should not lose updates."""
         reset_metrics()
         m = get_metrics()
         errors = []
@@ -208,7 +196,6 @@ class TestMetricsSingletonConcurrency:
         assert metrics["counters"]["test_counter"] == 10000
 
     def test_concurrent_gauge_sets(self):
-        """Concurrent gauge sets should not corrupt state."""
         reset_metrics()
         m = get_metrics()
         errors = []
@@ -232,7 +219,6 @@ class TestMetricsSingletonConcurrency:
         assert isinstance(metrics["gauges"]["test_gauge"], float)
 
     def test_concurrent_histogram_observations(self):
-        """Concurrent histogram observations should not lose data."""
         reset_metrics()
         m = get_metrics()
         errors = []
@@ -255,7 +241,6 @@ class TestMetricsSingletonConcurrency:
         assert metrics["histograms"]["test_hist"]["count"] == 1000
 
     def test_concurrent_prometheus_export(self):
-        """Concurrent Prometheus exports should not raise."""
         reset_metrics()
         m = get_metrics()
         m.counter_inc("export_test")

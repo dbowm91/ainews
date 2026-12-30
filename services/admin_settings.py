@@ -1,19 +1,9 @@
-"""Read and write the operator configuration from the admin panel.
-
-The three files this service edits -- ``providers.yaml``, ``pipeline.yaml``
-and ``topics.yaml`` -- are the same files the operator CLI edits. They are
-read and written in the shape the application reads them in, which for
-``providers.yaml`` is a *list* of provider definitions.
-
-That shape matters. The CLI normalises the list into a mapping keyed by
-provider id when it loads the file, and writes the mapping back out again.
-The application, on the other hand, reads a list. A ``providers.yaml``
-written by the CLI is therefore a file the application cannot load. This
-service reads and writes the list shape directly so that the admin panel
-and the application always agree, whichever tool made the change.
+"""Read and write operator configuration from the admin panel.
 
 Writes go through the configuration transaction engine, so every change is
-validated, backed up and reversible.
+validated, backed up and reversible. providers.yaml is read and written as a
+*list* of provider definitions because the application loads a list, while
+the CLI normalises it to a mapping keyed by provider id.
 """
 
 from __future__ import annotations
@@ -31,8 +21,7 @@ logger = logging.getLogger(__name__)
 # The pipeline roles an operator can point at a different provider or model.
 PIPELINE_ROLES = ("selector", "researcher", "writer", "editor")
 
-# The provider types that speak the OpenAI HTTP API and can therefore serve
-# a local inference endpoint as well as a hosted one.
+# Provider types that can serve a local or hosted endpoint.
 API_PROVIDER_TYPES = ("openai", "anthropic", "gemini", "ollama")
 
 
@@ -44,10 +33,8 @@ class SettingsError(Exception):
 class ProviderView:
     """A provider as the admin panel shows it.
 
-    The credential is never carried in this view. ``api_key_ref`` contains
-    only an environment-variable reference such as ``${OPENAI_API_KEY}``;
-    literal credentials are omitted. ``has_api_key`` reports whether one is
-    configured without exposing it.
+    api_key_ref holds only an environment-variable reference; literal
+    credentials are omitted. has_api_key reports one without exposing it.
     """
 
     id: str
@@ -64,9 +51,8 @@ class ProviderView:
     retry_attempts: int
     retry_base_delay_seconds: float
     retry_max_delay_seconds: float
-    # Custom request headers the provider declares. They are resolved from the
-    # environment when the provider is tested, because a gateway may require
-    # a routing header and reject a request without it. The values are never
+    # Custom headers the provider declares, resolved from the environment
+    # when tested because a gateway may require them; values are never
     # rendered on the page.
     headers: tuple[tuple[str, str], ...] = ()
 
@@ -151,9 +137,8 @@ class RuntimeView:
     max_concurrent_llm_requests: int = 2
 
 
-# The schedule settings the admin panel exposes, with the bounds each one
-# accepts. The bounds match the configuration validator, so a value the panel
-# accepts is a value the validator accepts.
+# Schedule settings exposed in the admin panel, bounded to match the
+# configuration validator.
 SCHEDULE_FIELDS: tuple[tuple[str, str, int, int], ...] = (
     ("crawl_interval_minutes", "Crawl every (minutes)", 1, 1440),
     ("retry_stuck_interval_minutes", "Retry stuck articles every (minutes)", 1, 1440),
@@ -162,8 +147,7 @@ SCHEDULE_FIELDS: tuple[tuple[str, str, int, int], ...] = (
     ("generate_newsletters_hour", "Send the newsletter at (hour, UTC)", 0, 23),
 )
 
-# The colours a topic badge can use. They are the category colours the theme
-# system defines.
+# Category colours the theme system defines.
 TOPIC_COLORS = (
     "blue",
     "purple",
@@ -238,12 +222,9 @@ def _require_int(value: Any, label: str, minimum: int, maximum: int) -> int:
 
 
 def _transaction_paths():
-    """Return the resolved paths the configuration transaction expects.
+    """Return transaction paths for the files the application actually reads.
 
-    The transaction is pointed at the files the application actually reads,
-    which are not always the files the CLI resolves: the application reads
-    its configuration from its own directory unless an environment variable
-    says otherwise.
+    These can differ from the paths the CLI resolves.
     """
     from ainews_config.paths import resolve_paths
 
@@ -387,15 +368,10 @@ def read_identity() -> IdentityView:
 
 
 def update_providers(changes: dict[str, dict[str, Any]]) -> list[str]:
-    """Apply changes to the provider list and return the ids that changed.
+    """Apply provider field changes and return the ids that changed.
 
-    ``changes`` maps a provider id to the fields to change: ``enabled``,
-    ``model``, ``endpoint``, ``local``, ``api_key`` and ``make_default``. A
-    credential is written only when explicitly supplied; an empty value clears
-    it, while omitting the field preserves the existing credential. The
-    endpoint is
-    written to ``base_url`` for an API provider and to ``host`` for Ollama,
-    so the file keeps the shape that provider type expects.
+    A credential is written only when supplied ("" clears it); endpoint goes
+    to base_url, or host for Ollama.
     """
     path = _providers_path()
     raw = _read_yaml(path)
@@ -650,11 +626,7 @@ def _write_topics(raw: dict[str, Any], path: Path, sources_raw: dict[str, Any] |
 
 
 def update_topics(updates: dict[str, dict[str, Any]]) -> list[str]:
-    """Change the topics that already exist. Returns the ids that changed.
-
-    ``updates`` maps a topic id to the fields to change: ``display_name``,
-    ``description``, ``color``, ``icon`` and ``query``.
-    """
+    """Change existing topics and return the ids that changed."""
     path = _topics_path()
     raw = _read_yaml(path)
     topics = raw.get("topics")
@@ -691,9 +663,8 @@ def update_topics(updates: dict[str, dict[str, Any]]) -> list[str]:
             if query:
                 entry["query"] = query
             else:
-                # An empty query means "use the default keywords", which is
-                # the topic's absence from the file rather than an empty
-                # string in it.
+                # An empty query means "use the default keywords": omit the
+                # key rather than writing an empty string.
                 entry.pop("query", None)
         changed.append(topic_id)
 
@@ -742,12 +713,9 @@ def add_topic(
 
 
 def remove_topic(topic_id: str) -> list[str]:
-    """Remove a topic, and every source reference to it.
+    """Remove a topic and every source reference to it in one transaction.
 
-    A source that still listed a deleted topic would leave the configuration
-    invalid -- the validator rejects a source that follows a topic that does
-    not exist -- so the references are removed in the same transaction. The
-    ids of the sources that were changed are returned.
+    Returns the ids of the sources that were changed.
     """
     path = _topics_path()
     raw = _read_yaml(path)
@@ -918,13 +886,9 @@ def update_review(
 
 
 def _probe_values(provider: ProviderView) -> dict[str, Any]:
-    """Build the values the provider adapter probes with.
+    """Build adapter probe values; the credential never lands on the view.
 
-    The adapter is the CLI's, because it already knows how to talk to each
-    provider type and how to reach its model list.
-
-    The credential is read from the provider file here and handed straight
-    to the adapter. It is never stored on the view, logged or rendered.
+    The credential is read here and passed straight to the CLI adapter.
     """
     values: dict[str, Any] = {
         "id": provider.id,
@@ -949,13 +913,7 @@ def _probe_values(provider: ProviderView) -> dict[str, Any]:
 
 
 def _resolve_credential(ref: str) -> str:
-    """Resolve a credential reference such as ``${OPENAI_API_KEY}``.
-
-    A literal value in the file is used as it stands. A reference to an
-    environment variable resolves to that variable's value, or to an empty
-    string when it is not set -- a local endpoint needs no credential, so
-    an absent one is not an error here.
-    """
+    """Resolve ${VAR} references from the environment; unset resolves to ""."""
     if not ref:
         return ""
     if ref.startswith("${") and ref.endswith("}"):
@@ -979,11 +937,9 @@ def _configured_api_key(provider_id: str) -> str:
 
 
 def probe_provider(provider_id: str, *, timeout: float = 10.0) -> ProviderProbe:
-    """Test that a provider works, and list the models it offers.
+    """Probe a provider with a real request and list the models it offers.
 
-    The probe is a real request to the provider: it proves the endpoint is
-    reachable, the credential works and the model exists. It never records
-    the credential.
+    Never records the credential.
     """
     views = {v.id: v for v in read_providers()}
     view = views.get(provider_id)
@@ -998,9 +954,8 @@ def probe_provider(provider_id: str, *, timeout: float = 10.0) -> ProviderProbe:
 
     values = _probe_values(view)
 
-    # A hosted provider with no credential configured is not going to work,
-    # even if its endpoint answers. Say so rather than reporting a green
-    # tick on a provider that cannot serve a request.
+    # A hosted provider with no credential will fail even if its endpoint
+    # answers; report that rather than a false green tick.
     if view.type != "ollama" and not view.local and not values.get("api_key"):
         return ProviderProbe(
             provider_id=provider_id,
@@ -1041,10 +996,9 @@ def probe_provider(provider_id: str, *, timeout: float = 10.0) -> ProviderProbe:
 
 
 def agent_name_for(topic: Optional[str]) -> str:
-    """Return the agent name to show for a topic.
+    """Return the agent name for a topic, preferring the per-topic override.
 
-    A topic-specific name wins over the site-wide one. An empty string
-    means the caller should fall back to the model that wrote the article.
+    An empty result means the caller falls back to the model that wrote the article.
     """
     identity = read_identity()
     if topic:

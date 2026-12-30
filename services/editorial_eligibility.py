@@ -64,10 +64,8 @@ def evaluate_article(article: Any) -> EligibilityVerdict:  # noqa: C901
         diagnostics.append("PIPELINE_DEGRADED")
 
     metadata = getattr(article, "raw_metadata", None)
-    # Quality and final-audit artifacts are downstream of a valid final
-    # article. Research/write holds have not reached those stages yet, so
-    # reporting their absence as additional failures obscures the actionable
-    # hold reason.
+    # Quality/audit artifacts are downstream of a valid final article; reporting
+    # their absence on early-stage holds would obscure the actionable hold reason.
     if parsed is not None:
         audit = metadata.get("editorial_audit") if isinstance(metadata, dict) else None
         audit_passed = isinstance(audit, dict) and audit.get("passed") is True

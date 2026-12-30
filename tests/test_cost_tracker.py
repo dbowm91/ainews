@@ -10,8 +10,6 @@ from services.cost_tracker import (
 
 
 class TestParseMetricKey:
-    """Test metric key parsing."""
-
     def test_simple_key(self):
         name, labels = _parse_metric_key("llm.tokens")
         assert name == "llm.tokens"
@@ -34,8 +32,6 @@ class TestParseMetricKey:
 
 
 class TestLoadRates:
-    """Test cost rate loading."""
-
     def test_default_rates_loaded(self):
         rates = _load_rates()
         assert "openai/gpt-4o" in rates
@@ -48,7 +44,7 @@ class TestLoadRates:
     def test_custom_rates_merge_with_defaults(self):
         rates = _load_rates()
         assert "custom/model" in rates
-        assert "openai/gpt-4o" in rates  # defaults still present
+        assert "openai/gpt-4o" in rates
 
     @patch.dict("os.environ", {"COST_RATES": "invalid json"})
     def test_invalid_json_falls_back_to_defaults(self):
@@ -57,8 +53,6 @@ class TestLoadRates:
 
 
 class TestGetCostSummary:
-    """Test cost summary generation."""
-
     def test_empty_metrics(self):
         mock_metrics = MagicMock()
         mock_metrics.get_metrics.return_value = {"counters": {}}

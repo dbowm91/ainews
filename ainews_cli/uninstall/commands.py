@@ -14,11 +14,6 @@ from ainews_cli.context import CLIContext
 from ainews_cli.output import OutputFormatter
 
 
-# ---------------------------------------------------------------------------
-# Approved roots for path ownership validation
-# ---------------------------------------------------------------------------
-
-_APPROVED_USER_ROOTS: list[Path] = []
 _APPROVED_SYSTEM_ROOTS: list[Path] = [
     Path("/opt/ainews"),
     Path("/etc/ainews"),
@@ -76,22 +71,12 @@ def _safe_remove(path: Path) -> bool:
         return False
 
 
-# ---------------------------------------------------------------------------
-# Removal plan builder
-# ---------------------------------------------------------------------------
-
-
 def _build_removal_plan(  # noqa: C901
     paths: Any,
     remove_app_only: bool,
     purge: bool,
 ) -> dict[str, list[str]]:
-    """Analyze what would be removed based on install metadata and resolved paths.
-
-    Returns a dict with categories:
-        app_files, config_files, data_files, backup_files,
-        service_definitions, cli_shims
-    """
+    """Build a categorized removal plan from the resolved paths."""
     approved_roots = _get_approved_roots()
     plan: dict[str, list[str]] = {
         "app_files": [],
@@ -109,18 +94,15 @@ def _build_removal_plan(  # noqa: C901
             return
         target.append(str(p.resolve()))
 
-    # ── App files ────────────────────────────────────────────────
     app_dir = paths.app_dir.path
     if app_dir.exists():
         _add(plan["app_files"], app_dir)
 
-    # ── Config files ─────────────────────────────────────────────
     if purge:
         config_dir = paths.config_dir.path
         if config_dir.exists():
             _add(plan["config_files"], config_dir)
 
-    # ── Data files ───────────────────────────────────────────────
     if purge:
         data_dir = paths.data_dir.path
         if data_dir.exists():
@@ -130,13 +112,11 @@ def _build_removal_plan(  # noqa: C901
         if state_dir.exists():
             _add(plan["data_files"], state_dir)
 
-    # ── Backup files ─────────────────────────────────────────────
     if purge:
         backup_dir = paths.backup_dir.path
         if backup_dir.exists():
             _add(plan["backup_files"], backup_dir)
 
-    # ── Service definitions (systemd units) ──────────────────────
     systemd_dirs = [
         Path.home() / ".config" / "systemd" / "user" / "ainews.service",
         Path("/etc/systemd/system/ainews.service"),
@@ -145,7 +125,6 @@ def _build_removal_plan(  # noqa: C901
         if unit.exists():
             _add(plan["service_definitions"], unit)
 
-    # ── CLI shims (symlinks in bin dirs) ─────────────────────────
     bin_dirs = [
         Path.home() / ".local" / "bin",
         Path("/usr/local/bin"),
@@ -157,10 +136,6 @@ def _build_removal_plan(  # noqa: C901
 
     return plan
 
-
-# ---------------------------------------------------------------------------
-# Execution
-# ---------------------------------------------------------------------------
 
 _REMOVAL_ORDER = [
     "service_definitions",
@@ -205,11 +180,6 @@ def _execute_removal(
     return results
 
 
-# ---------------------------------------------------------------------------
-# Confirmation prompt
-# ---------------------------------------------------------------------------
-
-
 def _prompt_confirmation(plan: dict[str, list[str]], out: OutputFormatter) -> bool:
     """Show the removal plan and ask for confirmation."""
     total = sum(len(v) for v in plan.values())
@@ -229,17 +199,8 @@ def _prompt_confirmation(plan: dict[str, list[str]], out: OutputFormatter) -> bo
     return typer.confirm("\nContinue with removal?")
 
 
-# ---------------------------------------------------------------------------
-# Final backup for purge
-# ---------------------------------------------------------------------------
-
-
 def _create_final_backup(paths: Any, out: OutputFormatter, yes: bool) -> str | None:
-    """Create a final backup before purge. Returns backup ID or None.
-
-    Returns the backup_id string on success, None if backup was skipped
-    or failed.
-    """
+    """Create and verify a final backup before purge; return its ID or None on skip/failure."""
     if not yes:
         out.warning(
             "Purge will permanently delete all config, data, and backups."
@@ -283,11 +244,6 @@ def _format_size(path: Path) -> str:
         return "unknown"
 
 
-# ---------------------------------------------------------------------------
-# Command registration
-# ---------------------------------------------------------------------------
-
-
 def register_commands(  # noqa: C901
     main_app: typer.Typer,
     ctx: CLIContext,
@@ -323,14 +279,7 @@ def register_commands(  # noqa: C901
             help="Output in JSON format",
         ),
     ) -> None:
-        """Remove ainews application files while preserving operator-owned state.
-
-        By default removes only application files, CLI shims, and service
-        definitions. Config, data, and backups are preserved. Use --purge to
-        remove everything including config, data, and backups. Use
-        --remove-app-only to remove only the application directory itself.
-        """
-        # ── Load metadata ────────────────────────────────────────
+        """Remove ainews application files while preserving operator-owned state."""
         from ainews_config.paths import load_install_metadata
 
         config = ctx.ensure_loaded()
@@ -342,26 +291,19 @@ def register_commands(  # noqa: C901
                 exit_codes.NOT_FOUND,
             )
 
-        # ── Safety: --purge requires --yes in non-interactive ────
         if purge and not sys.stdin.isatty() and not yes:
             out.error(
                 "--purge in non-interactive mode requires --yes to confirm.",
                 exit_codes.VALIDATION_ERROR,
             )
 
-        # ── Final backup requirement for --purge ─────────────────
         if purge and not dry_run:
             backup_id = _create_final_backup(config.paths, out, yes)
             if backup_id:
                 out.info(f"Final backup created: {backup_id}")
-            elif backup_id is None and not yes:
-                # User declined backup
-                return
 
-        # ── Build plan ───────────────────────────────────────────
         plan = _build_removal_plan(config.paths, remove_app_only, purge)
 
-        # ── JSON output ──────────────────────────────────────────
         if json_output:
             plan_summary = {
                 "mode": "purge" if purge else ("app_only" if remove_app_only else "default"),
@@ -381,7 +323,6 @@ def register_commands(  # noqa: C901
                 out.json_data(plan_summary)
                 return
 
-            # ── Stop services ────────────────────────────────────
             _stop_services(config.paths, out)
 
             results = _execute_removal(plan, False, out)
@@ -391,7 +332,6 @@ def register_commands(  # noqa: C901
             out.json_data(plan_summary)
             return
 
-        # ── Dry-run ──────────────────────────────────────────────
         if dry_run:
             total = sum(len(v) for v in plan.values())
             if total == 0:
@@ -412,19 +352,14 @@ def register_commands(  # noqa: C901
             out.info("\nDry run — no changes were made.")
             return
 
-        # ── Interactive confirmation ─────────────────────────────
         if not yes:
             if not _prompt_confirmation(plan, out):
                 out.info("Uninstall cancelled.")
                 return
 
-        # ── Stop services ────────────────────────────────────────
         _stop_services(config.paths, out)
-
-        # ── Execute removal ──────────────────────────────────────
         results = _execute_removal(plan, False, out)
 
-        # ── Report ───────────────────────────────────────────────
         if results["removed"]:
             out.success(f"Removed {len(results['removed'])} item(s)")
             for path_str in results["removed"]:

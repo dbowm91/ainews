@@ -1,8 +1,4 @@
-"""Smoke tests for Celery app import and configuration.
-
-Validates that the Celery app can be imported and is correctly configured
-without requiring a live broker or network calls.
-"""
+"""Smoke tests for Celery app import and configuration without a live broker."""
 
 import importlib
 import sys

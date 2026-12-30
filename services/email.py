@@ -22,11 +22,10 @@ class SMTPConnectionPool:
         self._cfg_hash: str | None = None
 
     def _get_config(self) -> dict[str, Any]:
-        """Get current SMTP config."""
         return get_smtp_config()
 
     def _compute_cfg_hash(self, cfg: dict) -> str:
-        """Compute a simple hash of config to detect changes."""
+        """Hash connection config to detect changes."""
         import hashlib
         import json
 
@@ -44,7 +43,6 @@ class SMTPConnectionPool:
         return hashlib.md5(cfg_str.encode()).hexdigest()
 
     def _create_connection(self, cfg: dict) -> smtplib.SMTP:
-        """Create and authenticate a new SMTP connection."""
         server = smtplib.SMTP(
             cfg["host"], cfg["port"], timeout=30,
         )
@@ -55,7 +53,6 @@ class SMTPConnectionPool:
         return server
 
     def _is_healthy(self, server: smtplib.SMTP) -> bool:
-        """Check if connection is still alive."""
         try:
             server.noop()
             return True
@@ -63,7 +60,6 @@ class SMTPConnectionPool:
             return False
 
     def get_connection(self) -> smtplib.SMTP:
-        """Get a connection from the pool, creating one if needed."""
         with self._lock:
             if self._closed:
                 raise RuntimeError("Connection pool is closed")
@@ -71,7 +67,6 @@ class SMTPConnectionPool:
             cfg = self._get_config()
             cfg_hash = self._compute_cfg_hash(cfg)
 
-            # Reset pool if config changed
             if self._cfg_hash is not None and self._cfg_hash != cfg_hash:
                 self._close_all_unsafe()
                 self._pool = deque()
@@ -90,7 +85,6 @@ class SMTPConnectionPool:
             return self._create_connection(cfg)
 
     def return_connection(self, server: smtplib.SMTP):
-        """Return a connection to the pool."""
         with self._lock:
             if self._closed:
                 try:
@@ -107,7 +101,7 @@ class SMTPConnectionPool:
                     pass
 
     def _close_all_unsafe(self):
-        """Close all connections without lock (caller must hold lock)."""
+        """Close all pooled connections; caller must hold the lock."""
         while self._pool:
             server = self._pool.popleft()
             try:
@@ -116,18 +110,15 @@ class SMTPConnectionPool:
                 pass
 
     def close_all(self):
-        """Close all connections in the pool."""
         with self._lock:
             self._close_all_unsafe()
 
 
-# Global pool instance
 _pool_lock = threading.Lock()
 _smtp_pool: SMTPConnectionPool | None = None
 
 
 def _get_smtp_pool() -> SMTPConnectionPool:
-    """Get or create the global SMTP connection pool."""
     global _smtp_pool
     with _pool_lock:
         if _smtp_pool is None:
@@ -143,12 +134,13 @@ def _get_smtp_pool() -> SMTPConnectionPool:
 
 
 def _reset_smtp_pool():
-    """Reset the global SMTP pool. For testing purposes."""
+    """Close and reset the global pool (used by tests)."""
     global _smtp_pool
     with _pool_lock:
         if _smtp_pool is not None:
             _smtp_pool.close_all()
             _smtp_pool = None
+
 
 _FOOTER_WITH_AGENTS_RE = re.compile(
     r"<tr>\s*<td[^>]*>.*?condensed by agents.*?</td>\s*</tr>\s*</table>\s*</td></tr>\s*</table>",
@@ -168,8 +160,8 @@ def get_smtp_config() -> dict[str, Any]:
             "user": current_app.config.get("SMTP_USER", ""),
             "password": current_app.config.get("SMTP_PASSWORD", ""),
             "from_addr": current_app.config.get("SMTP_FROM", "noreply@ainews.dev"),
-        "use_tls": current_app.config.get("SMTP_USE_TLS", True),
-    }
+            "use_tls": current_app.config.get("SMTP_USE_TLS", True),
+        }
     except (ImportError, KeyError, ValueError, AttributeError, RuntimeError):
         import os
 

@@ -1,28 +1,9 @@
-"""Theme registry — the runtime source of truth for available themes.
+"""Startup-built registry of available themes.
 
-The registry is constructed once during application startup and consumed by
-the CSS delivery route and the browser preference system. It holds immutable
-records of:
-
-- bundled themes shipped inside ``resources/themes/``;
-- operator-provided external themes from an optional configured directory;
-- a code-defined emergency fallback theme, always present.
-
-Design goals:
-
-- **Immutability.** Every entry is a frozen dataclass. Consumers must not
-  mutate theme content or metadata.
-- **Deterministic fallback.** :meth:`ThemeRegistry.get` returns a known-good
-  theme even when the requested ID is missing or invalid.
-- **External-over-bundled precedence.** External themes with the same
-  normalized ID as a bundled entry replace the bundled entry completely.
-- **Diagnostic visibility.** Build errors and skipped files are recorded so an
-  authenticated operator surface can report them.
-
-The registry is built via :func:`build_registry`. That function takes the
-configured root and external directory (or ``None`` to skip external discovery)
-and returns a fully populated :class:`ThemeRegistry` and
-:class:`RegistryDiagnostics` pair.
+Holds immutable records for bundled themes, external themes from an optional
+configured directory, and the always-present emergency fallback. External
+themes replace bundled entries with the same normalized id. Build errors and
+skipped files are recorded as diagnostics.
 """
 
 from __future__ import annotations
@@ -34,8 +15,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Literal
+from typing import Literal
 
+from services.themes.emergency import EMERGENCY_THEME_ID
 from services.themes.errors import (
     Severity,
     ThemeContrastError,
@@ -50,15 +32,11 @@ from services.themes.halloy import (
 )
 from services.themes.translate import translate_theme
 
-if TYPE_CHECKING:
-    pass
-
-
 logger = logging.getLogger(__name__)
 
 
 # Reserved identifier for the emergency theme. External files cannot use it.
-EMERGENCY_RESERVED_ID: str = "__emergency__"
+EMERGENCY_RESERVED_ID: str = EMERGENCY_THEME_ID
 
 # Maximum number of external theme files to read. Prevents accidental DoS.
 MAX_EXTERNAL_FILES: int = 200
@@ -130,8 +108,6 @@ class ThemeRegistry:
     default_light_id: str
     built_at: str = ""
 
-    # ------------------------------------------------------------------ access
-
     def list_themes(self) -> tuple[RegisteredTheme, ...]:
         """Return themes in a stable display order (id ascending)."""
         return tuple(sorted(self.themes.values(), key=lambda t: t.id))
@@ -169,18 +145,10 @@ class ThemeRegistry:
         return self.themes.get(self.default_id, self.emergency_theme)
 
 
-# ---------------------------------------------------------------------------
-# Validation helpers
-# ---------------------------------------------------------------------------
-
-
 def _validate_id(theme_id: str, *, allow_internal: bool = False) -> None:
     """Reject IDs that are empty, too long, or contain traversal characters.
 
-    Args:
-        theme_id: Candidate normalized identifier.
-        allow_internal: When True, allows the ``__`` prefix used by the
-            emergency theme. Defaults to False for user-derived IDs.
+    ``allow_internal`` permits the reserved emergency identifier.
     """
     if not theme_id:
         raise ThemeValidationError("Theme id is empty")
@@ -237,12 +205,10 @@ def _content_digest(content: bytes) -> str:
 
 
 def _safe_external_path(root: Path, candidate: Path) -> Path:
-    """Resolve ``candidate`` and ensure it remains inside ``root``.
+    """Resolve ``candidate`` and ensure it stays inside ``root``.
 
-    Symlinks within ``root`` are rejected: external themes are explicitly
-    operator-controlled untrusted data, so symlink escape is the easiest way
-    to read arbitrary files via the loader. Resolution is performed against
-    the root's strict resolver (no follow).
+    External themes are untrusted, so symlinks are rejected at the root and
+    at the candidate path itself.
     """
     try:
         root_resolved = root.resolve(strict=True)
@@ -266,10 +232,6 @@ def _safe_external_path(root: Path, candidate: Path) -> Path:
             f"Could not resolve {candidate}: {exc}"
         ) from exc
 
-    # ``is_relative_to`` is available on Python 3.9+; we still need to be
-    # careful on platforms where root and candidate have different drive
-    # letters (Windows). For simplicity and to match the existing codebase,
-    # we compare resolved paths via PurePosixPath on relative segments.
     try:
         candidate_resolved.relative_to(root_resolved)
     except ValueError as exc:
@@ -308,11 +270,6 @@ def _build_registered(
     )
 
 
-# ---------------------------------------------------------------------------
-# External discovery
-# ---------------------------------------------------------------------------
-
-
 @dataclass
 class _ExternalStats:
     """Accumulators used while scanning an external directory."""
@@ -329,8 +286,8 @@ def _scan_external_dir(
 ) -> None:
     """Read direct child ``.toml`` files from ``root`` and record results.
 
-    Any IO, validation, or parsing problem is recorded as a diagnostic and the
-    loader keeps going — one bad file must not abort the registry.
+    Any IO, validation, or parsing problem becomes a diagnostic; one bad file
+    never aborts the registry.
     """
     if not root.exists():
         diagnostics.append(
@@ -447,7 +404,7 @@ def _scan_external_dir(
             continue
 
         try:
-            content = child.read_bytes()
+            child.read_bytes()
         except OSError as exc:
             stats.diagnostics.append(
                 ThemeDiagnostic(
@@ -529,8 +486,7 @@ def _build_external_registry(
             )
             continue
 
-        # Use the relative path inside the configured root as the public
-        # source label so we never leak absolute paths in diagnostics.
+        # Use only the file name so diagnostics never leak absolute paths.
         safe_label = path.name
 
         try:
@@ -569,11 +525,6 @@ def _build_external_registry(
         external[identifier] = registered
 
     return external
-
-
-# ---------------------------------------------------------------------------
-# Bundled discovery
-# ---------------------------------------------------------------------------
 
 
 @dataclass
@@ -689,11 +640,6 @@ def _build_bundled_registry(
     return bundled
 
 
-# ---------------------------------------------------------------------------
-# Top-level builder
-# ---------------------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class RegistryBuildSettings:
     """Knobs that change :func:`build_registry` behavior without re-wiring API."""
@@ -737,17 +683,11 @@ def build_registry(
     bundled: BundleLocation | None,
     settings: RegistryBuildSettings,
 ) -> tuple[ThemeRegistry, RegistryDiagnostics]:
-    """Construct the application-wide theme registry.
+    """Construct the application-wide theme registry and diagnostics.
 
-    Args:
-        bundled: Description of the bundled-theme resource directory. When
-            ``None`` (e.g., in tests or when packaged resources are missing),
-            the registry still builds with only the emergency theme.
-        settings: Configuration knobs sourced from environment / config.
-
-    Returns:
-        Tuple ``(registry, diagnostics)``. ``diagnostics`` always includes the
-        emergency registry entry even when the rest of the build fails.
+    A ``None`` bundled location still yields the emergency-only registry.
+    External entries replace bundled ones wholesale, and the emergency theme
+    is always present and cannot be shadowed.
     """
     from services.themes.emergency import (
         EMERGENCY_THEME_ID,
@@ -808,12 +748,10 @@ def build_registry(
         content_digest="emergency",
     )
 
-    # Build bundled map.
     bundled_themes: dict[str, RegisteredTheme] = {}
     if bundled is not None:
         bundled_themes = _build_bundled_registry(bundled, diagnostics)
 
-    # Build external map.
     external_themes: dict[str, RegisteredTheme] = {}
     if settings.custom_dir is not None and settings.allow_custom:
         external_themes = _build_external_registry(
@@ -871,7 +809,6 @@ def build_registry(
 
     all_ids = set(merged.keys())
 
-    # Resolve configured defaults through registry fallback.
     default_id = _resolve_default_id(
         tuple(filter(None, (settings.default_id, settings.default_dark_id))),
         all_ids,
@@ -918,9 +855,8 @@ def build_registry(
         built_at=build_time,
     )
 
-    # Decide whether to emit a structured error diagnostic when the registry
-    # is empty of bundled + external themes. This is not fatal because the
-    # emergency fallback is present; operators still want to know.
+    # Empty bundled+external registry is an error diagnostic, not fatal: the
+    # emergency fallback is present but operators still need to know.
     non_emergency = [t for t in merged.values() if t.origin.kind != "emergency"]
     if not non_emergency and bundled is not None:
         diagnostics.append(

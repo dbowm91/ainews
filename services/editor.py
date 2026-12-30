@@ -7,12 +7,7 @@ logger = logging.getLogger(__name__)
 
 
 def get_editor_system_prompt(article=None) -> str:
-    """Get editor system prompt, optionally using experiment variant.
-
-    Args:
-        article: Optional article object with experiment_group attribute.
-                 If provided and experiment_group is set, uses the variant prompt.
-    """
+    """Return the editor system prompt, using the experiment variant when configured."""
     from schemas.pipeline import load_pipeline_config, get_role_config
     from services.prompts import get_system_prompt
 

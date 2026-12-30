@@ -7,7 +7,6 @@ import yaml
 
 logger = logging.getLogger(__name__)
 
-# Simple but effective email pattern - catches common mistakes
 _EMAIL_RE = re.compile(
     r"^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+"
     r"@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?"
@@ -21,24 +20,15 @@ def is_valid_email(email: str) -> bool:
     return bool(_EMAIL_RE.match(email.strip()))
 
 
-# Re-export from canonical location
-
-
 def parse_article_headline(
     article: Any,
     fallback_headline: Optional[str] = None,
     include_summary: bool = False,
 ) -> tuple[str, str]:
-    """Extract headline and TLDR from article's final_article JSON.
+    """Extract ``(headline, tldr)`` from the article's final_article JSON.
 
-    Args:
-        article: Article model instance.
-        fallback_headline: Default headline if none found (e.g. "Untitled").
-            If None, uses article.original_title as-is.
-        include_summary: If True, also check article.summary as fallback source.
-
-    Returns:
-        (headline, tldr) tuple.
+    Uses ``original_title`` (then ``fallback_headline``) unless valid JSON supplies a
+    headline; ``include_summary`` also allows ``article.summary`` as JSON input.
     """
     headline = article.original_title or fallback_headline or ""
     tldr = ""

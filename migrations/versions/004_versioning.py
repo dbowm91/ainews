@@ -19,19 +19,17 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    # Add original_ai_article column for preserving AI-generated content
+    # Preserve the AI-generated text before human edits replace it.
     op.add_column(
         "articles", sa.Column("original_ai_article", sa.Text(), nullable=True)
     )
 
-    # Backfill: copy existing final_article to original_ai_article for already-processed articles
     op.execute("""
         UPDATE articles
         SET original_ai_article = final_article
         WHERE pipeline_status = 'done' AND final_article IS NOT NULL
     """)
 
-    # Create article_versions table for audit trail and rollback
     op.create_table(
         "article_versions",
         sa.Column("id", sa.Integer(), nullable=False),

@@ -1,8 +1,4 @@
-"""Dead letter queue service for failed pipeline articles.
-
-Provides structured dead-letter handling with metadata tracking,
-separate from the task-level _dead_letter function.
-"""
+"""Dead-letter handling for failed pipeline articles."""
 
 import logging
 from typing import Optional
@@ -21,18 +17,10 @@ def dead_letter_article(
     stage: Optional[str] = None,
     error_detail: Optional[str] = None,
 ) -> bool:
-    """Move an article to the dead letter state with full metadata.
+    """Mark an article failed, hide it, apply fallback content, and commit.
 
-    Args:
-        article: Article model instance
-        reason: High-level reason for dead-lettering
-        stage: Pipeline stage where failure occurred
-        error_detail: Detailed error information
-
-    Returns:
-        True if successfully dead-lettered, False on commit failure.
+    Returns False and rolls back when the commit fails.
     """
-    from constants import PipelineStatus
     from extensions import db
 
     article.pipeline_status = PipelineStatus.FAILED
@@ -41,7 +29,6 @@ def dead_letter_article(
     article.total_retries = 0
     article.last_error = _build_error_message(reason, stage, error_detail)
 
-    # Apply fallback content so the article still has something to show
     _apply_dead_letter_fallback(article, reason)
 
     try:
@@ -64,7 +51,6 @@ def _build_error_message(
     stage: Optional[str],
     error_detail: Optional[str],
 ) -> str:
-    """Build a structured error message for dead-lettered articles."""
     parts = [f"Dead-lettered: {reason}"]
     if stage:
         parts.append(f"stage={stage}")
@@ -74,35 +60,23 @@ def _build_error_message(
 
 
 def _apply_dead_letter_fallback(article, reason: str) -> None:
-    """Apply fallback content for a dead-lettered article.
-
-    Sets final_article from draft or builds a minimal fallback,
-    so the article can still be displayed even after pipeline failure.
-    """
     if article.final_article:
         return
 
+    from services.article import sanitize_final_article
+
     if article.draft_article:
-        from services.article import sanitize_final_article
         article.final_article = sanitize_final_article(article.draft_article)
         article.original_ai_article = article.draft_article
         return
 
     fallback = build_fallback_article_json(article)
-    from services.article import sanitize_final_article
     article.final_article = sanitize_final_article(fallback)
     article.original_ai_article = fallback
 
 
 def get_dead_lettered_articles(limit: int = 50) -> list:
-    """Get recently dead-lettered articles for admin review.
-
-    Args:
-        limit: Maximum number of articles to return.
-
-    Returns:
-        List of Article instances with pipeline_status='failed'.
-    """
+    """Return failed articles ordered by most recently updated."""
     from models import Article
 
     result: list = (
@@ -115,15 +89,7 @@ def get_dead_lettered_articles(limit: int = 50) -> list:
 
 
 def retry_dead_letter(article) -> bool:
-    """Reset a dead-lettered article for pipeline retry.
-
-    Args:
-        article: Article model instance with pipeline_status='failed'.
-
-    Returns:
-        True if successfully reset, False on failure.
-    """
-    from constants import PipelineStatus
+    """Reset a failed article to pending and commit; False if the commit fails."""
     from extensions import db
 
     article.pipeline_status = PipelineStatus.PENDING

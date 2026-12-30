@@ -1,4 +1,4 @@
-"""Tests for ainews_cli.service.logrotate — rule rendering and logrotate integration."""
+"""Tests for ainews_cli.service.logrotate."""
 
 from __future__ import annotations
 
@@ -93,7 +93,7 @@ class TestRenderLogrotateRule:
         spec = self._make_spec(compress=False)
         result = render_logrotate_rule(spec)
         assert "    compress\n" not in result.content
-        # delaycompress should still be present when only compress is disabled
+        # delaycompress is independent of compress.
         assert "delaycompress" in result.content
 
     def test_delay_compress(self):
@@ -283,7 +283,6 @@ class TestRenderLogrotateRule:
         assert lines[1] == "/var/log/ainews/*.log"
         assert lines[2] == "{"
         assert lines[-1] == "}"
-        # All body lines should be indented
         for line in lines[3:-1]:
             assert line.startswith("    ") or line == ""
 

@@ -1,22 +1,13 @@
 """Contrast regression tests for the shipped fallback palette.
 
-The fallback palette in ``static/css/variables.css`` is the palette the
-browser paints before a theme is applied, and the palette it falls back to
-when theme CSS is unavailable. It has to be legible on its own.
+``static/css/variables.css`` is the palette the browser paints before a theme
+is applied and falls back to when theme CSS is unavailable, so it must be
+legible on its own.
 
-Two renderings are checked for every text-bearing token:
-
-* **Plain text** -- the token on a surface, at the WCAG AA threshold of
-  4.5:1.
-* **Badge text** -- the token on the 15% tint of itself composited over the
-  surface. The category badges paint their own background with a 15% alpha
-  variant of the category colour, which pulls the effective background
-  towards the text colour and costs contrast. The badge is 11px mono
-  uppercase, so it is normal text and needs the full 4.5:1.
-
-The tinted badge is only rendered on the page and on cards. ``.cat-other``
-paints a neutral ``--bg-tertiary`` background instead, which the plain-text
-check covers.
+Every text-bearing token is checked at WCAG AA 4.5:1 on each surface, and
+again as badge text on the 15% tint of itself: category badges paint a 15%
+alpha background of their own colour, which costs contrast, and 11px mono
+uppercase is still normal text.
 """
 
 from __future__ import annotations
@@ -199,8 +190,8 @@ class TestPaletteStructure:
     def test_alpha_variants_match_their_base_colour(self, dark_palette, light_palette):
         """The 15%/40% alpha variants are literal rgba values.
 
-        They must track the base colour, otherwise a remediated base colour
-        leaves a stale, differently-coloured tint behind.
+        They must track the base colour, or a remediated base leaves a stale
+        tint behind.
         """
         pairs = (
             ("accent", "accent_alpha_08"),

@@ -44,11 +44,6 @@ from ainews_config.backup import (
 from ainews_config.paths import PathProvenance, ResolvedPath, ResolvedPaths
 
 
-# ---------------------------------------------------------------------------
-# Fixtures
-# ---------------------------------------------------------------------------
-
-
 @pytest.fixture
 def backup_paths(tmp_path):
     """Create a minimal ResolvedPaths structure for testing."""
@@ -216,9 +211,6 @@ def _create_standalone_backup(
     bd = backup_dir / backup_id
     bd.mkdir(parents=True, exist_ok=True)
 
-    # config tar
-    import io
-
     config_tar = bd / "config.tar"
     with tarfile.open(str(config_tar), "w") as tar:
         for name, content in [
@@ -233,7 +225,6 @@ def _create_standalone_backup(
             info.size = len(data)
             tar.addfile(info, io.BytesIO(data))
 
-    # database
     db_path = bd / "database.sqlite"
     conn = sqlite3.connect(str(db_path))
     conn.execute(
@@ -249,7 +240,6 @@ def _create_standalone_backup(
     conn.commit()
     conn.close()
 
-    # install metadata
     meta_path = bd / "install_metadata.json"
     meta_path.write_text(
         json.dumps({"version": app_version, "install_type": "development"})
@@ -289,11 +279,6 @@ def _create_standalone_backup(
         json.dumps(manifest.to_dict(), indent=2), encoding="utf-8"
     )
     return manifest
-
-
-# ---------------------------------------------------------------------------
-# Backup Creation Tests
-# ---------------------------------------------------------------------------
 
 
 class TestCreateBackup:
@@ -407,7 +392,7 @@ class TestCreateBackup:
             "ainews_config.backup._get_application_version",
             lambda: "1.4.0",
         )
-        manifest = create_backup(backup_paths)
+        create_backup(backup_paths)
 
         staging_dirs = [
             d
@@ -415,11 +400,6 @@ class TestCreateBackup:
             if d.is_dir() and d.name.startswith(".staging-")
         ]
         assert staging_dirs == []
-
-
-# ---------------------------------------------------------------------------
-# Verification Tests
-# ---------------------------------------------------------------------------
 
 
 class TestVerifyBackup:
@@ -479,10 +459,6 @@ class TestVerifyBackup:
         manifest = create_backup(backup_paths)
         bd = backup_paths.backup_dir.path / manifest.backup_id
 
-        # Rewrite the manifest with wrong size for database section
-        db_section = next(
-            s for s in manifest.sections if s.name == "database"
-        )
         modified_sections = []
         for s in manifest.sections:
             if s.name == "database":
@@ -524,14 +500,10 @@ class TestVerifyBackup:
         manifest = create_backup(backup_paths)
         bd = backup_paths.backup_dir.path / manifest.backup_id
 
-        # Corrupt the database file
         db_path = bd / "database.sqlite"
         db_path.write_bytes(b"not-a-database" + b"\x00" * 100)
 
-        # We need to update the manifest so sections pass checksum/size
-        db_section = next(
-            s for s in manifest.sections if s.name == "database"
-        )
+        # Update manifest checksum/size so verification reaches database inspection.
         new_sha = _compute_sha256(db_path)
         new_size = db_path.stat().st_size
         modified_sections = []
@@ -575,7 +547,6 @@ class TestVerifyBackup:
         manifest = create_backup(backup_paths)
         bd = backup_paths.backup_dir.path / manifest.backup_id
 
-        # Rewrite manifest with an unsafe path
         modified_sections = []
         for s in manifest.sections:
             if s.name == "config":
@@ -617,9 +588,6 @@ class TestVerifyBackup:
         manifest = create_backup(backup_paths)
         bd = backup_paths.backup_dir.path / manifest.backup_id
 
-        # Replace the config tar with one containing invalid YAML
-        import io
-
         tar_path = bd / "config.tar"
         with tarfile.open(str(tar_path), "w") as tar:
             invalid_yaml = b":\n  :\n    - :\n  invalid: [unbalanced"
@@ -627,12 +595,8 @@ class TestVerifyBackup:
             info.size = len(invalid_yaml)
             tar.addfile(info, io.BytesIO(invalid_yaml))
 
-        # Update manifest to reflect new tar checksum/size
         new_sha = _compute_sha256(tar_path)
         new_size = tar_path.stat().st_size
-        config_section = next(
-            s for s in manifest.sections if s.name == "config"
-        )
         modified_sections = []
         for s in manifest.sections:
             if s.name == "config":
@@ -665,11 +629,6 @@ class TestVerifyBackup:
         result = verify_backup(backup_paths.backup_dir.path, manifest.backup_id)
         assert result.valid is False
         assert result.reason_code in ("config_parse_error", "config_tar_corrupt")
-
-
-# ---------------------------------------------------------------------------
-# Listing Tests
-# ---------------------------------------------------------------------------
 
 
 class TestListBackups:
@@ -714,11 +673,6 @@ class TestListBackups:
         assert result[0].pinned is True
 
 
-# ---------------------------------------------------------------------------
-# Pinning Tests
-# ---------------------------------------------------------------------------
-
-
 class TestPinning:
     def test_pin_backup(self, backup_paths, monkeypatch):
         monkeypatch.setattr(
@@ -756,7 +710,7 @@ class TestPinning:
             "2020-01-01T000000Z-1.0.0",
             app_version="1.0.0",
         )
-        m_new = create_backup(backup_paths)
+        create_backup(backup_paths)
         pin_backup(backup_paths.backup_dir.path, m_old.backup_id)
 
         result = prune_backups(
@@ -766,11 +720,6 @@ class TestPinning:
         )
         assert m_old.backup_id not in result.deleted
         assert m_old.backup_id in result.kept
-
-
-# ---------------------------------------------------------------------------
-# Pruning Tests
-# ---------------------------------------------------------------------------
 
 
 class TestPruning:
@@ -900,7 +849,7 @@ class TestPruning:
             backup_paths.backup_dir.path / m_old.backup_id,
             (old_time, old_time),
         )
-        m_new = _create_standalone_backup(
+        _create_standalone_backup(
             backup_paths.backup_dir.path,
             "2026-07-15T000000Z-1.4.0",
             app_version="1.4.0",
@@ -914,7 +863,6 @@ class TestPruning:
         )
         assert result.dry_run is True
         assert m_old.backup_id in result.deleted
-        # Old backup should still exist on disk
         assert (backup_paths.backup_dir.path / m_old.backup_id).exists()
 
     def test_prune_never_deletes_last(self, backup_paths, monkeypatch):
@@ -943,11 +891,6 @@ class TestPruning:
         assert result.kept == []
 
 
-# ---------------------------------------------------------------------------
-# Restore Tests
-# ---------------------------------------------------------------------------
-
-
 class TestRestore:
     def test_plan_restore_valid(self, backup_paths, monkeypatch):
         monkeypatch.setattr(
@@ -972,12 +915,10 @@ class TestRestore:
         )
         manifest = create_backup(backup_paths)
 
-        # Record original env content
         original_env = backup_paths.env_file.path.read_text()
 
         plan = plan_restore(backup_paths, manifest.backup_id, dry_run=True)
         assert plan.safety_backup_id is None
-        # File should not be modified
         assert backup_paths.env_file.path.read_text() == original_env
 
     def test_restore_backup_full(self, backup_paths, monkeypatch):
@@ -985,10 +926,8 @@ class TestRestore:
             "ainews_config.backup._get_application_version",
             lambda: "1.4.0",
         )
-        # Create backup with known content
         m = create_backup(backup_paths, tag="original")
 
-        # Now change the env file
         backup_paths.env_file.path.write_text(
             "SECRET_KEY=changed-key\nADMIN_PASSWORD=changed-pass\n"
         )
@@ -1007,8 +946,7 @@ class TestRestore:
             "ainews_config.backup._make_backup_id", _unique_make_id
         )
 
-        plan = restore_backup(backup_paths, m.backup_id)
-        # After restore, original content should be back
+        restore_backup(backup_paths, m.backup_id)
         restored_env = backup_paths.env_file.path.read_text()
         assert "changed-key" not in restored_env
         assert "test-secret-key-12345" in restored_env
@@ -1020,7 +958,6 @@ class TestRestore:
         )
         m = create_backup(backup_paths)
 
-        # Modify env file
         backup_paths.env_file.path.write_text(
             "SECRET_KEY=changed\nADMIN_PASSWORD=changed\n"
         )
@@ -1049,7 +986,7 @@ class TestRestore:
         )
         m = create_backup(backup_paths)
 
-        # Modify env file (should NOT be restored)
+        # Config change must survive a data-only restore.
         backup_paths.env_file.path.write_text(
             "SECRET_KEY=changed\nADMIN_PASSWORD=changed\n"
         )
@@ -1069,7 +1006,6 @@ class TestRestore:
         plan = restore_backup(backup_paths, m.backup_id, data_only=True)
         assert "config" not in plan.sections
         assert "database" in plan.sections
-        # Env file should remain modified
         assert "changed" in backup_paths.env_file.path.read_text()
 
     def test_restore_creates_safety_backup(self, backup_paths, monkeypatch):
@@ -1079,7 +1015,6 @@ class TestRestore:
         )
         m = create_backup(backup_paths)
 
-        # Count backups before restore
         backups_before = list_backups(backup_paths.backup_dir.path)
         count_before = len(backups_before)
 
@@ -1098,7 +1033,6 @@ class TestRestore:
         restore_backup(backup_paths, m.backup_id)
 
         backups_after = list_backups(backup_paths.backup_dir.path)
-        # Should have original + safety backup
         assert len(backups_after) > count_before
 
     def test_restore_permissions(self, backup_paths, monkeypatch):
@@ -1122,14 +1056,8 @@ class TestRestore:
 
         restore_backup(backup_paths, m.backup_id)
 
-        # Check env file permissions
         mode = backup_paths.env_file.path.stat().st_mode & 0o777
         assert mode == 0o600, f"env file should be 0o600, got {oct(mode)}"
-
-
-# ---------------------------------------------------------------------------
-# Version Compatibility Tests
-# ---------------------------------------------------------------------------
 
 
 class TestVersionCompatibility:
@@ -1164,11 +1092,6 @@ class TestVersionCompatibility:
         assert result == (1, 4)
 
 
-# ---------------------------------------------------------------------------
-# Migration Framework Tests
-# ---------------------------------------------------------------------------
-
-
 class TestMigrationFramework:
     def test_plan_migrations_empty(self):
         result = plan_migrations([], "1.0.0", "2.0.0")
@@ -1184,7 +1107,6 @@ class TestMigrationFramework:
         m3 = FakeMigration(
             id="m3", from_version="1.2.0", to_version="1.3.0"
         )
-        # Pass in reverse order
         result = plan_migrations([m3, m1, m2], "1.0.0", "1.3.0")
         assert len(result) == 3
         assert result[0].id == "m1"
@@ -1230,13 +1152,11 @@ class TestMigrationFramework:
 
     def test_migration_idempotent(self, tmp_path):
         m = FakeMigration(id="m1", from_version="1.0.0", to_version="1.1.0")
-        # Run twice
         reports1 = execute_migration_plan([m], tmp_path)
         m2 = FakeMigration(
             id="m1", from_version="1.0.0", to_version="1.1.0"
         )
         reports2 = execute_migration_plan([m2], tmp_path)
-        # Both should succeed independently (protocol doesn't prevent it)
         assert all(r.success for r in reports1)
         assert all(r.success for r in reports2)
 
@@ -1279,16 +1199,10 @@ class TestMigrationFramework:
         m3 = FakeMigration(
             id="m3", from_version="2.0.0", to_version="2.1.0"
         )
-        # Only m1 and m2 are in range 1.0.0 -> 1.2.0
         result = plan_migrations([m1, m2, m3], "1.0.0", "1.2.0")
         assert len(result) == 2
         assert result[0].id == "m1"
         assert result[1].id == "m2"
-
-
-# ---------------------------------------------------------------------------
-# Manifest Tests
-# ---------------------------------------------------------------------------
 
 
 class TestManifest:
@@ -1404,11 +1318,6 @@ class TestManifest:
         assert m.path == "2026-07-15T000000Z-1.4.0"
 
 
-# ---------------------------------------------------------------------------
-# Lock Tests
-# ---------------------------------------------------------------------------
-
-
 class TestLocking:
     def test_concurrent_backup_lock(self, backup_paths, monkeypatch):
         import fcntl
@@ -1421,7 +1330,6 @@ class TestLocking:
         lock_path = backup_paths.state_dir.path / "backup.lock"
         lock_path.parent.mkdir(parents=True, exist_ok=True)
 
-        # Hold the lock open
         fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
@@ -1432,11 +1340,6 @@ class TestLocking:
         finally:
             fcntl.flock(fd, fcntl.LOCK_UN)
             os.close(fd)
-
-
-# ---------------------------------------------------------------------------
-# Utility Tests
-# ---------------------------------------------------------------------------
 
 
 class TestUtilities:
@@ -1475,14 +1378,6 @@ class TestUtilities:
         assert version is None
 
     def test_get_application_version_fallback(self, monkeypatch):
-        monkeypatch.setattr(
-            "importlib.metadata.version",
-            lambda x: (_ for _ in ()).throw(
-                _im.PackageNotFoundError
-            ),
-        )
-        # The patched version is only for the outer call; need to patch
-        # _get_application_version directly
         import importlib.metadata as _im
 
         original = _im.version
@@ -1531,18 +1426,12 @@ class TestUtilities:
             show_backup(backup_paths.backup_dir.path, "no-such-backup")
 
 
-# ---------------------------------------------------------------------------
-# Edge Cases
-# ---------------------------------------------------------------------------
-
-
 class TestEdgeCases:
     def test_create_backup_no_database(self, backup_paths, monkeypatch):
         monkeypatch.setattr(
             "ainews_config.backup._get_application_version",
             lambda: "1.4.0",
         )
-        # Remove the database
         backup_paths.database_file.path.unlink()
         manifest = create_backup(backup_paths)
         section_names = [s.name for s in manifest.sections]
@@ -1564,7 +1453,7 @@ class TestEdgeCases:
             "ainews_config.backup._get_application_version",
             lambda: "1.4.0",
         )
-        # Remove one config file — backup should still succeed
+        # A missing optional config file must not fail the backup.
         backup_paths.topics_file.path.unlink()
         manifest = create_backup(backup_paths)
         assert manifest.schema_version == 1
@@ -1605,11 +1494,6 @@ class TestEdgeCases:
         assert r.reason == "fallback message"
 
 
-# ---------------------------------------------------------------------------
-# WAL Snapshot Consistency Tests
-# ---------------------------------------------------------------------------
-
-
 class TestWALSnapshot:
     def test_backup_with_active_wal(self, backup_paths, monkeypatch):
         monkeypatch.setattr(
@@ -1646,8 +1530,6 @@ class TestWALSnapshot:
         conn = sqlite3.connect(str(db_path))
         conn.execute("INSERT INTO articles (title) VALUES ('WAL test')")
         conn.commit()
-        wal_path = Path(str(db_path) + "-wal")
-        shm_path = Path(str(db_path) + "-shm")
         conn.close()
 
         manifest = create_backup(backup_paths)
@@ -1663,11 +1545,6 @@ class TestWALSnapshot:
         ).fetchone()
         backup_conn.close()
         assert result[0] >= 1
-
-
-# ---------------------------------------------------------------------------
-# Config Mutation Concurrent with Locking Tests
-# ---------------------------------------------------------------------------
 
 
 class TestConfigMutation:
@@ -1716,11 +1593,6 @@ class TestConfigMutation:
         assert manifest.schema_version == 1
 
 
-# ---------------------------------------------------------------------------
-# Incomplete Backup Publication Tests
-# ---------------------------------------------------------------------------
-
-
 class TestIncompleteBackup:
     def test_staging_cleanup_on_failure(self, backup_paths, monkeypatch):
         monkeypatch.setattr(
@@ -1765,11 +1637,6 @@ class TestIncompleteBackup:
             if d.is_dir() and not d.name.startswith(".")
         ]
         assert backup_dirs == []
-
-
-# ---------------------------------------------------------------------------
-# Health Check Rollback Tests
-# ---------------------------------------------------------------------------
 
 
 class TestHealthCheckRollback:
@@ -1832,7 +1699,6 @@ class TestHealthCheckRollback:
         )
         m = create_backup(backup_paths)
 
-        original_env = backup_paths.env_file.path.read_text()
         backup_paths.env_file.path.write_text(
             "SECRET_KEY=changed\nADMIN_PASSWORD=changed\n"
         )
@@ -1866,11 +1732,6 @@ class TestHealthCheckRollback:
 
         current_env = backup_paths.env_file.path.read_text()
         assert "changed" in current_env
-
-
-# ---------------------------------------------------------------------------
-# Interrupted Restore Recovery Tests
-# ---------------------------------------------------------------------------
 
 
 class TestInterruptedRestore:
@@ -1930,19 +1791,16 @@ class TestInterruptedRestore:
         assert staging_dirs == []
 
     def test_staging_cleanup_after_crash_recovery(self, backup_paths, monkeypatch):
-        """Simulate a leftover staging dir from a crash, verify restore succeeds and cleans its own."""
         monkeypatch.setattr(
             "ainews_config.backup._get_application_version",
             lambda: "1.4.0",
         )
         m = create_backup(backup_paths)
 
-        # Modify current state
         backup_paths.env_file.path.write_text(
             "SECRET_KEY=changed\nADMIN_PASSWORD=changed\n"
         )
 
-        # Make backup IDs unique to avoid conflicts
         call_count = 0
         orig_make_id = _make_backup_id
 
@@ -1955,39 +1813,30 @@ class TestInterruptedRestore:
             "ainews_config.backup._make_backup_id", _unique_make_id
         )
 
-        # Simulate crash: create a leftover staging directory
+        # Simulate a crash leftover that restore must tolerate.
         fake_staging = backup_paths.backup_dir.path / ".restore-staging-crash-leftover"
         fake_staging.mkdir(parents=True, exist_ok=True)
         (fake_staging / "crash_marker.txt").write_text("crash evidence")
 
-        # Restore should succeed despite the leftover staging dir
         restore_backup(backup_paths, m.backup_id)
 
-        # Verify the restore's own staging dir is cleaned up
         restore_staging = backup_paths.backup_dir.path / f".restore-staging-{m.backup_id}"
         assert not restore_staging.exists()
 
-        # Verify state is restored
         restored_env = backup_paths.env_file.path.read_text()
         assert "test-secret-key-12345" in restored_env
 
-    def test_safety_backup_preserves_state_on_crash(self, backup_paths, monkeypatch):
-        """Verify safety backup preserves pre-restore state even if restore fails."""
+    def test_restore_creates_safety_backup_of_pre_restore_state(self, backup_paths, monkeypatch):
         monkeypatch.setattr(
             "ainews_config.backup._get_application_version",
             lambda: "1.4.0",
         )
         m = create_backup(backup_paths)
 
-        # Record original env content
-        original_env = backup_paths.env_file.path.read_text()
-
-        # Modify current state
         backup_paths.env_file.path.write_text(
             "SECRET_KEY=changed\nADMIN_PASSWORD=changed\n"
         )
 
-        # Make backup IDs unique to avoid conflicts
         call_count = 0
         orig_make_id = _make_backup_id
 
@@ -2000,17 +1849,23 @@ class TestInterruptedRestore:
             "ainews_config.backup._make_backup_id", _unique_make_id
         )
 
-        # Create a safety backup manually (simulating what restore_backup does)
-        safety = create_backup(backup_paths)
+        backup_base = backup_paths.backup_dir.path
+        existing = {p.name for p in backup_base.iterdir() if p.is_dir()}
 
-        # Verify safety backup has the modified state
-        safety_env = backup_paths.backup_dir.path / safety.backup_id / "config.tar"
-        assert safety_env.exists()
-
-        # Restore from original backup
         restore_backup(backup_paths, m.backup_id)
 
-        # Verify state is restored
+        new_backup_dirs = [
+            p
+            for p in backup_base.iterdir()
+            if p.is_dir() and p.name not in existing and (p / "manifest.json").exists()
+        ]
+        assert len(new_backup_dirs) == 1
+        config_tar = new_backup_dirs[0] / "config.tar"
+        with tarfile.open(config_tar) as tar:
+            env_member = tar.extractfile(".env")
+            assert env_member is not None
+            assert b"SECRET_KEY=changed" in env_member.read()
+
         restored_env = backup_paths.env_file.path.read_text()
         assert "test-secret-key-12345" in restored_env
 
@@ -2082,11 +1937,6 @@ class TestSecretFreeOutput:
         assert "SECRET_KEY" not in result_json
 
 
-# ---------------------------------------------------------------------------
-# Max Total Bytes Pruning Tests
-# ---------------------------------------------------------------------------
-
-
 class TestPruneMaxTotalBytes:
     def test_prune_by_total_bytes(self, backup_paths, monkeypatch):
         monkeypatch.setattr(
@@ -2148,11 +1998,6 @@ class TestPruneMaxTotalBytes:
         assert (backup_paths.backup_dir.path / m.backup_id).exists()
 
 
-# ---------------------------------------------------------------------------
-# RestorePlan New Fields Tests
-# ---------------------------------------------------------------------------
-
-
 class TestRestorePlanFields:
     def test_plan_restore_secrets_impact(self, backup_paths, monkeypatch):
         monkeypatch.setattr(
@@ -2186,11 +2031,6 @@ class TestRestorePlanFields:
 
         assert len(plan.permissions_impact) > 0
         assert any("0o600" in p for p in plan.permissions_impact)
-
-
-# ---------------------------------------------------------------------------
-# Lifecycle Driver Integration Tests
-# ---------------------------------------------------------------------------
 
 
 class TestLifecycleIntegration:
@@ -2259,19 +2099,12 @@ class TestLifecycleIntegration:
         assert plan.backup_id == m.backup_id
 
 
-# ---------------------------------------------------------------------------
-# Cross-File Config Validation Tests
-# ---------------------------------------------------------------------------
-
-
 class TestCrossFileValidation:
     def test_verify_catches_missing_provider_reference(self, backup_paths, monkeypatch):
         monkeypatch.setattr(
             "ainews_config.backup._get_application_version",
             lambda: "1.4.0",
         )
-        import io
-
         tar_path = backup_paths.backup_dir.path / "cross-validate-test"
         tar_path.mkdir(parents=True, exist_ok=True)
 
@@ -2305,8 +2138,6 @@ class TestCrossFileValidation:
             "ainews_config.backup._get_application_version",
             lambda: "1.4.0",
         )
-        import io
-
         tar_path = backup_paths.backup_dir.path / "cross-validate-valid"
         tar_path.mkdir(parents=True, exist_ok=True)
 
@@ -2331,11 +2162,6 @@ class TestCrossFileValidation:
 
         result = _verify_config_cross_validation(tar_path)
         assert result is None
-
-
-# ---------------------------------------------------------------------------
-# Include Logs Tests
-# ---------------------------------------------------------------------------
 
 
 class TestIncludeLogs:
@@ -2380,11 +2206,6 @@ class TestIncludeLogs:
         with tarfile.open(str(tar_path), "r") as tar:
             names = tar.getnames()
             assert not any("logs/" in n for n in names)
-
-
-# ---------------------------------------------------------------------------
-# Migration Identity Checksum Tests
-# ---------------------------------------------------------------------------
 
 
 class TestMigrationChecksum:
@@ -2453,11 +2274,6 @@ class TestMigrationChecksum:
         )
 
 
-# ---------------------------------------------------------------------------
-# Migration Version Fixtures Tests
-# ---------------------------------------------------------------------------
-
-
 class TestMigrationFixtures:
     def test_current_config_schema_version_defined(self):
         from ainews_config.migrations import CURRENT_CONFIG_SCHEMA_VERSION
@@ -2513,16 +2329,9 @@ class TestMigrationFixtures:
             assert len(checksums) == len(set(checksums))
 
 
-# ---------------------------------------------------------------------------
-# Corruption Detection Tests
-# ---------------------------------------------------------------------------
-
-
 class TestCorruptionDetection:
     def test_verify_detects_corrupted_tar_member(self, backup_paths, monkeypatch):
-        """Corrupt file data inside a tar while keeping tar structure valid.
-        The tar header checksums still match the corrupted data, but extractfile
-        will fail when trying to read the member content."""
+        """Corrupt member content while keeping the tar structure valid."""
         monkeypatch.setattr(
             "ainews_config.backup._get_application_version",
             lambda: "1.4.0",
@@ -2530,7 +2339,6 @@ class TestCorruptionDetection:
         manifest = create_backup(backup_paths)
         bd = backup_paths.backup_dir.path / manifest.backup_id
 
-        # Rebuild config.tar with corrupted provider content
         tar_path = bd / "config.tar"
         with tarfile.open(str(tar_path), "w") as tar:
             corrupted = b"CORRUPTED_PROVIDER_DATA" + b"\xff" * 50
@@ -2543,12 +2351,8 @@ class TestCorruptionDetection:
             info2.size = len(env_content)
             tar.addfile(info2, io.BytesIO(env_content))
 
-        # Update manifest checksum to match rebuilt tar
         new_sha = _compute_sha256(tar_path)
         new_size = tar_path.stat().st_size
-        config_section = next(
-            s for s in manifest.sections if s.name == "config"
-        )
         modified_sections = []
         for s in manifest.sections:
             if s.name == "config":
@@ -2588,8 +2392,7 @@ class TestCorruptionDetection:
     def test_verify_detects_corrupted_sqlite_backup(
         self, backup_paths, monkeypatch
     ):
-        """Write random bytes into database.sqlite and update manifest to match.
-        Verification should detect the database is corrupt."""
+        """Detect a corrupt database even when its manifest checksum matches."""
         monkeypatch.setattr(
             "ainews_config.backup._get_application_version",
             lambda: "1.4.0",
@@ -2597,13 +2400,12 @@ class TestCorruptionDetection:
         manifest = create_backup(backup_paths)
         bd = backup_paths.backup_dir.path / manifest.backup_id
 
-        # Corrupt database with random-ish bytes (same size as original)
+        # Keep the size equal to isolate corruption from size_mismatch.
         db_path = bd / "database.sqlite"
         original_size = db_path.stat().st_size
         corrupted = os.urandom(original_size)
         db_path.write_bytes(corrupted)
 
-        # Update manifest to match corrupted db
         new_sha = _compute_sha256(db_path)
         new_size = db_path.stat().st_size
         modified_sections = []
@@ -2640,7 +2442,6 @@ class TestCorruptionDetection:
         assert result.reason_code == "db_corrupt"
 
     def test_verify_detects_manifest_tampering(self, backup_paths, monkeypatch):
-        """Modify a manifest field after creation; verify detects the mismatch."""
         monkeypatch.setattr(
             "ainews_config.backup._get_application_version",
             lambda: "1.4.0",
@@ -2648,7 +2449,7 @@ class TestCorruptionDetection:
         manifest = create_backup(backup_paths)
         bd = backup_paths.backup_dir.path / manifest.backup_id
 
-        # Tamper: change application_version in manifest without changing files
+        # Tamper with a manifest field without changing any files.
         tampered = BackupManifest(
             schema_version=manifest.schema_version,
             backup_id=manifest.backup_id,
@@ -2665,10 +2466,9 @@ class TestCorruptionDetection:
         )
 
         result = verify_backup(backup_paths.backup_dir.path, manifest.backup_id)
-        # Manifest parsing succeeds, but section checksums/DB should still pass
-        # unless the tampering causes a structural issue. The main check here
-        # is that verification still runs and returns a result (valid or invalid).
         assert isinstance(result, VerifyResult)
+        assert result.valid is False
+        assert result.reason_code == "version_incompatible"
 
     def test_restore_dry_run_does_not_mutate(self, backup_paths, monkeypatch):
         """plan_restore with dry_run=True must not modify any files."""
@@ -2678,7 +2478,6 @@ class TestCorruptionDetection:
         )
         manifest = create_backup(backup_paths)
 
-        # Record checksums of all config files
         original_env = backup_paths.env_file.path.read_bytes()
         original_providers = backup_paths.providers_file.path.read_bytes()
         original_pipeline = backup_paths.pipeline_file.path.read_bytes()
@@ -2689,7 +2488,7 @@ class TestCorruptionDetection:
 
         assert isinstance(plan, RestorePlan)
         assert plan.backup_id == manifest.backup_id
-        # All files must remain unchanged
+        # Dry run must not mutate any config file.
         assert backup_paths.env_file.path.read_bytes() == original_env
         assert backup_paths.providers_file.path.read_bytes() == original_providers
         assert backup_paths.pipeline_file.path.read_bytes() == original_pipeline
@@ -2697,14 +2496,9 @@ class TestCorruptionDetection:
         assert backup_paths.topics_file.path.read_bytes() == original_topics
 
 
-# ---------------------------------------------------------------------------
-# Pruning Edge Cases
-# ---------------------------------------------------------------------------
-
-
 class TestPruningEdgeCases:
     def test_pruning_never_removes_pinned(self, backup_paths, monkeypatch):
-        """Create multiple backups, pin one, prune by count — pinned must survive."""
+        """Pinned backups survive count pruning."""
         monkeypatch.setattr(
             "ainews_config.backup._get_application_version",
             lambda: "1.4.0",
@@ -2733,7 +2527,7 @@ class TestPruningEdgeCases:
     def test_pruning_enforces_total_bytes_cap(
         self, backup_paths, monkeypatch
     ):
-        """Create backups exceeding a small total_bytes cap, verify pruning brings total under."""
+        """Pruning reduces total size to the configured cap."""
         monkeypatch.setattr(
             "ainews_config.backup._get_application_version",
             lambda: "1.4.0",
@@ -2753,14 +2547,12 @@ class TestPruningEdgeCases:
             )
             manifests.append(m)
 
-        # Compute total size
         total_bytes = 0
         for m in manifests:
             total_bytes += _get_backup_size(
                 backup_paths.backup_dir.path / m.backup_id
             )
 
-        # Set cap to half the total
         cap = total_bytes // 2
         result = prune_backups(
             backup_paths,
@@ -2770,7 +2562,6 @@ class TestPruningEdgeCases:
         )
         assert len(result.deleted) > 0
 
-        # Verify remaining backups are under the cap
         remaining_bytes = 0
         for bid in result.kept:
             remaining_bytes += _get_backup_size(
@@ -2779,14 +2570,8 @@ class TestPruningEdgeCases:
         assert remaining_bytes <= cap
 
 
-# ---------------------------------------------------------------------------
-# Migration Upgrade Fixture Tests
-# ---------------------------------------------------------------------------
-
-
 class TestMigrationUpgrade:
     def test_migration_plan_selects_correct_steps(self):
-        """Create migration fixtures for 0.9.0, verify plan_migrations picks them."""
         from ainews_config.migrations import (
             ConfigV090ToV100Migration,
             InstallMetadataV090ToV100Migration,
@@ -2805,11 +2590,10 @@ class TestMigrationUpgrade:
         assert "config_0.9.0_to_1.0.0" in ids
         assert "install_metadata_0.9.0_to_1.0.0" in ids
         assert "manifest_0.9.0_to_1.0.0" in ids
-        # Verify ordering: all migrate to 1.0.0, sorted by to_version
         assert all(m.to_version == "1.0.0" for m in plan)
 
     def test_failed_migration_leaves_old_release_usable(self, tmp_path):
-        """FakeMigration with fail_apply=True must not corrupt state; rollback is attempted."""
+        """A failed apply stops the plan before later migrations."""
         m_success = FakeMigration(
             id="m-ok",
             from_version="1.0.0",
@@ -2857,19 +2641,16 @@ class TestMigrationUpgrade:
         assert "Apply step failed" in apply_report.message
 
     def test_unsupported_version_rejected_before_mutation(self):
-        """Versions below MIN_SUPPORTED_SOURCE_VERSION are distinguishable via _parse_version."""
         from ainews_config.migrations import MIN_SUPPORTED_SOURCE_VERSION
 
         min_parts = _parse_version(MIN_SUPPORTED_SOURCE_VERSION)
         unsupported = "0.5.0"
         assert _parse_version(unsupported) < min_parts
 
-        # The planner does not enforce MIN_SUPPORTED_SOURCE_VERSION itself,
-        # but upgrade paths from unsupported versions are still valid
-        # (they go forward, not backward). Verify no crash on forward path.
+        # The planner accepts forward paths from unsupported versions; only
+        # downgrades are rejected here.
         plan = plan_migrations([], unsupported, "1.0.0")
         assert plan == []
 
-        # Downgrade from unsupported version should still be rejected
         with pytest.raises(BackupError, match="Downgrade not supported"):
             plan_migrations([], "1.0.0", unsupported)

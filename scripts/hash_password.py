@@ -5,11 +5,8 @@ Usage:
     python scripts/hash_password.py              # prompts for password (recommended)
     python scripts/hash_password.py mypassword   # pass password as argument
 
-WARNING: Passing the password as a command-line argument may expose it in
-shell history (~/.bash_history, ~/.zsh_history) and process listings (ps).
-Interactive mode (no arguments) is recommended for security.
-
-Output can be set as ADMIN_PASSWORD in your .env file.
+Passing the password as an argument exposes it in shell history and process
+listings, so interactive mode is recommended.
 """
 
 import getpass

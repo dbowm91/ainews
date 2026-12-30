@@ -34,11 +34,6 @@ ROLLBACK_RETENTION_WINDOW_DAYS = 30
 ProgressCallback = Callable[[str, str], None]
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
 def _noop_progress(phase: str, message: str) -> None:
     logger.debug("[%s] %s", phase, message)
 
@@ -54,9 +49,8 @@ def _parse_version(version_str: str) -> object:
 
 
 def _compare_versions(current: str, latest: str) -> int:
-    """Compare two version strings.
+    """Compare version strings, returning -1, 0, or 1.
 
-    Returns -1, 0, or 1 for current < latest, current == latest, current > latest.
     Falls back to string comparison if packaging is unavailable.
     """
     cur = _parse_version(current)
@@ -88,11 +82,6 @@ def _write_full_metadata(path: Path, data: dict) -> None:
     tmp.replace(path)
 
 
-# ---------------------------------------------------------------------------
-# Lock management
-# ---------------------------------------------------------------------------
-
-
 def acquire_update_lock(paths: ResolvedPaths) -> int | None:
     """Try to acquire an exclusive lock file.
 
@@ -121,11 +110,6 @@ def release_update_lock(lock_fd: int) -> None:
         logger.warning("Failed to release update lock")
 
 
-# ---------------------------------------------------------------------------
-# State queries
-# ---------------------------------------------------------------------------
-
-
 def update_status(paths: ResolvedPaths) -> UpdateOperation | None:
     """Return current update state, or ``None`` if idle."""
     return load_update_state(paths.state_dir.path)
@@ -142,11 +126,6 @@ def detect_incomplete_operation(paths: ResolvedPaths) -> UpdateOperation | None:
     return op
 
 
-# ---------------------------------------------------------------------------
-# Version check
-# ---------------------------------------------------------------------------
-
-
 def check_for_update(
     paths: ResolvedPaths,
     channel: str | None = None,
@@ -161,7 +140,6 @@ def check_for_update(
 
     resolved_channel = channel or (meta.install_type if meta else "stable")
 
-    # Check for pinned version in install metadata
     pinned_version: str | None = None
     if raw_meta:
         pinned_version = raw_meta.get("pinned_version")
@@ -187,7 +165,6 @@ def check_for_update(
     is_reinstall = cmp == 0 and current_commit and latest_commit and current_commit != latest_commit
     update_available = is_upgrade or is_reinstall
 
-    # Compute artifact size from GitHub release metadata
     artifact_size = _fetch_artifact_size(artifact_url)
 
     return UpdateCheckResult(
@@ -223,11 +200,6 @@ def _fetch_artifact_size(artifact_url: str | None) -> int | None:
     except Exception:  # noqa: BLE001
         logger.debug("Could not determine artifact size")
     return None
-
-
-# ---------------------------------------------------------------------------
-# Migration detection
-# ---------------------------------------------------------------------------
 
 
 def _detect_config_migrations(
@@ -270,7 +242,6 @@ def _migration_preflight(
     """Run migration preflight checks. Returns list of blocker messages."""
     blockers: list[str] = []
 
-    # Check if Alembic migration lock is held
     try:
         from ainews_cli.migrations import check_migration_lock
 
@@ -280,7 +251,6 @@ def _migration_preflight(
     except Exception:  # noqa: BLE001
         pass
 
-    # Validate target version is not too old
     cmp = _compare_versions(target_version, MIN_SUPPORTED_VERSION)
     if cmp < 0:
         blockers.append(
@@ -309,8 +279,7 @@ def _validate_post_migration(
     """Validate config and database after migration."""
     emit("validating_migrations", "Validating post-migration state...")
 
-    # Validate config files parse correctly — use config_root if provided (staged),
-    # otherwise fall back to the live config directory
+    # Prefer the staged config root when provided; otherwise validate live config.
     if config_root is not None:
         config_dir = config_root
     else:
@@ -336,7 +305,6 @@ def _validate_post_migration(
                     f"Post-migration validation failed: {config_file.name} is invalid: {e}"
                 ) from e
 
-    # Validate database integrity if it exists
     db_path = paths.database_file.path
     if db_path.exists():
         import sqlite3
@@ -354,11 +322,6 @@ def _validate_post_migration(
             ) from e
 
     emit("migrations_validated", "Post-migration validation passed")
-
-
-# ---------------------------------------------------------------------------
-# Disk space preflight
-# ---------------------------------------------------------------------------
 
 
 def _check_disk_space(paths: ResolvedPaths, required_bytes: int = MIN_DISK_SPACE_BYTES) -> str | None:
@@ -383,11 +346,6 @@ def _check_disk_space(paths: ResolvedPaths, required_bytes: int = MIN_DISK_SPACE
     return None
 
 
-# ---------------------------------------------------------------------------
-# Plan
-# ---------------------------------------------------------------------------
-
-
 def plan_update(
     check_result: UpdateCheckResult,
     paths: ResolvedPaths,
@@ -406,7 +364,6 @@ def plan_update(
             "Downgrade detected. Downgrades are not recommended."
         )
 
-    # Check minimum supported version
     target_cmp = _compare_versions(check_result.latest_version, MIN_SUPPORTED_VERSION)
     if target_cmp < 0:
         blockers.append(
@@ -414,20 +371,15 @@ def plan_update(
             f"supported version {MIN_SUPPORTED_VERSION}."
         )
 
-    # Disk space preflight
     disk_error = _check_disk_space(paths)
     if disk_error:
         blockers.append(disk_error)
 
-    # Detect config migrations
     config_migrations = _detect_config_migrations(
         check_result.current_version, check_result.latest_version
     )
-
-    # Detect DB migrations
     db_migrations = _detect_db_migrations(paths)
 
-    # Migration preflight checks
     migration_blockers = _migration_preflight(
         paths, check_result.current_version, check_result.latest_version
     )
@@ -436,7 +388,6 @@ def plan_update(
     backup_required = check_result.is_upgrade or check_result.is_reinstall
     total_migrations = len(config_migrations) + len(db_migrations)
 
-    # Fetch expected SHA-256 from release metadata
     sha256: str | None = None
     if check_result.artifact_name:
         try:
@@ -458,11 +409,6 @@ def plan_update(
         paths_changed=["app_dir"],
         blockers=blockers,
     )
-
-
-# ---------------------------------------------------------------------------
-# Artifact staging
-# ---------------------------------------------------------------------------
 
 
 def stage_artifact(artifact_path: Path, app_dir: Path) -> Path:
@@ -490,11 +436,7 @@ def stage_artifact(artifact_path: Path, app_dir: Path) -> Path:
     if len(extracted_items) == 1 and extracted_items[0].is_dir():
         nested = extracted_items[0]
         for child in nested.iterdir():
-            dest = staging_dir / child.name
-            if child.is_dir():
-                shutil.move(str(child), str(dest))
-            else:
-                shutil.move(str(child), str(dest))
+            shutil.move(str(child), str(staging_dir / child.name))
         nested.rmdir()
 
     return staging_dir
@@ -528,11 +470,6 @@ def _clean_stale_staging(app_dir: Path) -> None:
                 logger.info("Cleaned stale staging directory: %s", entry)
             except OSError:
                 logger.warning("Could not clean stale staging: %s", entry)
-
-
-# ---------------------------------------------------------------------------
-# Apply update
-# ---------------------------------------------------------------------------
 
 
 def _fetch_sha256_from_release(resolved: str, artifact_name: str) -> str | None:
@@ -587,7 +524,6 @@ def _download_artifact(
     save_update_state(paths.state_dir.path, operation)
     emit("downloading", f"Downloading {plan.check.artifact_name}...")
 
-    # Clean any stale staging directories before downloading
     _clean_stale_staging(paths.app_dir.path)
 
     tmp_dir = Path(tempfile.mkdtemp(prefix="ainews-update-"))
@@ -598,7 +534,6 @@ def _download_artifact(
 
     github.download_file(plan.check.artifact_url, artifact_path, "update artifact")
 
-    # Compute actual SHA-256 hash
     import hashlib
     sha256 = hashlib.sha256()
     with open(artifact_path, "rb") as f:
@@ -610,7 +545,6 @@ def _download_artifact(
     actual_sha256 = sha256.hexdigest()
     operation.artifact_sha256 = actual_sha256
 
-    # Verify checksum if expected hash is available
     expected_sha256 = plan.artifact_sha256
     if expected_sha256:
         if actual_sha256.lower() != expected_sha256.lower():
@@ -694,7 +628,6 @@ def _run_migrations(
     save_update_state(paths.state_dir.path, operation)
     emit("migrating", f"Running {total} migration(s)...")
 
-    # Run config schema migrations against the staged directory
     if plan.config_migrations:
         emit("migrating_config", f"Running {len(plan.config_migrations)} config migration(s)...")
         try:
@@ -707,7 +640,7 @@ def _run_migrations(
                 plan.check.current_version,
                 plan.check.latest_version,
             )
-            # Run migrations against staged config files, not the live directory
+            # Run migrations against staged config files, not the live directory.
             config_root = staging_path if staging_path else paths.config_dir.path
             report = execute_migration_plan(migration_plan.migrations, config_root)
             for r in report:
@@ -723,7 +656,6 @@ def _run_migrations(
         except Exception as e:
             raise RuntimeError(f"Config migration failed: {e}") from e
 
-    # Run Alembic database migrations
     if plan.db_migrations:
         emit("migrating_db", "Running database migrations...")
         result = _run_db_migrations(paths)
@@ -735,7 +667,6 @@ def _run_migrations(
         if not result.get("success"):
             raise RuntimeError(f"Database migration failed: {result.get('error')}")
 
-    # Post-migration validation against staged config
     _validate_post_migration(paths, emit, config_root=staging_path)
 
 
@@ -751,7 +682,6 @@ def _validate_health(
     operation.phase = UpdatePhase.VALIDATING
     save_update_state(paths.state_dir.path, operation)
 
-    # Health check via lifecycle driver
     if driver is not None:
         health = driver.health(timeout=30)
         operation.health_results = {"status": health.status, "success": health.success}
@@ -760,20 +690,18 @@ def _validate_health(
                 f"Health check failed after update: status={health.status}"
             )
 
-    # Doctor check (smoke test)
     if doctor_runner is not None:
         try:
             doctor_result = doctor_runner()
+        except Exception as e:  # noqa: BLE001 - doctor check is best-effort
+            logger.debug("Doctor check could not run: %s", e)
+        else:
             operation.health_results["doctor"] = doctor_result
             if doctor_result.get("failed_count", 0) > 0:
                 raise RuntimeError(
                     f"Doctor check failed after update: "
                     f"{doctor_result['failed_count']} failure(s)"
                 )
-        except Exception as e:
-            if "Doctor check failed" in str(e):
-                raise
-            logger.debug("Doctor check could not run: %s", e)
 
 
 def apply_update(
@@ -815,7 +743,6 @@ def apply_update(
         emit("failed", "Another update operation is in progress.")
         return operation
 
-    # Disk space preflight
     disk_error = _check_disk_space(paths)
     if disk_error:
         operation.phase = UpdatePhase.FAILED
@@ -848,7 +775,7 @@ def apply_update(
             if not stop_result.success:
                 raise RuntimeError(f"Failed to stop services: {stop_result.message}")
 
-        # Run migrations against staged files BEFORE activating
+        # Run migrations on staged files before activating.
         _run_migrations(plan, operation, paths, emit, staging_path=staging)
 
         emit("activating", "Installing update...")
@@ -894,17 +821,12 @@ def apply_update(
     return operation
 
 
-# ---------------------------------------------------------------------------
-# Rollback
-# ---------------------------------------------------------------------------
-
-
 def rollback_update(
     paths: ResolvedPaths,
     operation: UpdateOperation | None = None,
     emit: ProgressCallback | None = None,
 ) -> bool:
-    """Restore the previous app version from backup.
+    """Restore the previous app version from its saved path or backup.
 
     Returns ``True`` on success, ``False`` on failure.
     """
@@ -926,7 +848,6 @@ def rollback_update(
             shutil.move(previous, str(paths.app_dir.path))
             _emit("rolled_back", "Previous version restored")
         elif operation.backup_id:
-            # Verify backup is within retention window
             backup_age_ok = _check_backup_retention(paths, operation.backup_id)
             if not backup_age_ok:
                 logger.warning(
@@ -977,10 +898,7 @@ def rollback_update(
 
 
 def _check_backup_retention(paths: ResolvedPaths, backup_id: str) -> bool:
-    """Check if a backup is within the retention window.
-
-    Returns True if the backup is recent enough, False if it's too old.
-    """
+    """Return True when the backup verifies and is recent; fail open on check errors."""
     try:
         from datetime import datetime, timedelta, timezone
 
@@ -990,7 +908,6 @@ def _check_backup_retention(paths: ResolvedPaths, backup_id: str) -> bool:
         if not verify_result.valid:
             return False
 
-        # Check backup age from manifest
         backup_dir = paths.backup_dir.path
         manifest_path = backup_dir / backup_id / "manifest.json"
         if not manifest_path.exists():
@@ -1017,7 +934,7 @@ def _emit_manual_recovery_instructions(
     """Emit manual recovery instructions for failed operations."""
     emit("recovery", "")
     emit("recovery", "Manual recovery instructions:")
-    emit("recovery", f"  1. Check update status: ainews update status --json")
+    emit("recovery", "  1. Check update status: ainews update status --json")
     if operation.backup_id:
         emit("recovery", f"  2. Restore from backup: ainews restore {operation.backup_id}")
     else:
@@ -1026,16 +943,8 @@ def _emit_manual_recovery_instructions(
     emit("recovery", "  4. Check logs: ainews logs")
 
 
-# ---------------------------------------------------------------------------
-# Cleanup stale operations
-# ---------------------------------------------------------------------------
-
-
 def cleanup_stale_operations(state_dir: Path) -> int:
-    """Remove update state files for completed/failed operations older than retention window.
-
-    Returns the number of cleaned up state files.
-    """
+    """Remove terminal update state older than the retention window; return the count."""
     from datetime import datetime, timedelta, timezone
 
     state_path = state_dir / "update-state.json"
@@ -1062,11 +971,6 @@ def cleanup_stale_operations(state_dir: Path) -> int:
     except Exception:  # noqa: BLE001
         logger.debug("Could not check stale operation age")
     return 0
-
-
-# ---------------------------------------------------------------------------
-# Internal helpers
-# ---------------------------------------------------------------------------
 
 
 def _get_lifecycle_driver(paths: ResolvedPaths) -> object | None:

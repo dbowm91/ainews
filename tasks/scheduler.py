@@ -123,13 +123,9 @@ def publish_scheduled_articles(self):
 def auto_approve_review_articles(self):
     """Publish the articles waiting in the review queue, in auto-review mode.
 
-    The pipeline normally publishes an article the moment it routes it to
-    review, because in auto-review mode there is nobody waiting to approve
-    it. This task is the safety net for the articles that the pipeline did
-    not handle that way: ones that were already queued when the switch was
-    turned on, and ones queued by a path that bypasses the pipeline stages.
-
-    In manual mode it does nothing at all.
+    The pipeline normally publishes on route to review; this task is the safety
+    net for articles queued before the switch was enabled or by paths that
+    bypass the pipeline stages. In manual mode it does nothing.
     """
     if not verify_task("auto_approve_review_articles", (), {}):
         logger.error("Invalid signature for auto_approve_review_articles")

@@ -1,8 +1,8 @@
 """URL normalization and SSRF protection.
 
-Note: Most functions are pure, but validate_url_safe() and related DNS functions
-have side effects - they perform DNS resolution with caching using global state
-(_dns_cache, _dns_executor). See _TTLCache and _resolve_and_check()."""
+Most functions are pure; ``validate_url_safe()`` and DNS helpers resolve with
+global cached state (``_dns_cache``, ``_dns_executor``).
+"""
 
 from __future__ import annotations
 
@@ -88,12 +88,7 @@ def normalize_url(url: str) -> str:
 
 
 def normalize_title(title: str) -> str:
-    """Normalize a title for fuzzy dedup matching.
-
-    - Lowercase
-    - Collapse whitespace
-    - Strip leading/trailing whitespace
-    """
+    """Normalize a title for fuzzy dedup: lowercase and collapse whitespace."""
     if not title:
         return ""
     return _NORMALIZE_WHITESPACE_RE.sub(" ", title.lower().strip())
@@ -201,14 +196,8 @@ def clear_dns_cache() -> None:
 
 
 def _normalize_ip_address(hostname: str) -> str:
-    """Normalize IP address representations (decimal, hex, octal) to standard dotted notation.
-
-    Handles:
-    - Decimal: 2130706433 -> 127.0.0.1
-    - Hex: 0x7f000001 -> 127.0.0.1
-    - Octal: 0177.0.0.1 -> 127.0.0.1 (with leading zeros)
-    """
-    # Try decimal IP (e.g., 2130706433)
+    """Normalize decimal, hex, or octal IPv4 forms to dotted notation."""
+    # Accept decimal, hex, and octal IPv4 forms used to bypass naive filters.
     if hostname.isdigit():
         try:
             num = int(hostname)
@@ -218,7 +207,6 @@ def _normalize_ip_address(hostname: str) -> str:
         except (ValueError, OverflowError):
             pass
 
-    # Try hex IP (e.g., 0x7f000001)
     if hostname.startswith("0x") or hostname.startswith("0X"):
         try:
             num = int(hostname, 16)
@@ -228,16 +216,13 @@ def _normalize_ip_address(hostname: str) -> str:
         except (ValueError, OverflowError):
             pass
 
-    # Try octal IP (e.g., 0177.0.0.1)
     if hostname.startswith("0") and len(hostname) > 1 and hostname[1].isdigit():
         try:
-            # Check if all parts are valid octal
             parts = hostname.split(".")
             if len(parts) == 4:
                 decimal_parts = []
                 for part in parts:
                     if part.startswith("0") and len(part) > 1:
-                        # Octal
                         decimal_parts.append(int(part, 8))
                     else:
                         decimal_parts.append(int(part))
@@ -254,7 +239,6 @@ def _resolve_and_check(hostname: str) -> list[str]:
     if cached is not None:
         return cached
 
-    # Normalize IP address representations
     hostname = _normalize_ip_address(hostname)
 
     future = _dns_executor.submit(socket.getaddrinfo, hostname, None)
@@ -295,10 +279,9 @@ def _resolve_and_check(hostname: str) -> list[str]:
 
 
 def validate_url_safe(url: str) -> str:
-    """Validate URL has http/https scheme and no private IP addresses.
+    """Validate that a URL is http/https and resolves only to public IPs.
 
-    Performs DNS resolution to check for SSRF attempts via DNS rebinding.
-    Raises UnsafeURLError if URL is invalid or resolves to a private/reserved IP.
+    Raises UnsafeURLError on invalid scheme, missing host, or blocked IP.
     """
     if not url:
         raise UnsafeURLError("Empty URL")

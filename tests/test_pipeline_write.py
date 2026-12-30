@@ -5,10 +5,7 @@ from unittest.mock import MagicMock, patch
 
 
 class TestWriteStage:
-    """Test write stage execution with mocked LLM."""
-
     def _make_article_json(self):
-        """Create a valid article JSON string."""
         return json.dumps(
             {
                 "headline": "Test Headline",
@@ -27,7 +24,6 @@ class TestWriteStage:
         )
 
     def test_write_populates_draft(self, app, create_article, setup_pipeline_mocks):
-        """Write stage should populate draft_article."""
         with app.app_context():
             article = create_article(pipeline_status="writing")
             article.research_brief = json.dumps({"source_summary": "Summary"})
@@ -46,7 +42,6 @@ class TestWriteStage:
             work_fn.assert_called_once()
 
     def test_write_degrades_to_edit(self, app, create_article):
-        """When write fails, article should degrade to editing stage."""
         with app.app_context():
             article = create_article(
                 pipeline_status="writing",
@@ -69,7 +64,6 @@ class TestWriteStage:
             assert draft["body"] != ""
 
     def test_write_fallback_uses_extracted_text(self, app, create_article):
-        """Fallback article should use extracted text as body."""
         with app.app_context():
             article = create_article(
                 pipeline_status="writing",
@@ -88,7 +82,6 @@ class TestWriteStage:
             assert draft["body"] == "Full extracted text of the article."
 
     def test_write_fallback_preserves_attribution(self, app, create_article):
-        """Fallback article should include original attribution."""
         with app.app_context():
             article = create_article(
                 pipeline_status="writing",

@@ -12,25 +12,19 @@ _STAGE_FAILURE_PREFIX = "ainews:article:stage_failures:"
 
 
 def _get_max_total_retries() -> int:
-    """Get max total retries from Flask config, falling back to default."""
     return get_config_with_default("MAX_TOTAL_RETRIES", MAX_TOTAL_RETRIES)
 
 
 def _get_max_stage_retries() -> int:
-    """Get max stage retries from Flask config, falling back to default."""
     return get_config_with_default("MAX_STAGE_RETRIES", MAX_STAGE_RETRIES)
 
 
 def _get_max_stage_failures() -> int:
-    """Get max stage failures from Flask config, falling back to default."""
     return get_config_with_default("MAX_STAGE_FAILURES", MAX_STAGE_FAILURES)
 
 
 def _track_stage_failure(article_id: int, stage: str) -> int:
-    """Track per-stage failure in Redis and return failure count.
-
-    Returns the total number of failures for this specific stage.
-    """
+    """Increment and return the Redis failure count; 0 when Redis is unavailable."""
     try:
         from extensions import get_redis
 
@@ -44,26 +38,11 @@ def _track_stage_failure(article_id: int, stage: str) -> int:
 
 
 def _handle_stage_failure(article, stage: str, exc, run_id: int | None = None) -> bool:
-    """Handle failure for a pipeline stage.
+    """Handle a failed stage: increment counters, then terminate or retry.
 
-    Increments both per-stage (``retry_count``) and global (``total_retries``)
-    counters, then decides the next action:
-
-    * If the global retry budget is exceeded → mark article ``"failed"``.
-    * If the per-stage failure count >= 3 → mark article ``"failed"`` (early termination).
-    * If the per-stage retry budget is exceeded → degrade and advance.
-    * Otherwise → commit the incremented counters and return for retry.
-
-    Args:
-        article: Article model instance (mutated in-place).
-        stage: Stage name that failed.
-        exc: The exception that caused the failure.
-        run_id: Optional pipeline-run ID for structured logging.
-
-    Returns:
-        ``True`` if the article was degraded or permanently failed (caller
-        should not retry).  ``False`` if the article is still eligible for
-        retry.
+    Termination order: global retry budget, per-stage failure limit, then
+    per-stage retry budget (degrade and advance). Returns True when the
+    article was degraded or failed, False to retry.
     """
     from sqlalchemy.exc import SQLAlchemyError
 

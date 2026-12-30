@@ -52,7 +52,7 @@ def _classify_stuck_article(article, now):
         return "retry"
 
     age_minutes = (now - updated_at).total_seconds() / 60
-    
+
     if age_minutes >= get_stuck_threshold_minutes():
         return "dead_letter"
     elif (article.retry_count or 0) >= _get_max_stage_retries():
@@ -95,7 +95,7 @@ def _process_retry_batch(articles):
 
 
 def _resume_pipeline_timeout_failure(article) -> bool:
-    """Requeue an article failed only by the old whole-pipeline deadline."""
+    """Requeue an article failed only by the whole-pipeline deadline."""
     from constants import PipelineStatus
     from extensions import db
     from services.pipeline_failure import _get_max_stage_retries
@@ -137,7 +137,7 @@ def _resume_pipeline_timeout_failure(article) -> bool:
 
 
 def _recover_pipeline_timeout_failures(soft_cutoff) -> int:
-    """Resume old deadline failures without disturbing other failed articles."""
+    """Resume deadline failures without disturbing other failed articles."""
     pipeline_timeouts = (
         Article.query.filter(
             Article.pipeline_status == PipelineStatus.FAILED,

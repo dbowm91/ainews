@@ -17,11 +17,6 @@ logger = logging.getLogger(__name__)
 UPDATE_STATE_FILE = "update-state.json"
 
 
-# ---------------------------------------------------------------------------
-# Phase enum
-# ---------------------------------------------------------------------------
-
-
 class UpdatePhase(str, enum.Enum):
     """State machine phases for an update operation."""
 
@@ -38,11 +33,6 @@ class UpdatePhase(str, enum.Enum):
     COMPLETE = "complete"
     FAILED = "failed"
     ROLLED_BACK = "rolled_back"
-
-
-# ---------------------------------------------------------------------------
-# UpdateOperation
-# ---------------------------------------------------------------------------
 
 
 @dataclass
@@ -74,11 +64,6 @@ class UpdateOperation:
     completed_at: str | None = None
 
 
-# ---------------------------------------------------------------------------
-# UpdateCheckResult
-# ---------------------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class UpdateCheckResult:
     """Result of checking for available updates."""
@@ -98,11 +83,6 @@ class UpdateCheckResult:
     min_supported_version: str
 
 
-# ---------------------------------------------------------------------------
-# UpdatePlan
-# ---------------------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class UpdatePlan:
     """Detailed plan for an update operation."""
@@ -118,11 +98,6 @@ class UpdatePlan:
     rollback_capable: bool
     paths_changed: list[str]
     blockers: list[str]
-
-
-# ---------------------------------------------------------------------------
-# State persistence helpers
-# ---------------------------------------------------------------------------
 
 
 def _state_path(state_dir: Path) -> Path:
@@ -195,10 +170,6 @@ def clear_update_state(state_dir: Path) -> None:
     except OSError:
         logger.warning("Failed to remove update state file %s", path)
 
-
-# ---------------------------------------------------------------------------
-# Human-readable phase labels
-# ---------------------------------------------------------------------------
 
 _PHASE_DESCRIPTIONS: dict[UpdatePhase, str] = {
     UpdatePhase.IDLE: "Idle",

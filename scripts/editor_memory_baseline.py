@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture a redacted, read-only baseline for editor memory rollout planning."""
+"""Capture a redacted, read-only baseline of editor memory data."""
 
 from __future__ import annotations
 

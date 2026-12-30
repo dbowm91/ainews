@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-_MAX_OPML_SIZE_BYTES = 1024 * 1024  # 1 MB
+_MAX_OPML_SIZE_BYTES = 1024 * 1024
 _MAX_OUTLINE_DEPTH = 10
 _MAX_OUTLINE_COUNT = 500
 
@@ -44,7 +44,6 @@ def _parse_opml_outlines(
         xml_url = attrs.get("xmlUrl", attrs.get("xmlurl", ""))
 
         if xml_url:
-            # This is a feed outline
             title = attrs.get("title", "") or attrs.get("text", "")
             html_url = attrs.get("htmlUrl", attrs.get("htmlurl", ""))
             categories = list(category_path)
@@ -58,7 +57,7 @@ def _parse_opml_outlines(
                 "type": attrs.get("type", ""),
             })
 
-        # Recurse into child outlines (folders/categories)
+        # Child outlines act as folders; carry their title into the category path.
         child_title = attrs.get("title", "") or attrs.get("text", "")
         if child_title:
             child_path = category_path + [child_title]
@@ -154,7 +153,7 @@ def import_opml(
             errors=[f"Read error: {e}"],
         )
 
-    # Check for XXE indicators
+    # Reject entity declarations to prevent XXE.
     if "<!ENTITY" in content or "<!DOCTYPE" in content.upper():
         return OPMLImportResult(
             success=False,
@@ -201,7 +200,6 @@ def _process_outline(
 
     norm_url = _normalize_url(xml_url)
 
-    # Handle duplicates
     if norm_url in existing_urls:
         existing = existing_urls[norm_url]
         existing_id = existing.get("id", "?")
@@ -279,7 +277,7 @@ def export_opml(
         if isinstance(topics, dict):
             include = topics.get("include", [])
             if include:
-                # Map topic IDs to category-style attributes
+                # OPML has no topic field; export topic IDs as the category attribute.
                 category_str = " ".join(html.escape(t) for t in include)
                 attrs += f' category="{category_str}"'
 

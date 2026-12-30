@@ -13,7 +13,6 @@ logger = logging.getLogger(__name__)
 @admin_api_bp.route("/pipeline/stats")
 @require_auth
 def pipeline_stats() -> tuple[Response, int]:
-    """Get pipeline stage success/failure statistics."""
     from services.metrics import get_metrics
     from services.pipeline_monitor import get_all_stages_stats
 
@@ -48,7 +47,6 @@ def pipeline_stats() -> tuple[Response, int]:
 @admin_api_bp.route("/pipeline/dead-letter/stats")
 @require_auth
 def dead_letter_stats() -> tuple[Response, int]:
-    """Get dead letter queue statistics."""
     from datetime import datetime, timedelta, timezone
 
     from models import Article
@@ -135,7 +133,6 @@ def pipeline_backlog() -> tuple[Response, int]:
 @admin_api_bp.route("/costs")
 @require_auth
 def cost_summary() -> tuple[Response, int]:
-    """Get LLM cost summary from token usage metrics."""
     from services.cost_tracker import get_cost_summary
 
     summary = get_cost_summary()
@@ -167,7 +164,6 @@ def cost_summary() -> tuple[Response, int]:
 @admin_api_bp.route("/sources/health")
 @require_auth
 def sources_health() -> tuple[Response, int]:
-    """Get health status of all sources."""
     from models import Source
 
     sources = Source.query.order_by(Source.name).all()
@@ -193,7 +189,6 @@ def sources_health() -> tuple[Response, int]:
 @admin_api_bp.route("/pipeline/sla")
 @require_auth
 def pipeline_sla() -> tuple[Response, int]:
-    """Return SLA metrics for article processing."""
     from datetime import datetime, timedelta, timezone
 
     from sqlalchemy import func

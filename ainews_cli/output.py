@@ -118,8 +118,7 @@ class OutputFormatter:
             print(" ".join(parts), file=sys.stderr)
 
             if remediation:
-                hint = f"  Fix: {remediation}" if not self.no_color else f"  Fix: {remediation}"
-                print(hint, file=sys.stderr)
+                print(f"  Fix: {remediation}", file=sys.stderr)
 
     def result(self, data: dict[str, Any], exit_code: int = exit_codes.SUCCESS) -> None:
         if self.json_mode:

@@ -36,11 +36,7 @@ def _search_outcome(results):
 
 
 def _make_brief(claims=None, impact_score=50):
-    """Helper to build a ResearchBrief with mock claims that have .claim attr.
-
-    Note: _is_degenerate_research accesses claim.claim (KeyClaim.claim).
-    We use MagicMock to match the actual attribute the code reads.
-    """
+    """Build a mock brief whose claims expose .claim, matching KeyClaim.claim."""
     if claims is None:
         claims = []
     mock_claims = []
@@ -55,17 +51,13 @@ def _make_brief(claims=None, impact_score=50):
 
 
 class TestIsDegenerateResearch:
-    """Tests for _is_degenerate_research function."""
-
     def test_returns_true_when_no_key_claims(self):
-        """Degenerate when key_claims is empty."""
         from tasks.research import _is_degenerate_research
 
         brief = _make_brief(claims=[], impact_score=50)
         assert _is_degenerate_research(brief) is True
 
     def test_returns_true_when_all_claims_empty_content(self):
-        """Degenerate when all claims have empty content."""
         from tasks.research import _is_degenerate_research
 
         brief = _make_brief(claims=["", "  "], impact_score=50)
@@ -86,14 +78,12 @@ class TestIsDegenerateResearch:
         assert _is_degenerate_research(brief) is False
 
     def test_returns_true_when_claims_exist_but_all_whitespace(self):
-        """Degenerate when claims are only whitespace."""
         from tasks.research import _is_degenerate_research
 
         brief = _make_brief(claims=["   ", "\n\t"], impact_score=80)
         assert _is_degenerate_research(brief) is True
 
     def test_mixed_valid_and_empty_claims_passes_claim_check(self):
-        """At least one non-empty claim passes the claim validity check."""
         from tasks.research import _is_degenerate_research
 
         brief = _make_brief(claims=["", "Real claim"], impact_score=50)
@@ -101,20 +91,15 @@ class TestIsDegenerateResearch:
 
 
 class TestFormatWebResults:
-    """Tests for _format_web_results function."""
-
     def test_returns_no_web_results_when_empty(self):
-        """Returns placeholder for empty list."""
         from tasks.research import _format_web_results
         assert _format_web_results([]) == "(no web results)"
 
     def test_returns_no_web_results_when_none(self):
-        """Returns placeholder for None."""
         from tasks.research import _format_web_results
         assert _format_web_results(None) == "(no web results)"
 
     def test_formats_single_result(self):
-        """Formats a single web result."""
         from tasks.research import _format_web_results
 
         results = [{"title": "Title", "url": "https://example.com", "snippet": "Snippet text"}]
@@ -125,7 +110,6 @@ class TestFormatWebResults:
         assert "Retrieved excerpt: Snippet text" in output
 
     def test_formats_multiple_results(self):
-        """Formats multiple web results separated by blank lines."""
         from tasks.research import _format_web_results
 
         results = [
@@ -137,8 +121,7 @@ class TestFormatWebResults:
         assert "Source: First" in output
         assert "Source: Second" in output
 
-    def test_truncates_snippet_to_300_chars(self):
-        """Snippet is truncated to 300 characters."""
+    def test_truncates_snippet_to_1800_chars(self):
         from tasks.research import _format_web_results
 
         results = [{"title": "T", "url": "u", "snippet": "X" * 2500}]
@@ -148,7 +131,6 @@ class TestFormatWebResults:
         assert "X" * 1801 not in output
 
     def test_handles_missing_fields(self):
-        """Defaults for missing title, url, snippet."""
         from tasks.research import _format_web_results
 
         results = [{}]
@@ -160,10 +142,7 @@ class TestFormatWebResults:
 
 
 class TestPerformWebSearchAndSynthesis:
-    """Tests for _perform_web_search_and_synthesis function."""
-
     def test_returns_empty_when_web_search_disabled(self):
-        """Returns empty results when rc.web_search is False."""
         from tasks.research import _perform_web_search_and_synthesis
 
         article = MagicMock()
@@ -176,7 +155,6 @@ class TestPerformWebSearchAndSynthesis:
         assert synthesis == ""
 
     def test_uses_configured_search_provider(self, app):
-        """Uses specified search provider when rc.web_search_provider is set."""
         from tasks.research import _perform_web_search_and_synthesis
 
         article = MagicMock()
@@ -225,7 +203,6 @@ class TestPerformWebSearchAndSynthesis:
         assert call_order == ["commit", "synthesis"]
 
     def test_uses_default_search_when_no_provider(self, app):
-        """Falls back to search_web when no provider configured."""
         from tasks.research import _perform_web_search_and_synthesis
 
         article = MagicMock()
@@ -265,7 +242,6 @@ class TestPerformWebSearchAndSynthesis:
         assert len(results) == 1
 
     def test_returns_empty_when_no_search_results(self, app):
-        """Returns empty when search returns no results."""
         from tasks.research import _perform_web_search_and_synthesis
 
         article = MagicMock()
@@ -288,7 +264,6 @@ class TestPerformWebSearchAndSynthesis:
         assert synthesis == ""
 
     def test_uses_tools_when_configured(self, app):
-        """Uses run_subagent_with_tools when stage_config.tools is set."""
         from tasks.research import _perform_web_search_and_synthesis
 
         article = MagicMock()
@@ -329,7 +304,6 @@ class TestPerformWebSearchAndSynthesis:
         assert synthesis == "tools synthesis"
 
     def test_warns_on_fallback(self, app):
-        """Logs warning when subagent used_fallback."""
         from tasks.research import _perform_web_search_and_synthesis
 
         article = MagicMock()
@@ -370,10 +344,7 @@ class TestPerformWebSearchAndSynthesis:
 
 
 class TestGetRelatedAndContext:
-    """Tests for _get_related_and_context function."""
-
     def test_returns_related_and_empty_context_when_no_topics(self, app):
-        """Returns related articles but empty context when no topics."""
         from tasks.research import _get_related_and_context
 
         article = MagicMock()
@@ -393,7 +364,6 @@ class TestGetRelatedAndContext:
         assert trend_memory == ""
 
     def test_populates_context_when_topics_exist(self, app, monkeypatch):
-        """Fetches topic_notes and trend_memory when topics exist."""
         from tasks.research import _get_related_and_context
         from schemas.pipeline import load_pipeline_config
 
@@ -432,7 +402,6 @@ class TestGetRelatedAndContext:
         assert trend_memory == "trend memory text"
 
     def test_handles_empty_topic_notes(self, app, monkeypatch):
-        """Handles empty topic_notes dict gracefully."""
         from tasks.research import _get_related_and_context
         from schemas.pipeline import load_pipeline_config
 
@@ -469,10 +438,7 @@ class TestGetRelatedAndContext:
 
 
 class TestPerformQualityAssessment:
-    """Tests for _perform_quality_assessment function."""
-
     def test_logs_quality_scores_on_success(self):
-        """Logs quality scores when assessment succeeds."""
         from tasks.research import _perform_quality_assessment
 
         article = MagicMock()
@@ -495,7 +461,6 @@ class TestPerformQualityAssessment:
             _perform_quality_assessment(article, brief)
 
     def test_tolerates_quality_assessment_failure(self):
-        """Quality assessment exceptions are caught and logged."""
         from tasks.research import _perform_quality_assessment
 
         article = MagicMock()
@@ -508,7 +473,6 @@ class TestPerformQualityAssessment:
             _perform_quality_assessment(article, brief)
 
     def test_skips_when_no_claims_content(self):
-        """Skips assessment when brief has no non-empty claim content."""
         from tasks.research import _perform_quality_assessment
 
         article = MagicMock()
@@ -523,7 +487,6 @@ class TestPerformQualityAssessment:
         mock_qs.assert_not_called()
 
     def test_skips_when_key_claims_none(self):
-        """Skips assessment when key_claims is None."""
         from tasks.research import _perform_quality_assessment
 
         article = MagicMock()
@@ -539,10 +502,7 @@ class TestPerformQualityAssessment:
 
 
 class TestHandleQualityGateAndTransition:
-    """Tests for _handle_quality_gate_and_transition function."""
-
     def test_routes_to_review_on_degenerate_brief(self, app, create_article, monkeypatch):
-        """Routes to REVIEW when research brief is degenerate."""
         monkeypatch.setenv("CELERY_TASK_SECRET", "test-secret-key-at-least-32-characters-long")
         with app.app_context():
             from tasks.research import _handle_quality_gate_and_transition
@@ -567,7 +527,6 @@ class TestHandleQualityGateAndTransition:
             mock_dispatch.assert_called_once()
 
     def test_transitions_to_writing_on_pass(self, app, create_article, monkeypatch):
-        """Transitions to WRITING when quality gate passes."""
         monkeypatch.setenv("CELERY_TASK_SECRET", "test-secret-key-at-least-32-characters-long")
         with app.app_context():
             from tasks.research import _handle_quality_gate_and_transition
@@ -592,7 +551,6 @@ class TestHandleQualityGateAndTransition:
             mock_dispatch.assert_called_once()
 
     def test_no_logging_when_run_id_none(self, app, create_article, monkeypatch):
-        """Skips pipeline logging when run_id is None."""
         monkeypatch.setenv("CELERY_TASK_SECRET", "test-secret-key-at-least-32-characters-long")
         with app.app_context():
             from tasks.research import _handle_quality_gate_and_transition
@@ -616,7 +574,6 @@ class TestHandleQualityGateAndTransition:
             mock_log.assert_not_called()
 
     def test_db_commit_failure_triggers_rollback(self, app, create_article, monkeypatch):
-        """SQLAlchemyError on commit triggers rollback and re-raises."""
         monkeypatch.setenv("CELERY_TASK_SECRET", "test-secret-key-at-least-32-characters-long")
         with app.app_context():
             from tasks.research import _handle_quality_gate_and_transition
@@ -641,10 +598,7 @@ class TestHandleQualityGateAndTransition:
 
 
 class TestGenerateResearchBrief:
-    """Tests for _generate_research_brief function."""
-
     def test_calls_llm_with_correct_params(self, app, create_article, monkeypatch):
-        """Builds prompt and calls chat_structured with correct parameters."""
         monkeypatch.setenv("CELERY_TASK_SECRET", "test-secret-key-at-least-32-characters-long")
         with app.app_context():
             from tasks.research import _generate_research_brief
@@ -695,8 +649,6 @@ class TestGenerateResearchBrief:
 
 
 class TestResearchArticleTask:
-    """Tests for the research_article Celery task entry point."""
-
     def test_research_task_budget_exceeds_nested_request_budget(self):
         """Research must not be worker-killed before its bounded LLM calls finish."""
         from tasks.research import research_article
@@ -723,7 +675,7 @@ class TestResearchArticleTask:
             article = create_article(pipeline_status="selected")
 
             with patch("tasks.pipeline.run_stage", return_value={"article_id": article.id}) as mock_run:
-                result = research_article.run(article.id, run_id=42)
+                research_article.run(article.id, run_id=42)
 
             call_args = mock_run.call_args
             assert call_args[0][0] == "researcher"
@@ -734,7 +686,6 @@ class TestResearchArticleTask:
     def test_research_article_work_transitions_before_generating_brief(
         self, app, create_article, monkeypatch
     ):
-        """The research work closure resolves its pipeline transition helper."""
         monkeypatch.setenv("CELERY_TASK_SECRET", "test-secret-key-at-least-32-characters-long")
         with app.app_context():
             from constants import PipelineStatus
@@ -766,7 +717,6 @@ class TestResearchArticleTask:
             assert result == {"article_id": article.id}
 
     def test_research_article_with_none_run_id(self, app, create_article, monkeypatch):
-        """research_article works with default run_id=None."""
         monkeypatch.setenv("CELERY_TASK_SECRET", "test-secret-key-at-least-32-characters-long")
         with app.app_context():
             from tasks.research import research_article

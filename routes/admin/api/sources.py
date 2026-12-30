@@ -16,7 +16,6 @@ logger = logging.getLogger(__name__)
 @admin_api_bp.route("/sources", methods=["GET"])
 @require_auth
 def list_sources() -> tuple[Response, int]:
-    """List all sources."""
     from models import Source
 
     sources = Source.query.order_by(Source.name.asc()).all()
@@ -49,7 +48,6 @@ def list_sources() -> tuple[Response, int]:
 @require_auth
 @csrf_for_session_auth
 def create_source() -> tuple[Response, int] | Response:
-    """Create a new source."""
     from extensions import db
     from models import Source
 
@@ -123,7 +121,6 @@ def create_source() -> tuple[Response, int] | Response:
 @admin_api_bp.route("/sources/<int:source_id>", methods=["GET"])
 @require_auth
 def get_source(source_id: int) -> tuple[Response, int]:
-    """Get a specific source."""
     from extensions import db
     from models import Source
 
@@ -155,7 +152,6 @@ def get_source(source_id: int) -> tuple[Response, int]:
 @require_auth
 @csrf_for_session_auth
 def update_source(source_id: int) -> tuple[Response, int] | Response:
-    """Update a source."""
     from extensions import db
     from models import Source
 
@@ -226,7 +222,6 @@ def update_source(source_id: int) -> tuple[Response, int] | Response:
 @require_auth
 @csrf_for_session_auth
 def update_source_partial(source_id: int) -> tuple[Response, int] | Response:
-    """Partially update a source."""
     from extensions import db
     from models import Source
 
@@ -315,7 +310,6 @@ def update_source_partial(source_id: int) -> tuple[Response, int] | Response:
 @require_auth
 @csrf_for_session_auth
 def delete_source(source_id: int) -> tuple[Response, int] | Response:
-    """Delete a source."""
     from extensions import db
     from models import Source
 
@@ -343,7 +337,6 @@ def delete_source(source_id: int) -> tuple[Response, int] | Response:
 @require_auth
 @csrf_for_session_auth
 def refresh_source(source_id: int) -> tuple[Response, int] | Response:
-    """Trigger an immediate crawl of a specific source."""
     from tasks.crawl import crawl_source
 
     from extensions import db
@@ -351,10 +344,8 @@ def refresh_source(source_id: int) -> tuple[Response, int] | Response:
     from logging_config import get_request_id
 
     source = db.get_or_404(Source, source_id)
-    # Reconstruct adapter config from persisted Source fields. The stored
-    # Source model only retains URL fields (feed_url / url); full adapter
-    # config (API list_url, Web selectors) lives in sources.yaml. We rebuild
-    # what we can and skip refresh otherwise.
+    # Rebuild adapter config from persisted Source fields; full API/Web config
+    # (list_url, selectors) lives in sources.yaml and is not stored on Source.
     from schemas.source import ADAPTER_CONFIGS
 
     adapter_cfg_schema = ADAPTER_CONFIGS.get(source.source_type)

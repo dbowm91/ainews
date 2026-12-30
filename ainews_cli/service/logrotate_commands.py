@@ -25,9 +25,9 @@ _out = OutputFormatter()
 
 _LOGROTATE_STATE_FILE = "logrotate-state.json"
 
-# Paths that should NOT have logrotate rules (journald, Docker, system)
+# Journald-managed paths; logrotate rules would duplicate their rotation.
 _JOURNALD_PATHS = {"/var/log/journal", "/run/log/journal"}
-_DOCKER_LOG_DRIVER = "json-file"  # Default Docker log driver
+_DOCKER_LOG_DRIVER = "json-file"
 
 # Directories a log file must never resolve into.
 _SENSITIVE_DIRS = ("/etc", "/proc", "/sys", "/dev")
@@ -36,9 +36,8 @@ _SENSITIVE_DIRS = ("/etc", "/proc", "/sys", "/dev")
 def _is_within(target: Path, sensitive: str) -> bool:
     """Return True when ``target`` is ``sensitive`` or lives inside it.
 
-    Both the literal and the resolved form of ``sensitive`` are compared, so
-    the check still holds on hosts where the sensitive directory is itself a
-    symlink (for example ``/etc`` -> ``/private/etc`` on macOS).
+    The resolved form of ``sensitive`` is compared too, so symlinked
+    directories such as ``/etc`` -> ``/private/etc`` on macOS are caught.
     """
     candidates = {sensitive}
     try:
@@ -53,7 +52,6 @@ def _is_within(target: Path, sensitive: str) -> bool:
             return True
     return False
 
-# Unsafe path patterns
 _PATH_TRAVERSAL_PATTERN = re.compile(r"\.\./|/\.\.|\\.\\|\\.\\.\\.")
 _NEWLINE_PATTERN = re.compile(r"[\n\r]")
 
@@ -88,17 +86,11 @@ def _get_log_dir() -> Path:
 
 
 def _validate_log_path(path: str) -> list[dict[str, str]]:
-    """Validate a log path for safety.
-
-    Checks for:
-    - Path traversal sequences
-    - Newline injection
-    - Symlinks to sensitive locations
-    - Journald or Docker managed paths
+    """Validate a log path for traversal, newline injection, sensitive symlinks,
+    and journald-managed locations. Returns check results.
     """
     checks: list[dict[str, str]] = []
 
-    # Check for path traversal
     if _PATH_TRAVERSAL_PATTERN.search(path):
         checks.append({
             "name": f"path_traversal:{path}",
@@ -107,7 +99,6 @@ def _validate_log_path(path: str) -> list[dict[str, str]]:
         })
         return checks
 
-    # Check for newline injection
     if _NEWLINE_PATTERN.search(path):
         checks.append({
             "name": f"newline_injection:{path}",
@@ -116,15 +107,10 @@ def _validate_log_path(path: str) -> list[dict[str, str]]:
         })
         return checks
 
-    # Check if path is a symlink
     try:
         path_obj = Path(path.split("*")[0])  # Handle glob patterns
         if path_obj.is_symlink():
             target = path_obj.resolve()
-            # Check if symlink points to sensitive location. The sensitive
-            # directories are resolved too, because on some hosts (macOS, some
-            # container images) /etc is itself a symlink to /private/etc and a
-            # plain string comparison would not match the resolved target.
             for sensitive in _SENSITIVE_DIRS:
                 if _is_within(target, sensitive):
                     checks.append({
@@ -136,7 +122,6 @@ def _validate_log_path(path: str) -> list[dict[str, str]]:
     except (OSError, ValueError):
         pass
 
-    # Check if path is in journald directory
     for journal_path in _JOURNALD_PATHS:
         if path.startswith(journal_path):
             checks.append({
@@ -162,7 +147,6 @@ def _detect_duplicate_rules(rule_name: str, log_paths: list[str], state: dict) -
         if existing_rule.get("name") == rule_name:
             continue
 
-        # Check if any log paths overlap
         existing_paths = set(existing_rule.get("log_paths", []))
         new_paths = set(log_paths)
 
@@ -184,7 +168,6 @@ def _check_docker_logs() -> list[dict[str, str]]:
     """Check if Docker is managing logs that we might duplicate."""
     checks: list[dict[str, str]] = []
 
-    # Check if Docker is running
     if not shutil.which("docker"):
         return checks
 
@@ -219,7 +202,6 @@ def _check_journald_config() -> list[dict[str, str]]:
 
     try:
         content = journald_conf.read_text(encoding="utf-8")
-        # Check for SystemMaxUse or SystemMaxFileSize
         if "SystemMaxUse" in content or "SystemMaxFileSize" in content:
             checks.append({
                 "name": "journald_rotation",
@@ -257,19 +239,13 @@ def configure_rotation(
     if scope == "system" and os.geteuid() != 0:
         _out.error("System-scope logrotate configuration requires root.", exit_codes.PERMISSION_ERROR)
 
-    # Validate log paths
     all_checks: list[dict[str, str]] = []
     for log_path in spec.log_paths:
         all_checks.extend(_validate_log_path(log_path))
 
-    # Check for duplicate rules
     state = _load_logrotate_state()
     all_checks.extend(_detect_duplicate_rules(spec.name, spec.log_paths, state))
-
-    # Check Docker logs
     all_checks.extend(_check_docker_logs())
-
-    # Check journald config
     all_checks.extend(_check_journald_config())
 
     failures = [c for c in all_checks if c["status"] == "FAIL"]
@@ -369,7 +345,6 @@ def validate_rotation(
             checks.append({"name": rule["name"], "status": "FAIL", "message": f"Rule file missing: {rule_path}"})
             continue
 
-        # Validate log paths in the rule
         for log_path in rule.get("log_paths", []):
             checks.extend(_validate_log_path(log_path))
 

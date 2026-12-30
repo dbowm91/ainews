@@ -5,8 +5,6 @@ from unittest.mock import MagicMock, patch
 
 
 class TestToolRegistry:
-    """Test tool registry functions."""
-
     def test_register_tool(self):
         from services.subagent import _TOOL_REGISTRY, register_tool, ToolDefinition
 
@@ -79,8 +77,6 @@ class TestToolRegistry:
 
 
 class TestBuiltInTools:
-    """Test built-in tool functions."""
-
     def test_get_topic_note_success(self, app):
         with app.app_context():
             from services.subagent import initialize_tool_registry, _TOOL_REGISTRY
@@ -249,8 +245,6 @@ class TestBuiltInTools:
 
 
 class TestGetAllToolsCached:
-    """Test _get_all_tools_cached function."""
-
     def test_returns_tuple_of_tools(self, app):
         with app.app_context():
             from services.subagent import _get_all_tools_cached
@@ -269,8 +263,6 @@ class TestGetAllToolsCached:
 
 
 class TestBuiltInToolsExtended:
-    """Test additional built-in tools that were previously untested."""
-
     def test_get_topic_notes_for_topics_success(self, app):
         with app.app_context():
             from services.subagent import _build_context_tools

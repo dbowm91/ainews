@@ -1,24 +1,8 @@
-"""Tests for the Halloy theme registry (Phase 2).
+"""Tests for the Halloy theme registry.
 
-These tests cover:
-
-- bundled discovery from a ``BundleLocation``;
-- external discovery from a temporary directory;
-- external-over-bundled precedence;
-- duplicate bundled/external ID handling;
-- invalid external file isolation;
-- missing/unreadable external directory;
-- unsupported extensions and nested directories;
-- file count and byte limits;
-- path traversal and absolute-path rejection;
-- symlink file/directory escape;
-- Unicode normalization collisions;
-- invalid configured default fallback;
-- all-resource failure -> emergency theme;
-- immutable registry/list results;
-- no repeated parsing after startup;
-- stable ordering and metadata;
-- emergency theme presence regardless of state.
+Covers bundled and external discovery, precedence, duplicate and invalid file
+handling, path hardening, size limits, Unicode normalization collisions,
+default resolution, immutability, and emergency fallback.
 """
 
 from __future__ import annotations
@@ -29,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from services.themes.errors import ThemeValidationError
 from services.themes.registry import (
     EMERGENCY_RESERVED_ID,
     BundleLocation,
@@ -43,8 +28,6 @@ from services.themes.registry import (
     build_registry,
 )
 
-
-# ------------------------------------------------------------------ fixtures
 
 VALID_DARK = """\
 [general]
@@ -160,9 +143,6 @@ def _temp_dir() -> Iterator[Path]:
         yield Path(tmp)
 
 
-# ------------------------------------------------------------------- validators
-
-
 class TestValidateId:
     def test_rejects_empty(self) -> None:
         with pytest.raises(Exception):
@@ -240,9 +220,6 @@ class TestDisplayNameFromStem:
         assert _display_name_from_stem("plain") == "plain"
 
 
-# -------------------------------------------------------------- path hardening
-
-
 class TestSafeExternalPath:
     def test_accepts_child_file(self, tmp_path: Path) -> None:
         child = tmp_path / "Theme.toml"
@@ -266,9 +243,6 @@ class TestSafeExternalPath:
             pytest.skip("symlinks not supported on this platform")
         with pytest.raises(Exception):
             _safe_external_path(tmp_path, link)
-
-
-# --------------------------------------------------------- emergency fallback
 
 
 class TestEmergencyFallback:
@@ -298,9 +272,6 @@ class TestEmergencyFallback:
         registry, _ = build_registry(bundled=bundle, settings=settings)
         fallback = registry.get("not-a-real-id")
         assert fallback.id == "valid-dark"
-
-
-# ----------------------------------------------------- bundled discovery tests
 
 
 class TestBundledDiscovery:
@@ -346,20 +317,15 @@ class TestBundledDiscovery:
         registry, diags = build_registry(bundled=bundle, settings=settings)
         codes = [d.code for d in diags.diagnostics]
         assert "themes.bundled.duplicate" in codes
-        # Only one entry kept
         assert "hello" in registry.themes
 
     def test_bundled_files_must_match_filesystem(self) -> None:
-        # All-bad bundle yields emergency only with diagnostic
         bundle = BundleLocation(name="test", files={})
         settings = RegistryBuildSettings(enabled=True)
         registry, diags = build_registry(bundled=bundle, settings=settings)
         assert EMERGENCY_RESERVED_ID in registry.themes
         codes = [d.code for d in diags.diagnostics]
         assert "themes.registry.empty" in codes
-
-
-# --------------------------------------------------- external discovery tests
 
 
 class TestExternalDiscovery:
@@ -413,7 +379,6 @@ class TestExternalDiscovery:
             enabled=True, custom_dir=missing, allow_custom=True
         )
         registry, diags = build_registry(bundled=_dark_bundle(), settings=settings)
-        # No external themes; bundled still loads.
         assert "valid-dark" in registry.themes
         codes = [d.code for d in diags.diagnostics]
         assert "themes.custom_dir.missing" in codes
@@ -431,10 +396,8 @@ class TestExternalDiscovery:
     def test_duplicate_external_id_independent_of_order(
         self, tmp_path: Path
     ) -> None:
-        # "custom.toml" and "CUSTOM.toml" both normalize to "custom".
-        # On a case-insensitive filesystem (macOS APFS, Windows) those two
-        # names are the same file, so the collision cannot be constructed
-        # and the test would assert against a single theme.
+        # On a case-insensitive filesystem (macOS APFS, Windows) both names
+        # resolve to one file, so the collision cannot be constructed.
         (tmp_path / "custom.toml").write_text(VALID_DARK)
         (tmp_path / "CUSTOM.toml").write_text(VALID_DARK)
         if len(list(tmp_path.glob("*.toml"))) < 2:
@@ -450,7 +413,6 @@ class TestExternalDiscovery:
         assert "themes.external.duplicate" in codes
 
     def test_file_count_limit(self, tmp_path: Path) -> None:
-        # Create MAX_EXTERNAL_FILES + 5 files
         for i in range(MAX_EXTERNAL_FILES + 5):
             (tmp_path / f"f{i:04d}.toml").write_text(VALID_DARK)
         settings = RegistryBuildSettings(
@@ -461,7 +423,6 @@ class TestExternalDiscovery:
         assert "themes.custom_file.count_limit" in codes
 
     def test_byte_limit_rejects_large(self, tmp_path: Path) -> None:
-        # Use a file slightly larger than the limit
         big_content = b"# padding\n" * (
             (MAX_EXTERNAL_FILE_BYTES // len(b"# padding\n")) + 100
         )
@@ -477,7 +438,6 @@ class TestExternalDiscovery:
     def test_symlink_directory_is_rejected(self, tmp_path: Path) -> None:
         target = tmp_path.parent / "real_dir"
         target.mkdir(exist_ok=True)
-        # Make target not empty so a chdir wouldn't matter
         (target / "real.toml").write_text(VALID_DARK)
         link_dir = tmp_path / "link_dir"
         try:
@@ -510,29 +470,18 @@ class TestExternalDiscovery:
     def test_reserved_id_external_rejected(self) -> None:
         """External themes cannot shadow the reserved emergency ID.
 
-        We test the precedence layer directly rather than through external
-        file discovery (which can't easily produce the ``__emergency__``
-        identifier because normalize_identifier strips leading underscores).
+        External file discovery cannot produce the identifier because
+        normalization strips leading underscores, so the validator is checked
+        directly.
         """
-
-        # Construct a synthetic external entry that pretends to have the
-        # reserved identifier.
-        bundle = BundleLocation(name="test", files={})
-        # Use a path-level registry build to assert the warning fires.
-        # We simulate this by directly checking the validator:
-        import pytest as _pytest
-
-        with _pytest.raises(Exception):
-            from services.themes.registry import _validate_id
-
+        with pytest.raises(ThemeValidationError, match="reserved"):
             _validate_id(EMERGENCY_RESERVED_ID)
 
 
 class TestUnicodeNormalizationCollisions:
     def test_hyphen_and_underscore_collision(self, tmp_path: Path) -> None:
-        # The two stems normalize to the same identifier: foo-bar and foo_bar
-        # both become foo-bar (underscore is non-alnum, becomes hyphen, then
-        # the underscores disappear and the hyphens dedupe).
+        # Both stems become foo-bar: underscore turns into a hyphen, then
+        # consecutive hyphens collapse.
         (tmp_path / "foo-bar.toml").write_text(VALID_DARK)
         (tmp_path / "foo_bar.toml").write_text(VALID_DARK)
         settings = RegistryBuildSettings(
@@ -544,12 +493,8 @@ class TestUnicodeNormalizationCollisions:
         assert "themes.external.duplicate" in codes
 
 
-# ----------------------------------------------------------- precedence tests
-
-
 class TestPrecedence:
     def test_external_overrides_bundled(self, tmp_path: Path) -> None:
-        # Override bundled "valid-dark" with a different value via external
         external_dark = """\
 [general]
 background = "#1A1A1A"
@@ -594,9 +539,6 @@ url = "#FFAA00"
         assert "themes.external.override" in codes
 
 
-# --------------------------------------------------- default resolution tests
-
-
 class TestDefaultResolution:
     def test_invalid_default_falls_back(self) -> None:
         bundle = _dark_bundle()
@@ -606,7 +548,6 @@ class TestDefaultResolution:
             default_dark_id="valid-dark",
         )
         registry, diags = build_registry(bundled=bundle, settings=settings)
-        # Default falls back to default_dark
         assert registry.default_theme.id == "valid-dark"
 
     def test_dark_light_distinct_defaults(self) -> None:
@@ -636,9 +577,6 @@ class TestDefaultResolution:
         assert registry.resolve_system(prefers_dark=False).id == "valid-light"
 
 
-# ----------------------------------------------------- immutability & ordering
-
-
 class TestRegistryImmutability:
     def test_themes_mapping_is_immutable(self) -> None:
         bundle = _dark_bundle()
@@ -655,7 +593,6 @@ class TestRegistryImmutability:
         registry, _ = build_registry(bundled=bundle, settings=settings)
         result = registry.list_themes()
         assert isinstance(result, tuple)
-        # Sorted by id
         ids = [t.id for t in result]
         assert ids == sorted(ids)
 
@@ -668,9 +605,6 @@ class TestRegistryImmutability:
             theme.display_name = "hacked"  # type: ignore[misc]
 
 
-# ----------------------------------------------------- structural invariants
-
-
 class TestStructuralInvariants:
     def test_content_digest_is_short_hex(self) -> None:
         bundle = _dark_bundle()
@@ -681,32 +615,26 @@ class TestStructuralInvariants:
         int(theme.content_digest, 16)  # Raises if not hex
 
     def test_no_repeated_parsing(self) -> None:
-        # Building the registry twice must not call load_bundled_manifest
-        # twice (that would be expensive). We assert that build_registry is
-        # the parser, and a subsequent get() never re-parses.
+        # Parsing happens once at build time; get() returns the stored theme.
         bundle = _dark_bundle()
         settings = RegistryBuildSettings(enabled=True)
         registry, _ = build_registry(bundled=bundle, settings=settings)
-        # Multiple get() calls do not change anything
         first = registry.get("valid-dark")
         second = registry.get("valid-dark")
         assert first is second
         assert first.css == second.css
 
     def test_emergency_theme_in_every_registry(self) -> None:
-        # Bundle with one theme still has emergency
         bundle = _dark_bundle()
         settings = RegistryBuildSettings(enabled=True)
         registry, _ = build_registry(bundled=bundle, settings=settings)
         assert EMERGENCY_RESERVED_ID in registry.themes
 
-        # Bundle with no themes still has emergency
         empty_bundle = BundleLocation(name="test", files={})
         registry, _ = build_registry(bundled=empty_bundle, settings=settings)
         assert EMERGENCY_RESERVED_ID in registry.themes
 
     def test_filename_normalization_case_insensitive(self) -> None:
-        # Mixed-case TOML extension allowed
         assert _normalize_theme_file_name("Foo.TOML") == "Foo.TOML"
         with pytest.raises(Exception):
             _normalize_theme_file_name("Foo.txt")

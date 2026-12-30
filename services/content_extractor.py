@@ -59,10 +59,7 @@ def _detect_paywall(html: str) -> bool:
 
 
 def _fetch_with_timeout(url: str, timeout: int = 30) -> tuple[str, str]:
-    """Fetch URL content using the safe fetch client.
-
-    Returns raw HTML on success and preserves typed safe-fetch failures.
-    """
+    """Fetch via the safe-fetch client, returning (html, final_url)."""
     from services.safe_fetch import SafeFetchLimits, safe_fetch_url
 
     limits = SafeFetchLimits(

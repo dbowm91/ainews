@@ -37,12 +37,10 @@ def subscribe() -> str | Response | WerkzeugResponse:
     email = request.form.get("email", "").strip().lower()
     newsletter_type = request.form.get("newsletter_type", "main").strip()
 
-    # Validate newsletter_type against known topic keys
     valid_types = set(_get_categories()) | {"main"}
     if newsletter_type not in valid_types:
         newsletter_type = "main"
 
-    # Parse topic preferences
     preferences: dict[str, list[str]] = {"topics": []}
     topics_raw = request.form.getlist("topics")
     if topics_raw:
@@ -233,7 +231,6 @@ def verify(token: str) -> str:
         logger.exception("Failed to verify subscriber token %s...", token[:8] if token else "")
         return render_template("verify.html", found=False)
 
-    # Send welcome email
     site_url = str(current_app.config.get("NEWSLETTER_SITE_URL") or current_app.config.get("SITE_URL") or "").rstrip("/")
     unsubscribe_url = f"{site_url}/unsubscribe/{subscriber.unsubscribe_token}"
     try:

@@ -4,16 +4,9 @@ from datetime import datetime, timezone
 
 
 def format_date(dt: datetime) -> str:
-    """Format datetime as human-readable relative or absolute date.
+    """Return a relative or absolute date string ("" for None).
 
-    Handles both naive and aware datetimes gracefully.
-
-    Args:
-        dt: A datetime object (naive or timezone-aware)
-
-    Returns:
-        Human-readable date string like "2 hours ago", "yesterday",
-        "Jan 15", or "Jan 15, 2025"
+    Naive datetimes are treated as UTC.
     """
     if dt is None:
         return ""
@@ -22,7 +15,6 @@ def format_date(dt: datetime) -> str:
 
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
-        now = datetime.now(timezone.utc)
 
     delta = now - dt
     total_seconds = delta.total_seconds()

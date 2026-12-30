@@ -1,18 +1,12 @@
-"""Tests for routes/admin/api/webhooks.py - Webhook management API."""
-
-
+"""Tests for routes/admin/api/webhooks.py."""
 
 
 class TestListWebhooks:
-    """Tests for list_webhooks endpoint."""
-
     def test_requires_auth(self, client):
-        """Returns 302 for unauthenticated requests."""
         resp = client.get("/api/v1/webhooks")
         assert resp.status_code in (302, 401)
 
     def test_returns_webhooks_list(self, auth_client, app):
-        """Returns list of webhooks for authenticated user."""
         with app.app_context():
             from extensions import db
             from models import Webhook
@@ -37,15 +31,11 @@ class TestListWebhooks:
 
 
 class TestCreateWebhook:
-    """Tests for create_webhook endpoint."""
-
     def test_requires_auth(self, client):
-        """Returns 302 for unauthenticated requests."""
         resp = client.post("/api/v1/webhooks", json={"name": "Test"})
         assert resp.status_code in (302, 401)
 
     def test_returns_error_for_invalid_json(self, auth_client, app):
-        """Returns 400 for invalid JSON body."""
         resp = auth_client.post(
             "/api/v1/webhooks",
             data="not json",
@@ -54,7 +44,6 @@ class TestCreateWebhook:
         assert resp.status_code == 400
 
     def test_returns_error_for_missing_name(self, auth_client, app):
-        """Returns 400 when name is missing."""
         resp = auth_client.post(
             "/api/v1/webhooks",
             json={"url": "https://example.com/webhook", "events": ["article.published"]},
@@ -63,7 +52,6 @@ class TestCreateWebhook:
         assert "name" in resp.get_json()["error"]
 
     def test_returns_error_for_missing_url(self, auth_client, app):
-        """Returns 400 when URL is missing."""
         resp = auth_client.post(
             "/api/v1/webhooks",
             json={"name": "Test", "events": ["article.published"]},
@@ -72,7 +60,6 @@ class TestCreateWebhook:
         assert "url" in resp.get_json()["error"]
 
     def test_returns_error_for_invalid_url(self, auth_client, app):
-        """Returns 400 for invalid URL."""
         resp = auth_client.post(
             "/api/v1/webhooks",
             json={"name": "Test", "url": "not-a-url", "events": ["article.published"]},
@@ -81,7 +68,6 @@ class TestCreateWebhook:
         assert "Invalid URL" in resp.get_json()["error"]
 
     def test_returns_error_for_invalid_events(self, auth_client, app):
-        """Returns 400 for invalid event types."""
         resp = auth_client.post(
             "/api/v1/webhooks",
             json={"name": "Test", "url": "https://example.com/webhook", "events": ["invalid.event"]},
@@ -90,7 +76,6 @@ class TestCreateWebhook:
         assert "unknown event" in resp.get_json()["error"]
 
     def test_returns_error_for_empty_events_list(self, auth_client, app):
-        """Returns 400 when events list is empty."""
         resp = auth_client.post(
             "/api/v1/webhooks",
             json={"name": "Test", "url": "https://example.com/webhook", "events": []},
@@ -98,7 +83,6 @@ class TestCreateWebhook:
         assert resp.status_code == 400
 
     def test_creates_webhook_successfully(self, auth_client, app, monkeypatch):
-        """Creates webhook and returns 201."""
         import base64
         key = base64.urlsafe_b64encode(b"0" * 32).decode()
         monkeypatch.setenv("WEBHOOK_SECRET_KEY", key)
@@ -120,20 +104,15 @@ class TestCreateWebhook:
 
 
 class TestGetWebhook:
-    """Tests for get_webhook endpoint."""
-
     def test_requires_auth(self, client):
-        """Returns 302 for unauthenticated requests."""
         resp = client.get("/api/v1/webhooks/1")
         assert resp.status_code in (302, 401)
 
     def test_returns_404_for_nonexistent_webhook(self, auth_client, app):
-        """Returns 404 for non-existent webhook ID."""
         resp = auth_client.get("/api/v1/webhooks/99999")
         assert resp.status_code == 404
 
     def test_returns_webhook_details(self, auth_client, app):
-        """Returns webhook details for valid ID."""
         with app.app_context():
             from extensions import db
             from models import Webhook
@@ -159,20 +138,15 @@ class TestGetWebhook:
 
 
 class TestUpdateWebhook:
-    """Tests for update_webhook endpoint."""
-
     def test_requires_auth(self, client):
-        """Returns 302 for unauthenticated requests."""
         resp = client.put("/api/v1/webhooks/1", json={})
         assert resp.status_code in (302, 401)
 
     def test_returns_404_for_nonexistent_webhook(self, auth_client, app):
-        """Returns 404 for non-existent webhook ID."""
         resp = auth_client.put("/api/v1/webhooks/99999", json={})
         assert resp.status_code == 404
 
     def test_returns_error_for_invalid_json(self, auth_client, app):
-        """Returns 400 for invalid JSON body."""
         with app.app_context():
             from extensions import db
             from models import Webhook
@@ -196,7 +170,6 @@ class TestUpdateWebhook:
             assert resp.status_code == 400
 
     def test_updates_webhook_name(self, auth_client, app):
-        """Updates webhook name successfully."""
         with app.app_context():
             from extensions import db
             from models import Webhook
@@ -219,7 +192,6 @@ class TestUpdateWebhook:
             assert resp.status_code == 200
 
     def test_returns_error_for_invalid_url_update(self, auth_client, app):
-        """Returns 400 for invalid URL in update."""
         with app.app_context():
             from extensions import db
             from models import Webhook
@@ -242,7 +214,6 @@ class TestUpdateWebhook:
             assert resp.status_code == 400
 
     def test_returns_error_for_invalid_events_update(self, auth_client, app):
-        """Returns 400 for invalid event types in update."""
         with app.app_context():
             from extensions import db
             from models import Webhook
@@ -265,7 +236,6 @@ class TestUpdateWebhook:
             assert resp.status_code == 400
 
     def test_regenerates_secret_when_requested(self, auth_client, app, monkeypatch):
-        """Regenerates secret when regenerate_secret is true."""
         import base64
         key = base64.urlsafe_b64encode(b"0" * 32).decode()
         monkeypatch.setenv("WEBHOOK_SECRET_KEY", key)
@@ -296,20 +266,15 @@ class TestUpdateWebhook:
 
 
 class TestDeleteWebhook:
-    """Tests for delete_webhook endpoint."""
-
     def test_requires_auth(self, client):
-        """Returns 302 for unauthenticated requests."""
         resp = client.delete("/api/v1/webhooks/1")
         assert resp.status_code in (302, 401)
 
     def test_returns_404_for_nonexistent_webhook(self, auth_client, app):
-        """Returns 404 for non-existent webhook ID."""
         resp = auth_client.delete("/api/v1/webhooks/99999")
         assert resp.status_code == 404
 
     def test_deletes_webhook_successfully(self, auth_client, app):
-        """Deletes webhook and returns 200."""
         with app.app_context():
             from extensions import db
             from models import Webhook
@@ -332,20 +297,15 @@ class TestDeleteWebhook:
 
 
 class TestTestWebhook:
-    """Tests for test_webhook endpoint."""
-
     def test_requires_auth(self, client):
-        """Returns 302 for unauthenticated requests."""
         resp = client.post("/api/v1/webhooks/1/test")
         assert resp.status_code in (302, 401)
 
     def test_returns_404_for_nonexistent_webhook(self, auth_client, app):
-        """Returns 404 for non-existent webhook ID."""
         resp = auth_client.post("/api/v1/webhooks/99999/test")
         assert resp.status_code == 404
 
     def test_queues_test_webhook(self, auth_client, app, mock_celery_tasks):
-        """Returns 202 and queues test webhook task."""
         with app.app_context():
             from extensions import db
             from models import Webhook
@@ -366,20 +326,15 @@ class TestTestWebhook:
 
 
 class TestListWebhookEvents:
-    """Tests for list_webhook_events endpoint."""
-
     def test_requires_auth(self, client):
-        """Returns 302 for unauthenticated requests."""
         resp = client.get("/api/v1/webhooks/1/events")
         assert resp.status_code in (302, 401)
 
     def test_returns_404_for_nonexistent_webhook(self, auth_client, app):
-        """Returns 404 for non-existent webhook ID."""
         resp = auth_client.get("/api/v1/webhooks/99999/events")
         assert resp.status_code == 404
 
     def test_returns_webhook_events(self, auth_client, app):
-        """Returns list of webhook events for valid webhook."""
         with app.app_context():
             from extensions import db
             from models import Webhook, WebhookEvent
@@ -401,7 +356,6 @@ class TestListWebhookEvents:
             )
             db.session.add(event)
             db.session.commit()
-            event_id = event.id
 
             resp = auth_client.get(f"/api/v1/webhooks/{webhook.id}/events")
             assert resp.status_code == 200
@@ -413,20 +367,15 @@ class TestListWebhookEvents:
 
 
 class TestResendWebhookEvent:
-    """Tests for resend_webhook_event endpoint."""
-
     def test_requires_auth(self, client):
-        """Returns 302 for unauthenticated requests."""
         resp = client.post("/api/v1/webhooks/events/1/resend")
         assert resp.status_code in (302, 401)
 
     def test_returns_404_for_nonexistent_event(self, auth_client, app):
-        """Returns 404 for non-existent event ID."""
         resp = auth_client.post("/api/v1/webhooks/events/99999/resend")
         assert resp.status_code == 404
 
     def test_returns_error_for_inactive_webhook(self, auth_client, app):
-        """Returns 400 when webhook is inactive."""
         with app.app_context():
             from extensions import db
             from models import Webhook, WebhookEvent
@@ -455,7 +404,6 @@ class TestResendWebhookEvent:
             assert "inactive" in resp.get_json()["error"].lower()
 
     def test_resends_event_successfully(self, auth_client, app, mock_celery_tasks):
-        """Returns 202 and queues resend task."""
         with app.app_context():
             from extensions import db
             from models import Webhook, WebhookEvent
@@ -485,8 +433,6 @@ class TestResendWebhookEvent:
 
 
 class TestMaskSecret:
-    """Tests for _mask_secret helper function."""
-
     def test_masks_short_secrets(self):
         """Masks secrets 8 chars or less."""
         from routes.admin.api.webhooks import _mask_secret

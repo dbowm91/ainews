@@ -110,7 +110,7 @@ class TestOfflineToast:
     """``navigator.onLine`` is not a reliable connectivity signal.
 
     An embedded browser can report ``false`` while the network works, which
-    showed the reader a permanent "you appear to be offline" banner over a
+    would show a permanent "you appear to be offline" banner over a
     fully working page.
     """
 

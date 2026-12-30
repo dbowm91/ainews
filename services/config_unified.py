@@ -1,16 +1,7 @@
 """Unified configuration access layer.
 
-Provides a single point of access to all application configuration,
-abstracting Flask config, environment variables, and YAML configs.
-
-.. deprecated::
-    This module's independent config loading logic should eventually be
-    migrated to use ``ainews_config.loader`` as the single source of truth.
-    The new ``load_from_shared_loader()`` in ``config.py`` provides the
-    bridge between the shared system and Flask/Celery startup. Once the
-    migration is complete, this module will serve as a thin accessor over
-    the shared ``EffectiveConfiguration`` rather than duplicating load
-    and parse logic.
+Provides a single point of access to application configuration, abstracting
+Flask config, environment variables, and YAML configs.
 """
 
 import logging
@@ -29,10 +20,7 @@ RETRY_SOFT_CUTOFF_MINUTES = 15
 
 
 def safe_int(key: str, default: int) -> int:
-    """Safely parse an environment variable as an integer.
-
-    Returns default if the value is missing or not a valid integer.
-    """
+    """Parse an environment variable as an integer, returning default on failure."""
     value = os.environ.get(key)
     if value is None:
         return default
@@ -112,11 +100,7 @@ class SourceConfig:
 
 @dataclass
 class AppConfig:
-    """Unified application configuration.
-
-    Aggregates configuration from Flask config and environment variables
-    into a single typed object with sensible defaults.
-    """
+    """Aggregated typed application configuration built from Flask or the environment."""
 
     pipeline: PipelineConfig = field(default_factory=PipelineConfig)
     security: SecurityConfig = field(default_factory=SecurityConfig)
@@ -124,10 +108,7 @@ class AppConfig:
 
     @classmethod
     def from_flask(cls) -> "AppConfig":
-        """Build config from current Flask app context.
-
-        Falls back to environment variables and defaults outside Flask context.
-        """
+        """Build config from the current Flask app context, falling back to env vars."""
         try:
             from flask import current_app
 
@@ -230,11 +211,7 @@ def _validate_config_section(import_path, func_name, section_name, errors):
 
 
 def validate_config() -> tuple[bool, list[str]]:
-    """Validate current configuration.
-
-    Returns:
-        (is_valid, errors) tuple. errors is empty if valid.
-    """
+    """Validate pipeline, topic, source, and provider configs; returns (is_valid, errors)."""
     errors: list[str] = []
     _validate_config_section('schemas.pipeline', 'load_pipeline_config', 'Pipeline', errors)
     _validate_config_section('schemas.topic', 'load_topics', 'Topic', errors)

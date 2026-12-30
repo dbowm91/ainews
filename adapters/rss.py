@@ -76,7 +76,6 @@ class RSSAdapter(BaseSourceAdapter):
 
         url = raw.get("link", "")
 
-        # Date
         published = None
         for attr in ("published_parsed", "updated_parsed"):
             ts = getattr(raw, attr, None)
@@ -84,7 +83,6 @@ class RSSAdapter(BaseSourceAdapter):
                 published = datetime(*ts[:6], tzinfo=timezone.utc)  # type: ignore[misc]
                 break
 
-        # Content: prefer full content, fall back to summary
         content = ""
         if raw.get("content"):
             content = raw.content[0].get("value", "")
@@ -97,7 +95,6 @@ class RSSAdapter(BaseSourceAdapter):
                 separator=" ", strip=True
             )
 
-        # Author
         author = raw.get("author")
         if not author and raw.get("authors"):
             author = raw["authors"][0].get("name")

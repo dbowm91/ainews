@@ -161,7 +161,6 @@ class TestBuildMessages:
 
 
 class TestProviderRegistry:
-    """Tests for get_provider_class registry."""
 
     def test_unknown_provider_raises_keyerror(self):
         from services.llm.base import get_provider_class
@@ -171,7 +170,6 @@ class TestProviderRegistry:
 
 
 class TestProvidersYamlValidation:
-    """Tests that all providers.yaml entries load without errors."""
 
     def test_providers_yaml_loads_successfully(self):
         from schemas.llm import load_providers_config

@@ -1,14 +1,7 @@
 """Regression tests for the provider probe.
 
-The probe has to answer one question: does this provider actually serve a
-request? Two things used to stop it from answering that:
-
-* It only tried ``GET /models``. An OpenAI-compatible gateway that does not
-  implement that route answered 404, which the probe reported as success --
-  a green tick on a provider that might well be unusable.
-* It sent the credential but not the provider's own headers. A gateway that
-  needs a routing header rejected every probe, so a working provider was
-  reported as broken.
+The probe reports success only when the provider actually serves a request:
+``GET /models`` success is not enough, and provider headers must be sent.
 """
 
 from unittest.mock import MagicMock, patch

@@ -44,11 +44,6 @@ _SENSITIVE_ENV_VAR_PATTERNS = frozenset({
 })
 
 
-# ---------------------------------------------------------------------------
-# Schema dataclasses
-# ---------------------------------------------------------------------------
-
-
 @dataclass
 class DeploymentConfig:
     profile: str
@@ -97,11 +92,6 @@ class BootstrapConfig:
     sources: SourcesBootstrapConfig = field(default_factory=SourcesBootstrapConfig)
     newsletter: NewsletterBootstrapConfig = field(default_factory=NewsletterBootstrapConfig)
     start: bool = False
-
-
-# ---------------------------------------------------------------------------
-# Validation helpers
-# ---------------------------------------------------------------------------
 
 
 class BootstrapValidationError(Exception):
@@ -230,11 +220,6 @@ def _validate_sources_config(sources: dict[str, Any]) -> list[str]:
         )
 
     return errors
-
-
-# ---------------------------------------------------------------------------
-# Public API
-# ---------------------------------------------------------------------------
 
 
 def parse_bootstrap_file(path: str | Path) -> dict[str, Any]:

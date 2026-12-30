@@ -63,10 +63,17 @@ def cleanup_tts_storage():
         elif job.ready_at and job.ready_at < cutoff:
             path = get_audio_path(job.storage_key)
             if path:
-                path.unlink(missing_ok=True); removed += 1
-            job.state = "cancelled"; job.error_code = "retention_expired"; job.storage_key = None
-            job.audio_sha256 = None; job.byte_size = None; job.duration_seconds = None
-            job.channels = None; job.sample_rate = None; job.codec = None
+                path.unlink(missing_ok=True)
+                removed += 1
+            job.state = "cancelled"
+            job.error_code = "retention_expired"
+            job.storage_key = None
+            job.audio_sha256 = None
+            job.byte_size = None
+            job.duration_seconds = None
+            job.channels = None
+            job.sample_rate = None
+            job.codec = None
             job.updated_at = now
     root = storage_root()
     for path in root.iterdir():
@@ -74,8 +81,10 @@ def cleanup_tts_storage():
             continue
         age = now.timestamp() - path.stat().st_mtime
         if path.suffix == ".ogg" and path.stem not in protected and age > retention_days * 86400:
-            path.unlink(missing_ok=True); removed += 1
+            path.unlink(missing_ok=True)
+            removed += 1
         elif path.suffix == ".part" and age > 86400:
-            path.unlink(missing_ok=True); removed += 1
+            path.unlink(missing_ok=True)
+            removed += 1
     db.session.commit()
     return {"removed_files": removed, "protected_current_assets": len(protected)}

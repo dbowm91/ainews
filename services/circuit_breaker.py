@@ -1,9 +1,7 @@
 """Circuit breaker pattern for external service calls.
 
-States:
-- CLOSED: requests flow normally, failures are counted
-- OPEN: requests are rejected immediately
-- HALF_OPEN: a limited number of requests are allowed through to test recovery
+CLOSED allows requests, OPEN rejects immediately, and HALF_OPEN sends
+limited probe requests to test recovery.
 """
 
 import logging
@@ -29,12 +27,10 @@ class State(Enum):
 
 
 class CircuitBreaker:
-    """A circuit breaker that prevents cascading failures.
+    """Circuit breaker guarding calls against cascading failures.
 
-    When failures exceed a threshold within a time window, the circuit opens
-    and rejects requests for a recovery timeout. After the timeout, it allows
-    a probe request through (half-open). If the probe succeeds, the circuit
-    closes; if it fails, the circuit re-opens.
+    Opens after enough failures in the window, rejects for the recovery
+    timeout, then allows probe requests and closes on success.
     """
 
     def __init__(
@@ -97,10 +93,8 @@ class CircuitBreaker:
             logger.debug("Failed to emit circuit breaker metric", exc_info=True)
 
     def _prune_old_failures(self) -> None:
-        """Remove failure timestamps older than the sliding window.
+        """Prune failures outside the window and recompute ``_failure_count``.
 
-        Recomputes ``_failure_count`` from the pruned list so that the
-        circuit can transition back to CLOSED once enough time has passed.
         Must be called while holding ``_lock``.
         """
         cutoff = time.monotonic() - self.window_seconds
@@ -183,9 +177,7 @@ class CircuitBreaker:
 class RedisCircuitBreaker(CircuitBreaker):
     """Distributed circuit breaker backed by Redis.
 
-    Extends CircuitBreaker to store state in Redis for distributed coordination.
-    Falls back to in-memory CircuitBreaker if Redis is unavailable
-    (fail-closed behavior per AGENTS.md).
+    Falls back to the in-memory CircuitBreaker when Redis is unavailable.
     """
 
     def __init__(
@@ -309,6 +301,7 @@ class RedisCircuitBreaker(CircuitBreaker):
                 if now - opened_at >= self.recovery_timeout:
                     r.hset(key, "state", "half_open")
                     r.hset(key, "half_open_calls", "0")
+                    state = "half_open"
                 else:
                     return False
 
@@ -380,7 +373,6 @@ class RedisCircuitBreaker(CircuitBreaker):
             return status
 
 
-# Global registry of circuit breakers
 _breakers: dict[str, CircuitBreaker] = {}
 _registry_lock = Lock()
 
@@ -391,10 +383,7 @@ def get_breaker(
     recovery_timeout: float = 60.0,
     **kwargs,
 ) -> CircuitBreaker:
-    """Get or create a circuit breaker by name.
-
-    Uses Redis-backed circuit breaker with in-memory fallback.
-    """
+    """Get or create a Redis-backed circuit breaker by name."""
     with _registry_lock:
         if name not in _breakers:
             _breakers[name] = RedisCircuitBreaker(
@@ -413,12 +402,7 @@ def get_all_breaker_status() -> list[dict]:
 
 
 def circuit_protected(breaker_name: str, fallback: Optional[Callable] = None):
-    """Decorator to wrap a function with circuit breaker protection.
-
-    Args:
-        breaker_name: Name of the circuit breaker to use
-        fallback: Optional fallback function to call when circuit is open
-    """
+    """Wrap a function with circuit breaker protection and optional fallback."""
 
     def decorator(func):
         @wraps(func)

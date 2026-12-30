@@ -1,22 +1,7 @@
 """Browser regression tests for the public rendering contract.
 
-Every assertion here corresponds to a defect that was measured in a real
-browser during the UI review:
-
-* component spacing was zeroed by the critical stylesheet's reset escaping
-  the cascade layer order;
-* the theme palette was inert, so every theme rendered the same fallback;
-* the critical stylesheet was truncated by a brace-dropping generator, so
-  the mobile navigation rules never reached the browser;
-* the article detail page returned HTTP 500;
-* the mobile viewport overflowed horizontally;
-* the htmx spinner was visible at rest;
-* the category filter announced a tab widget.
-
-All tests are marked ``@pytest.mark.browser`` so they can be excluded from
-normal CI runs::
-
-    pytest -m "not browser"
+Tests are marked ``@pytest.mark.browser`` and skip without a Chromium binary;
+exclude them with ``-m "not browser"``.
 """
 
 from __future__ import annotations
@@ -76,10 +61,8 @@ def _server() -> Generator[dict, None, None]:
 
     limiter.enabled = False
 
-    # The public routes cache their rendered HTML for five minutes. A cached
-    # document would hide exactly the regressions this suite exists to catch
-    # (a stale stylesheet still renders), so the suite always sees a fresh
-    # render.
+    # A cached document would hide the regressions this suite exists to catch,
+    # so the suite always sees a fresh render.
     from services import cache as cache_module
 
     class _NullResponseCache:
@@ -315,12 +298,7 @@ class TestArticlePage:
     def test_article_detail_returns_200_on_the_cache_hit_path(
         self, _server, page: Page
     ):
-        """The second visit is served from the rendered-document cache.
-
-        The related-article query used to load a collection, which SQLAlchemy
-        rejects, so the article page returned HTTP 500 -- but only after the
-        cache had been warmed.
-        """
+        """The second visit is served from the rendered-document cache."""
         page.goto(_server["base_url"] + "/")
         page.wait_for_load_state("networkidle")
 
@@ -348,12 +326,7 @@ class TestErrorPages:
     def test_unknown_path_returns_the_styled_html_error_page(
         self, _server, page: Page
     ):
-        """A browser navigation to an unknown path must not receive JSON.
-
-        The error handler used to answer every request with a JSON body, so a
-        browser navigating to a bad URL saw raw JSON instead of the styled
-        error page.
-        """
+        """Browser navigation to an unknown path gets the styled HTML page, not JSON."""
         response = page.goto(_server["base_url"] + "/definitely-not-a-page")
         assert response is not None
         assert response.status == 404, f"unknown path returned {response.status}"
@@ -369,11 +342,7 @@ class TestErrorPages:
 @pytest.mark.browser
 class TestCardTitleColour:
     def test_card_title_uses_the_text_token_not_the_accent(self, _server, page: Page):
-        """A headline is body text, not chrome.
-
-        The card title link used to be painted with the accent colour, which
-        made every headline in the feed read as a link.
-        """
+        """Headlines are body text, not chrome."""
         page.goto(_server["base_url"] + "/")
         page.wait_for_load_state("networkidle")
 
@@ -484,12 +453,9 @@ class TestPageLayout:
 
 @pytest.mark.browser
 class TestStylesheetDelivery:
-    """Every stylesheet must be delivered as CSS, and the page must be quiet.
+    """Every stylesheet must be served as CSS.
 
-    A stylesheet served with the wrong MIME type is rejected by the browser
-    and the whole module silently stops applying. That failure is invisible
-    in a screenshot of a page whose fallback palette happens to look right,
-    so it is asserted directly.
+    A wrong MIME type makes the browser silently reject the module.
     """
 
     def test_every_stylesheet_is_served_as_css(self, _server, page: Page):

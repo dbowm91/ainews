@@ -113,8 +113,7 @@ def run_migrations(paths: Any, dry_run: bool = False) -> dict[str, Any]:
             "output": result.stdout,
             "error": None,
             "warning": (
-                "Note: Full data backup/restore protection will be available in a future release. "
-                "Ensure you have your own backup strategy for production data."
+                "Note: Ensure you have your own backup strategy for production data."
             ),
         }
     finally:

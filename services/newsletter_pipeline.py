@@ -5,7 +5,7 @@ import redis.exceptions
 
 from services.llm.errors import AuthError, ProviderServerError, ProviderTimeoutError
 
-# Backward-compat re-exports (canonical definitions in schemas.llm_responses)
+# Re-exported for callers that import these names from this module.
 from schemas.llm_responses import (
     ExecutiveSummary,
     NewsletterBrief,
@@ -90,18 +90,10 @@ def _run_pipeline_stage(
     llm_call,
     fallback_stages: list,
 ):
-    """Run a single pipeline stage with acquire/release/fallback pattern.
+    """Run one LLM stage with limiter acquire/release; return (result, success).
 
-    Args:
-        role: Stage name (reader/writer/editor) for logging and metrics.
-        stage_config: The stage's config (nlp.reader/writer/editor).
-        metrics: Metrics collector.
-        limiter: ModelLimiter instance.
-        llm_call: Callable(provider, model, max_tokens) that returns the LLM result.
-        fallback_stages: List to append to on failure.
-
-    Returns:
-        (result, success) tuple. result is the LLM output or None on failure.
+    On failure the role is appended to fallback_stages and (None, False) is
+    returned.
     """
     from services.llm import get_provider_for_role
 
@@ -164,12 +156,9 @@ def _handle_reader_fallback(brief_json, metrics, fallback_stages):
 
 
 def generate_executive_summary(articles, topic_key="main") -> dict:
-    """Generate executive summary using reader -> writer -> editor pipeline.
+    """Generate the executive summary through reader, writer and editor stages.
 
-    Returns a dict with keys:
-        summary: The executive summary text
-        used_fallback: bool - Whether any stage fell back to defaults
-        fallback_stages: list[str] - Which stages fell back
+    Returns a dict with summary, used_fallback and fallback_stages.
     """
     from schemas.pipeline import load_pipeline_config
     from services.limiter import get_limiter
@@ -188,7 +177,6 @@ def generate_executive_summary(articles, topic_key="main") -> dict:
     brief_json = json.dumps({"themes": [], "highlights": [], "connections": []})
     summary_json = json.dumps({"summary": ""})
 
-    # Reader
     if nlp.reader.enabled:
 
         def reader_llm_call(provider, model, max_tokens):
@@ -211,7 +199,6 @@ def generate_executive_summary(articles, topic_key="main") -> dict:
             used_fallback = True
             fallback_stages = _handle_reader_fallback(brief_json, metrics, fallback_stages)
 
-    # Writer
     if nlp.writer.enabled:
 
         def writer_llm_call(provider, model, max_tokens):
@@ -244,7 +231,6 @@ def generate_executive_summary(articles, topic_key="main") -> dict:
             "fallback_stages": ["writer_disabled"],
         }
 
-    # Editor
     if nlp.editor.enabled:
 
         def editor_llm_call(provider, model, max_tokens):

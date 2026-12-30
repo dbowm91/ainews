@@ -607,10 +607,11 @@ class TestFindRepoRoot:
         result = _find_repo_root(tmp_path / "src")
         assert result == tmp_path
 
-    def test_returns_none_for_orphan(self, tmp_path):
-        with patch("ainews_config.paths._find_repo_root", return_value=None):
-            result = ainews_config.paths._find_repo_root(tmp_path)
-            assert result is None
+    def test_returns_none_for_orphan(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(Path, "is_dir", lambda self: False)
+        monkeypatch.setattr(Path, "is_file", lambda self: False)
+        result = ainews_config.paths._find_repo_root(tmp_path)
+        assert result is None
 
 
 class TestResolvePathsProvenanceTracking:

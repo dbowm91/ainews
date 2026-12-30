@@ -1,14 +1,8 @@
 """Contract tests for the public page rendering and navigation.
 
-These lock in the defects that made the public site unusable:
-
-* an HTMX article request rendering a template that did not exist (HTTP 500
-  on every article click),
-* a body level ``hx-boost`` that replaced the whole document with a bare
-  fragment, destroying the page chrome and the ``#content`` swap target,
-* a cacheable response that did not vary on the ``HX-Request`` header, so
-  the browser handed a cached fragment to a later full page load,
-* pipeline internals leaking onto the public index.
+Covers template existence, fragment vs full-page responses, HTMX cache
+variance, Markdown rendering, infinite-scroll fragments, and keeping pipeline
+internals off the public index.
 """
 
 from __future__ import annotations

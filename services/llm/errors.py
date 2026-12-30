@@ -11,17 +11,7 @@ def make_error_handler(
     auth_exc: type | tuple[type, ...] = (),
     timeout_exc: tuple[type, ...] = (ConnectionError, TimeoutError),
 ) -> Callable[[Exception], Exception]:
-    """Factory function that creates a provider-specific error handler.
-
-    Args:
-        provider_name: Human-readable name for logging (e.g., "OpenAI")
-        rate_limit_exc: Exception types that indicate rate limiting
-        auth_exc: Exception type that indicates authentication failure
-        timeout_exc: Exception types that indicate timeout/connection errors
-
-    Returns:
-        A handler function that converts SDK exceptions to our custom exceptions
-    """
+    """Return a handler converting ``provider_name`` SDK exceptions to our types."""
 
     def handler(e: Exception) -> Exception:
         return handle_provider_error(

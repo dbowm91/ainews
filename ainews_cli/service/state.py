@@ -65,7 +65,6 @@ def save_installed_units(config_dir: Path, units: list[InstalledUnitRecord]) -> 
 def add_installed_unit(config_dir: Path, record: InstalledUnitRecord) -> None:
     """Add a unit record to the state file."""
     units = load_installed_units(config_dir)
-    # Replace existing record for same unit name
     units = [u for u in units if u.unit_name != record.unit_name]
     units.append(record)
     save_installed_units(config_dir, units)

@@ -1,8 +1,4 @@
-"""Audit logging service for admin actions.
-
-Records admin actions (article edits, config changes, source management)
-via structured logging for accountability and debugging.
-"""
+"""Audit logging for admin actions, written to logs and the AuditLog table."""
 
 import logging
 from typing import Any, Optional
@@ -23,19 +19,9 @@ def log_admin_action(
     user: str = "admin",
     category: Optional[str] = None,
 ) -> None:
-    """Record an admin action via structured logging and database.
+    """Record an admin action to structured logs and the AuditLog table.
 
-    Uses the JSON formatter's `extra` fields so the audit trail is
-    captured in application logs. Also writes to the AuditLog database
-    table for persistent storage and admin UI.
-
-    Args:
-        action: Action performed (e.g., "article_edit", "source_disable")
-        target_type: Type of entity acted upon (e.g., "article", "source")
-        target_id: ID of the entity acted upon
-        details: Additional context about the action
-        user: User performing the action
-        category: Category for grouping (auth, article, pipeline, webhook, config, subscriber)
+    An unknown category is dropped rather than failing the write.
     """
     if category and category not in VALID_CATEGORIES:
         category = None

@@ -8,14 +8,12 @@ class TestSanitizeField:
     """Tests for _sanitize_field helper function."""
 
     def test_truncates_long_strings(self):
-        """Truncates string to max_length."""
         from routes.admin.articles import _sanitize_field
 
         result = _sanitize_field("a" * 100, 50)
         assert len(result) == 50
 
     def test_returns_empty_for_non_string(self):
-        """Returns empty string for non-string values."""
         from routes.admin.articles import _sanitize_field
 
         assert _sanitize_field(None, 50) == ""
@@ -23,7 +21,6 @@ class TestSanitizeField:
         assert _sanitize_field([], 50) == ""
 
     def test_returns_short_strings_unchanged(self):
-        """Returns string unchanged if under max_length."""
         from routes.admin.articles import _sanitize_field
 
         result = _sanitize_field("short", 50)
@@ -65,31 +62,26 @@ class TestQueryLooksLikeUrl:
     """Tests for _query_looks_like_url helper function."""
 
     def test_returns_true_for_http_url(self):
-        """Returns True for http:// URLs."""
         from routes.admin.articles import _query_looks_like_url
 
         assert _query_looks_like_url("http://example.com") is True
 
     def test_returns_true_for_https_url(self):
-        """Returns True for https:// URLs."""
         from routes.admin.articles import _query_looks_like_url
 
         assert _query_looks_like_url("https://example.com") is True
 
     def test_returns_true_for_url_with_scheme_and_netloc(self):
-        """Returns True for URLs with scheme and netloc."""
         from routes.admin.articles import _query_looks_like_url
 
         assert _query_looks_like_url("https://example.com/article/123") is True
 
     def test_returns_false_for_empty_string(self):
-        """Returns False for empty string."""
         from routes.admin.articles import _query_looks_like_url
 
         assert _query_looks_like_url("") is False
 
     def test_returns_false_for_plain_text(self):
-        """Returns False for plain text queries."""
         from routes.admin.articles import _query_looks_like_url
 
         assert _query_looks_like_url("machine learning") is False
@@ -100,7 +92,6 @@ class TestApplyNumericFilter:
     """Tests for _apply_numeric_filter helper function."""
 
     def test_returns_query_for_empty_value(self):
-        """Returns original query when value_str is empty."""
         from routes.admin.articles import _apply_numeric_filter
         from models import Article
         from sqlalchemy import select
@@ -110,7 +101,6 @@ class TestApplyNumericFilter:
         assert result is query
 
     def test_applies_gte_filter(self):
-        """Applies >= filter when operator is >=."""
         from routes.admin.articles import _apply_numeric_filter
         from models import Article
         from sqlalchemy import select
@@ -122,7 +112,6 @@ class TestApplyNumericFilter:
         assert ">=" in str(stmt) or "ge" in str(stmt).lower()
 
     def test_applies_lte_filter(self):
-        """Applies <= filter when operator is <=."""
         from routes.admin.articles import _apply_numeric_filter
         from models import Article
         from sqlalchemy import select
@@ -134,7 +123,6 @@ class TestApplyNumericFilter:
         assert "<=" in str(stmt) or "le" in str(stmt).lower()
 
     def test_returns_query_for_invalid_value(self):
-        """Returns original query for non-numeric value."""
         from routes.admin.articles import _apply_numeric_filter
         from models import Article
         from sqlalchemy import select
@@ -148,7 +136,6 @@ class TestParseDateFilter:
     """Tests for _parse_date_filter helper function."""
 
     def test_parses_iso_format_with_timezone(self):
-        """Parses ISO format date with timezone."""
         from routes.admin.articles import _parse_date_filter
 
         result, error = _parse_date_filter("2026-01-15T10:30:00+00:00", "date_from")
@@ -168,7 +155,6 @@ class TestParseDateFilter:
         assert result.tzinfo is not None
 
     def test_returns_error_for_invalid_date(self):
-        """Returns error for invalid date string."""
         from routes.admin.articles import _parse_date_filter
 
         result, error = _parse_date_filter("not-a-date", "date_from")
@@ -181,7 +167,6 @@ class TestApplyTagFilter:
     """Tests for _apply_tag_filter helper function."""
 
     def test_returns_query_for_empty_tag(self, app):
-        """Returns original query when tag_slug is empty."""
         from routes.admin.articles import _apply_tag_filter
         from models import Article
         from sqlalchemy import select
@@ -192,23 +177,37 @@ class TestApplyTagFilter:
             assert result is query
 
     def test_returns_query_for_nonexistent_tag(self, app, create_tag):
-        """Returns original query when tag doesn't exist."""
         from routes.admin.articles import _apply_tag_filter
         from models import Article
         from sqlalchemy import select
 
         with app.app_context():
-            tag = create_tag(name="existent_tag")
+            create_tag(name="existent_tag")
             query = select(Article)
             result = _apply_tag_filter(query, "nonexistent-tag-slug")
             assert result is query
+
+    def test_filters_by_existing_tag(self, app, create_tag, create_article):
+        from extensions import db
+        from models import Article
+        from routes.admin.articles import _apply_tag_filter
+        from sqlalchemy import select
+
+        with app.app_context():
+            tag = create_tag(name="AI", slug="ai")
+            article = create_article()
+            article.tags.append(tag)
+            db.session.commit()
+            query = select(Article)
+            result = _apply_tag_filter(query, "ai")
+            rows = db.session.execute(result).scalars().all()
+            assert article.id in [row.id for row in rows]
 
 
 class TestParseFinalArticle:
     """Tests for _parse_final_article helper function."""
 
     def test_returns_empty_for_none_article(self):
-        """Returns empty dict for article with no final_article."""
         from routes.admin.articles import _parse_final_article
 
         article = MagicMock()
@@ -219,7 +218,6 @@ class TestParseFinalArticle:
         assert original is None
 
     def test_parses_valid_json(self):
-        """Returns parsed JSON for valid final_article."""
         from routes.admin.articles import _parse_final_article
 
         article = MagicMock()
@@ -230,7 +228,6 @@ class TestParseFinalArticle:
         assert result["body"] == "Content"
 
     def test_returns_empty_for_invalid_json(self):
-        """Returns empty dict for invalid JSON."""
         from routes.admin.articles import _parse_final_article
 
         article = MagicMock()
@@ -245,7 +242,6 @@ class TestBuildArticlesQuery:
     """Tests for _build_articles_query helper function."""
 
     def test_returns_query_and_empty_errors(self, app):
-        """Returns query and empty date_errors for valid params."""
         from routes.admin.articles import _build_articles_query
 
         with app.app_context():
@@ -264,7 +260,6 @@ class TestBuildArticlesQuery:
             assert date_errors == []
 
     def test_returns_date_error_for_invalid_from_date(self, app):
-        """Returns error for invalid date_from."""
         from routes.admin.articles import _build_articles_query
 
         with app.app_context():
@@ -292,7 +287,6 @@ class TestAdminArticlesPage:
         assert resp.status_code == 302
 
     def test_articles_page_renders_with_auth(self, client, app, hashed_password):
-        """Renders articles page for authenticated user."""
         app.config["ADMIN_PASSWORD"] = hashed_password
         client.post("/admin/login", data={"password": "testpass123"})
         resp = client.get("/admin/articles")
@@ -308,13 +302,11 @@ class TestArticleEditPage:
         assert resp.status_code == 302
 
     def test_edit_page_returns_404_for_nonexistent(self, auth_client, app):
-        """Returns 404 for non-existent article."""
         with app.app_context():
             resp = auth_client.get("/admin/articles/99999/edit")
             assert resp.status_code == 404
 
     def test_edit_page_renders_for_existent_article(self, auth_client, app, create_article):
-        """Renders edit page for existing article."""
         with app.app_context():
             article = create_article()
             from extensions import db
@@ -380,7 +372,6 @@ class TestOriginalArticleView:
         assert resp.status_code == 302
 
     def test_returns_404_when_no_original(self, auth_client, app, create_article):
-        """Returns 404 when article has no original_ai_article."""
         with app.app_context():
             article = create_article()
             article.original_ai_article = None
@@ -392,7 +383,6 @@ class TestOriginalArticleView:
             assert resp.status_code == 404
 
     def test_returns_original_article_json(self, auth_client, app, create_article):
-        """Returns original_ai_article as JSON."""
         with app.app_context():
             article = create_article()
             article.original_ai_article = '{"headline": "Original"}'
@@ -423,7 +413,6 @@ class TestDeleteArticle:
         assert resp.status_code == 302
 
     def test_returns_404_for_nonexistent(self, auth_client, app):
-        """Returns 404 for non-existent article."""
         resp = auth_client.post("/admin/articles/99999/delete")
         assert resp.status_code == 404
 
@@ -437,7 +426,6 @@ class TestReprocessArticle:
         assert resp.status_code == 302
 
     def test_returns_400_for_invalid_stage(self, auth_client, app, create_article):
-        """Returns 400 for invalid stage."""
         with app.app_context():
             article = create_article()
             from extensions import db
@@ -455,7 +443,6 @@ class TestReprocessStages:
     """Tests for _REPROCESS_STAGES configuration."""
 
     def test_has_required_stages(self):
-        """Has stages for select, research, and write."""
         from routes.admin.articles import _REPROCESS_STAGES
 
         assert "select" in _REPROCESS_STAGES
@@ -463,7 +450,6 @@ class TestReprocessStages:
         assert "write" in _REPROCESS_STAGES
 
     def test_select_stage_resets_correct_fields(self):
-        """Select stage resets selector_result and later fields."""
         from routes.admin.articles import _REPROCESS_STAGES
 
         fields = _REPROCESS_STAGES["select"]["fields"]

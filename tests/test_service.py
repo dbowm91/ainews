@@ -33,9 +33,7 @@ from ainews_cli.service.systemd import (
 )
 
 
-# ---------------------------------------------------------------------------
 # Helpers
-# ---------------------------------------------------------------------------
 
 
 def _make_spec(**overrides) -> ServiceUnitSpec:
@@ -63,9 +61,7 @@ def _make_record(**overrides) -> InstalledUnitRecord:
     return InstalledUnitRecord(**defaults)
 
 
-# ---------------------------------------------------------------------------
 # Models
-# ---------------------------------------------------------------------------
 
 
 class TestServiceUnitSpec:
@@ -175,9 +171,7 @@ class TestLogrotateRuleSpec:
             spec.name = "changed"
 
 
-# ---------------------------------------------------------------------------
 # Systemd rendering
-# ---------------------------------------------------------------------------
 
 
 class TestRenderUnit:
@@ -568,9 +562,7 @@ class TestBuildDockerComposeUnit:
         assert spec.syslog_identifier == "ainews"
 
 
-# ---------------------------------------------------------------------------
 # Logrotate rendering
-# ---------------------------------------------------------------------------
 
 
 class TestLogrotateRendering:
@@ -703,9 +695,7 @@ class TestLogrotateRendering:
         assert spec.postrotate is not None
 
 
-# ---------------------------------------------------------------------------
 # State tracking
-# ---------------------------------------------------------------------------
 
 
 class TestServiceState:
@@ -818,9 +808,7 @@ class TestServiceState:
         assert isinstance(raw["units"][0]["install_path"], str)
 
 
-# ---------------------------------------------------------------------------
 # content_hash
-# ---------------------------------------------------------------------------
 
 
 class TestContentHash:
@@ -845,9 +833,7 @@ class TestContentHash:
         assert len(h) == 64
 
 
-# ---------------------------------------------------------------------------
 # Integration: build + render round-trip
-# ---------------------------------------------------------------------------
 
 
 class TestBuildAndRenderRoundTrip:

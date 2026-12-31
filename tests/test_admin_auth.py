@@ -222,3 +222,27 @@ def test_process_admin_password_overrides_empty_shared_config(monkeypatch):
     assert app.config["SESSION_COOKIE_SECURE"] is False
     login_response = app.test_client().get("/admin/login")
     assert "Secure" not in login_response.headers.get("Set-Cookie", "")
+
+
+class TestTwoFactorSetupQr:
+    def test_setup_page_embeds_a_namespaced_svg_qr_code(self, auth_client):
+        import base64
+        import re
+        import xml.etree.ElementTree as ET
+
+        from extensions import db
+        from models import AdminUser
+
+        db.session.add(AdminUser(username="admin", password_hash="x"))
+        db.session.commit()
+
+        response = auth_client.get("/admin/setup-2fa")
+
+        assert response.status_code == 200
+        html = response.get_data(as_text=True)
+        match = re.search(r'src="data:image/svg\+xml;base64,([^"]+)"', html)
+        assert match, "setup page did not embed a data URI QR code"
+        svg = base64.b64decode(match.group(1)).decode("utf-8")
+        assert 'xmlns="http://www.w3.org/2000/svg"' in svg
+        root = ET.fromstring(svg)
+        assert root.tag == "{http://www.w3.org/2000/svg}svg"

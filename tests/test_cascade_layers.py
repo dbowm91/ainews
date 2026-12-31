@@ -136,3 +136,52 @@ class TestPaletteIsDefinedInOnePlace:
             if re.search(r"--bg-primary\s*:", _read(CSS_DIR / module))
         ]
         assert modules == ["variables.css"]
+
+
+class TestStandaloneBundle:
+    """Standalone pages have no inline critical sheet, so the bundle is their whole cascade."""
+
+    EXPECTED_LAYERS = (
+        ("critical.css", "reset"),
+        ("variables.css", "variables"),
+        ("base.css", "reset"),
+        ("layout.css", "layout"),
+        ("components.css", "components"),
+        ("articles.css", "components"),
+        ("pages.css", "pages"),
+        ("utilities.css", "utilities"),
+    )
+
+    def test_bundle_declares_the_layer_order_first(self):
+        bundle = _read(CSS_DIR / "style.bundled.css")
+        stripped = re.sub(r"/\*.*?\*/", "", bundle, flags=re.DOTALL).strip()
+
+        assert stripped.startswith(f"@layer {DECLARED_LAYER_ORDER};")
+
+    def test_bundle_wraps_every_source_module_in_its_layer(self):
+        bundle = _read(CSS_DIR / "style.bundled.css")
+
+        for module, layer in self.EXPECTED_LAYERS:
+            source = _read(CSS_DIR / module)
+            assert f"@layer {layer} {{\n{source}\n}}" in bundle, module
+
+    def test_bundle_imports_nothing(self):
+        bundle = _read(CSS_DIR / "style.bundled.css")
+
+        assert "@import" not in bundle
+
+    def test_standalone_pages_use_the_bundled_stylesheet(self):
+        for template in (
+            "offline.html",
+            "admin/login.html",
+            "admin/setup_2fa.html",
+            "admin/verify_2fa.html",
+        ):
+            html = _read(TEMPLATE_DIR / template)
+            assert "css/style.bundled.css" in html, template
+            assert "css/style.css" not in html, template
+
+    def test_service_worker_precaches_the_bundled_stylesheet(self):
+        worker = _read(ROOT / "static" / "service-worker.js")
+
+        assert "/static/css/style.bundled.css" in worker

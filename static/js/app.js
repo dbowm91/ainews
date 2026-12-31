@@ -91,16 +91,14 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   });
 
-  /* Update aria-expanded on share details toggle */
+  /* Update aria-expanded on share details toggle. Focus stays on the
+     summary: moving it into the dropdown fires focusout with no
+     relatedTarget, and the outside-focus handler closes the panel. */
   document.addEventListener("toggle", function (e) {
     if (!e.target.classList.contains("share-details")) return;
     var summary = e.target.querySelector("summary");
     if (summary) {
       summary.setAttribute("aria-expanded", e.target.open.toString());
-    }
-    if (e.target.open) {
-      var focusable = e.target.querySelector(".share-dropdown input, .share-dropdown button, .share-dropdown a");
-      if (focusable) focusable.focus();
     }
     var dropdown = e.target.querySelector(".share-dropdown");
     if (!dropdown) return;
@@ -197,36 +195,43 @@ document.addEventListener("DOMContentLoaded", function () {
   document.addEventListener("keydown", function (e) {
     var details = e.target.closest(".share-details");
     if (!details || !details.open) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      details.open = false;
+      var summary = details.querySelector("summary");
+      if (summary) summary.focus();
+      return;
+    }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     var links = details.querySelectorAll(".share-social-link");
     if (links.length === 0) return;
-    var firstLink = links[0];
-    var lastLink = links[links.length - 1];
+    e.preventDefault();
+    var currentIndex = Array.prototype.indexOf.call(links, document.activeElement);
+    var nextIndex;
     if (e.key === "ArrowDown") {
-      e.preventDefault();
-      if (document.activeElement === lastLink) {
-        firstLink.focus();
-      } else {
-        var next = document.activeElement.nextElementSibling || firstLink;
-        if (next.classList.contains("share-social-link")) next.focus();
-      }
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      if (document.activeElement === firstLink) {
-        lastLink.focus();
-      } else {
-        var prev = document.activeElement.previousElementSibling || lastLink;
-        if (prev.classList.contains("share-social-link")) prev.focus();
-      }
+      nextIndex = currentIndex < 0 || currentIndex === links.length - 1 ? 0 : currentIndex + 1;
+    } else {
+      nextIndex = currentIndex <= 0 ? links.length - 1 : currentIndex - 1;
     }
+    links[nextIndex].focus();
   });
 
-  /* Close share dropdown on focusout (8.11) */
+  /* Close share dropdown on focusout. A null relatedTarget happens when
+     focus moves to a non-focusable area or the window loses focus, so the
+     outside-click handler below closes the panel in those cases. */
   document.addEventListener("focusout", function (e) {
     var details = e.target.closest(".share-details");
     if (!details) return;
     var relatedTarget = e.relatedTarget;
-    if (relatedTarget && details.contains(relatedTarget)) return;
+    if (!relatedTarget || details.contains(relatedTarget)) return;
     details.open = false;
+  });
+
+  /* Close any open share dropdown when clicking outside of it. */
+  document.addEventListener("click", function (e) {
+    document.querySelectorAll(".share-details[open]").forEach(function (details) {
+      if (!details.contains(e.target)) details.open = false;
+    });
   });
 
   /* Focus trap for share dropdown — cycle Tab/Shift+Tab within open dropdown */

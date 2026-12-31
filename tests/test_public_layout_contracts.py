@@ -399,3 +399,216 @@ class TestThemesStillDriveThePalette:
                 f"{selector} does not use the derived surface token, so it "
                 "does not become translucent"
             )
+
+
+class TestRelatedArticleBadges:
+    def test_related_category_uses_the_shared_badge_class(self):
+        html = _read(TEMPLATES_DIR / "partials" / "related_articles.html")
+        assert 'class="category-badge related-category cat-{{ rel.category }}"' in html
+
+    def test_related_badge_aligns_to_the_top_of_the_card(self):
+        body = _css_rule(_css("articles.css"), ".related-category")
+        assert "align-self: flex-start" in body
+
+
+class TestArticleHeaderChrome:
+    def test_header_top_aligns_the_topic_icon(self):
+        body = _css_rule(_css("articles.css"), ".article-header")
+        assert "align-items: flex-start" in body
+
+    def test_meta_flexes_and_share_control_sits_at_the_trailing_edge(self):
+        css = _css("articles.css")
+        meta = _css_rule(css, ".article-meta")
+        assert "flex: 1" in meta
+        assert "min-width: 0" in meta
+        share = _css_rule(css, ".article-meta .share-details")
+        assert "margin-left: auto" in share
+
+    def test_tldr_is_part_of_the_prose_measure(self):
+        css = _strip_css_comments(_css("articles.css"))
+        match = re.search(r"\.article-body,\s*\n(.*?)\{", css, re.DOTALL)
+        assert match and ".article-tldr," in match.group(1)
+
+    def test_newsletter_preview_button_is_reset_to_a_text_action(self):
+        css = _strip_css_comments(_css("articles.css"))
+        body = _css_rule(css, "button.newsletter-preview-link")
+        assert "background: none" in body
+        assert "border: none" in body
+        assert "padding: 0" in body
+        assert "cursor: pointer" in body
+        hover = _css_rule(css, "button.newsletter-preview-link:hover")
+        assert "text-decoration: underline" in hover
+
+    def test_top_impact_truncates_on_a_word_boundary(self):
+        html = _read(TEMPLATES_DIR / "partials" / "top_impact.html")
+        assert "truncate(160, false, '…')" in html
+        assert "tldr[:160]" not in html
+
+
+class TestFooterSubscribeSizing:
+    def test_subscribe_input_has_a_readable_height(self):
+        body = _css_rule(_css("components.css"), ".subscribe-input")
+        assert "min-height: 34px" in body
+        assert "font-size: var(--text-md)" in body
+
+    def test_subscribe_label_uses_muted_text(self):
+        body = _css_rule(_css("components.css"), ".subscribe-label")
+        assert "color: var(--text-muted)" in body
+
+
+class TestNewsletterPages:
+    def test_templates_do_not_nest_a_main_element(self):
+        for name in ("archive.html", "detail.html"):
+            html = _read(TEMPLATES_DIR / "newsletters" / name)
+            assert "<main" not in html, name
+
+    def test_archive_uses_styled_archive_classes(self):
+        html = _read(TEMPLATES_DIR / "newsletters" / "archive.html")
+        for cls in (
+            "newsletter-archive-page",
+            "newsletter-archive-item",
+            "newsletter-archive-link",
+            "newsletter-archive-meta",
+            "newsletter-more",
+        ):
+            assert cls in html, cls
+
+    def test_detail_uses_styled_story_classes(self):
+        html = _read(TEMPLATES_DIR / "newsletters" / "detail.html")
+        for cls in (
+            "newsletter-edition",
+            "newsletter-edition-nav",
+            "newsletter-stories",
+            "newsletter-story",
+            "newsletter-story-title",
+        ):
+            assert cls in html, cls
+
+    def test_newsletter_layout_uses_surface_tokens_and_measure(self):
+        css = _strip_css_comments(_css("articles.css"))
+        assert re.search(
+            r"\.newsletter-archive-page,\s*\.newsletter-edition\s*\{[^}]*max-width:\s*72ch",
+            css,
+        )
+        story = _css_rule(css, ".newsletter-story")
+        assert "var(--surface-card)" in story
+        assert "var(--surface-border)" in story
+
+
+class TestNewsletterRoutesKeepThePageFrame:
+    @staticmethod
+    def _seed_edition():
+        from extensions import db
+        from models import (
+            NewsletterEdition,
+            NewsletterEditionItem,
+            NewsletterProfile,
+        )
+
+        profile = NewsletterProfile(
+            key="main", scope="unified", title="AInews", enabled=True
+        )
+        db.session.add(profile)
+        db.session.flush()
+        edition = NewsletterEdition(
+            profile_id=profile.id,
+            profile_key="main",
+            profile_title="AInews",
+            occurrence_key="visual-regression-edition",
+            status="published",
+            subject="Visual regression edition",
+            summary="A summary of the edition.",
+            published_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        )
+        db.session.add(edition)
+        db.session.flush()
+        edition.items.append(
+            NewsletterEditionItem(
+                article_id=None,
+                article_public_id="visual-public-id",
+                position=0,
+                headline="A story headline",
+                why_it_matters="Why it matters.",
+                paragraph="Story paragraph.",
+                canonical_url="https://example.com/story",
+                source_name="Example",
+                source_url="https://example.com",
+                category="ai",
+                citations=[],
+            )
+        )
+        db.session.commit()
+        return edition.public_id
+
+    def test_archive_renders_with_the_shared_page_frame(self, app, client):
+        app.config["NEWSLETTER_ARCHIVE_ENABLED"] = True
+        self._seed_edition()
+
+        response = client.get("/newsletters")
+
+        assert response.status_code == 200
+        html = response.get_data(as_text=True)
+        assert 'class="page-rail"' in html
+        assert 'class="newsletter-archive-page"' in html
+        assert "/topic/ai" in html
+        assert html.count("<main") == 1
+
+    def test_detail_renders_with_the_shared_page_frame(self, app, client):
+        app.config["NEWSLETTER_ARCHIVE_ENABLED"] = True
+        public_id = self._seed_edition()
+
+        response = client.get(f"/newsletters/{public_id}")
+
+        assert response.status_code == 200
+        html = response.get_data(as_text=True)
+        assert 'class="page-rail"' in html
+        assert 'class="newsletter-edition"' in html
+        assert 'class="newsletter-story"' in html
+        assert "/topic/ai" in html
+        assert html.count("<main") == 1
+
+
+class TestUnsubscribeKeepsThePageFrame:
+    def test_invalid_link_renders_the_shared_page_frame(self, client):
+        response = client.get("/unsubscribe/nonexistent-token")
+
+        assert response.status_code == 200
+        html = response.get_data(as_text=True)
+        assert 'class="page-rail"' in html
+        assert 'class="unsubscribe-page"' in html
+        assert 'class="subscribe-box"' not in html
+
+    def test_valid_link_renders_the_confirm_card_with_the_frame(
+        self, client, create_subscriber
+    ):
+        from extensions import db
+
+        token = "a" * 43
+        create_subscriber(unsubscribe_token=token)
+        db.session.commit()
+
+        response = client.get(f"/unsubscribe/{token}")
+
+        assert response.status_code == 200
+        html = response.get_data(as_text=True)
+        assert 'class="page-rail"' in html
+        assert "confirm unsubscribe" in html
+        assert "unsubscribe-confirm-btn" in html
+
+    def test_confirm_post_renders_the_shared_page_frame(
+        self, client, create_subscriber, monkeypatch
+    ):
+        from extensions import db
+
+        token = "b" * 43
+        create_subscriber(unsubscribe_token=token)
+        db.session.commit()
+        monkeypatch.setattr("routes.public.subscribe.validate_csrf", lambda token: None)
+
+        response = client.post(f"/unsubscribe/{token}", data={"csrf_token": "test"})
+
+        assert response.status_code == 200
+        html = response.get_data(as_text=True)
+        assert 'class="page-rail"' in html
+        assert "unsubscribe-confirm-btn" not in html
+        assert "unsubscribed" in html

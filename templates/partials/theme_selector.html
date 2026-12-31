@@ -20,7 +20,7 @@
       <button type="button" class="theme-selector-option theme-selector-system"
               role="radio" aria-checked="false"
               data-theme-action="system">
-        system
+        <span class="theme-selector-name">system</span>
       </button>
       {% set ns = namespace(has_bundled=false, has_custom=false) %}
       {% if theme_metadata is defined and theme_metadata and theme_metadata.themes %}
@@ -41,7 +41,8 @@
                   data-theme-id="{{ tid }}"
                   data-theme-appearance="{{ tinfo.appearance }}"
                   title="{{ tinfo.name }}">
-            {{ tinfo.name }}<span class="theme-selector-appearance">{{ tinfo.appearance }}</span>
+            <span class="theme-selector-name">{{ tinfo.name }}</span>
+            <span class="theme-selector-appearance">{{ tinfo.appearance }}</span>
           </button>
         {% endfor %}
       {% endif %}

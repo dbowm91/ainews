@@ -66,12 +66,13 @@
           <option value="1" {% if importance_filter == '1' %}selected{% endif %}>low</option>
         </select>
       </div>
-      <div class="form-actions">
+      <div class="form-actions form-actions-inline">
         <button type="submit" class="btn btn-primary">filter</button>
       </div>
     </form>
 
-    <table class="admin-table">
+    <div class="admin-table-wrapper">
+    <table class="dash-table">
       <thead>
         <tr>
           <th>topic</th>
@@ -138,6 +139,7 @@
         {% endfor %}
       </tbody>
     </table>
+    </div>
 
     <div class="form-hint mt-1">
       <p>High importance memories never expire. Medium importance expire after 30 days.

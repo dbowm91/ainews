@@ -140,7 +140,7 @@ class TestFragmentAndPageAreDistinct:
         assert response.status_code == 200
         body = response.get_data(as_text=True)
         assert "<html" in body.lower()
-        assert 'class="site-header"' in body
+        assert 'class="site-header site-header--wide"' in body
         assert 'id="content"' in body
 
     def test_response_varies_on_htmx_request(self, app, client, create_article):

@@ -96,6 +96,12 @@ def _normalise_selector(selector: str) -> tuple[str, ...]:
     return tuple(sorted(part.strip() for part in selector.split(",") if part.strip()))
 
 
+def _css_rule(css: str, selector: str) -> str:
+    match = re.search(re.escape(selector) + r"\s*\{([^}]*)\}", _strip_comments(css))
+    assert match, f"the {selector} rule is missing"
+    return match.group(1)
+
+
 class TestTargetSizes:
     """WCAG 2.2 SC 2.5.8 -- 24x24 CSS px on pointer-fine devices."""
 
@@ -373,3 +379,204 @@ class TestBundleArtifact:
             if "bundle.min.js" in path.read_text():
                 offenders.append(str(path.relative_to(ROOT)))
         assert not offenders, offenders
+
+
+class TestShareDropdownControls:
+    """The share panel must stay open while the reader interacts with it."""
+
+    def test_dropdown_is_opaque(self):
+        body = _css_rule(_read(CSS_DIR / "components.css"), ".share-dropdown")
+        assert "var(--bg-elevated)" in body
+        assert "var(--surface-glass" not in body
+
+    def test_toggle_does_not_steal_focus_from_the_summary(self):
+        app_js = _read(ROOT / "static/js/app.js")
+        start = app_js.index("Update aria-expanded on share details toggle")
+        end = app_js.index("Copy button", start)
+        assert ".focus()" not in app_js[start:end]
+
+    def test_escape_closes_and_returns_focus(self):
+        app_js = _read(ROOT / "static/js/app.js")
+        start = app_js.index("Keyboard navigation for share dropdown")
+        end = app_js.index("Close share dropdown on focusout", start)
+        handler = app_js[start:end]
+        assert 'e.key === "Escape"' in handler
+        assert "summary.focus()" in handler
+
+    def test_arrow_keys_wrap_through_every_share_link(self):
+        app_js = _read(ROOT / "static/js/app.js")
+        start = app_js.index("Keyboard navigation for share dropdown")
+        end = app_js.index("Close share dropdown on focusout", start)
+        handler = app_js[start:end]
+        assert "Array.prototype.indexOf.call(links, document.activeElement)" in handler
+        assert "links[nextIndex].focus()" in handler
+
+    def test_focusout_tolerates_a_null_related_target(self):
+        app_js = _read(ROOT / "static/js/app.js")
+        assert "if (!relatedTarget || details.contains(relatedTarget)) return;" in app_js
+
+    def test_outside_click_closes_the_panel(self):
+        app_js = _read(ROOT / "static/js/app.js")
+        assert 'document.querySelectorAll(".share-details[open]")' in app_js
+        assert "if (!details.contains(e.target)) details.open = false;" in app_js
+
+
+class TestThemeSelectorLayout:
+    def test_every_option_wraps_its_name(self):
+        template = _read(TEMPLATE_DIR / "partials/theme_selector.html")
+        assert '<span class="theme-selector-name">system</span>' in template
+        assert '<span class="theme-selector-name">{{ tinfo.name }}</span>' in template
+
+    def test_panel_is_responsive_and_opaque(self):
+        body = _css_rule(_read(CSS_DIR / "components.css"), ".theme-selector-panel")
+        assert "width: min(22rem, calc(100vw - 2rem))" in body
+        assert "var(--bg-elevated)" in body
+        assert "var(--surface-glass" not in body
+
+    def test_options_share_a_reserved_check_column(self):
+        css = _strip_comments(_read(CSS_DIR / "components.css"))
+        option = _css_rule(css, ".theme-selector-option")
+        assert "display: grid" in option
+        assert "grid-template-columns: 1rem minmax(0, 1fr) auto" in option
+        assert re.search(
+            r"\.theme-selector-option::before\s*\{[^}]*content:\s*'';",
+            css,
+        )
+        assert re.search(
+            r"\.theme-selector-option-active::before\s*\{[^}]*content:\s*'\\2713';",
+            css,
+        )
+
+    def test_long_names_ellipsize(self):
+        body = _css_rule(_read(CSS_DIR / "components.css"), ".theme-selector-name")
+        assert "overflow: hidden" in body
+        assert "text-overflow: ellipsis" in body
+        assert "white-space: nowrap" in body
+
+
+class TestToastVisibility:
+    def test_hidden_toast_disables_the_entrance_animation(self):
+        body = _css_rule(_read(CSS_DIR / "components.css"), ".toast-hidden")
+        assert "animation: none" in body
+
+    def test_admin_critical_css_hides_the_toast_cleanly(self):
+        admin_critical = _read(TEMPLATE_DIR / "partials/critical_css_admin.html")
+        match = re.search(r"\.toast-hidden\s*\{([^}]*)\}", admin_critical)
+        assert match
+        assert "animation: none" in match.group(1)
+
+
+class TestStandalonePages:
+    def test_standalone_pages_use_the_bundled_stylesheet(self):
+        for template in (
+            "offline.html",
+            "admin/login.html",
+            "admin/setup_2fa.html",
+            "admin/verify_2fa.html",
+        ):
+            html = _read(TEMPLATE_DIR / template)
+            assert "css/style.bundled.css" in html, template
+            assert "css/style.css" not in html, template
+
+    def test_offline_retry_is_a_link(self):
+        html = _read(TEMPLATE_DIR / "offline.html")
+        assert '<a href="/" class="login-btn offline-retry">retry</a>' in html
+        assert "onclick=" not in html
+
+    def test_login_controls_use_accessible_contrast(self):
+        css = _read(CSS_DIR / "pages.css")
+        button = _css_rule(css, ".login-btn")
+        assert "color: var(--accent-contrast)" in button
+        assert "background: var(--accent)" in button
+        assert "background: var(--accent-hover)" in _css_rule(css, ".login-btn:hover")
+        container = _css_rule(css, ".login-container")
+        assert "padding: 1.5rem" in container
+        back = _css_rule(css, ".login-back-link")
+        assert "font-size: var(--text-sm)" in back
+        assert "color: var(--text-secondary)" in back
+
+    def test_offline_retry_uses_button_geometry(self):
+        body = _css_rule(_read(CSS_DIR / "pages.css"), ".offline-retry")
+        assert "display: block" in body
+        assert "text-align: center" in body
+        assert "text-decoration: none" in body
+
+    def test_two_factor_qr_panel_is_contained(self):
+        css = _read(CSS_DIR / "pages.css")
+        container = _css_rule(css, ".qr-container")
+        assert "background: #fff" in container
+        assert "width: fit-content" in container
+        img = _css_rule(css, ".qr-container img")
+        assert "max-width: 220px" in img
+        assert "height: auto" in img
+        instruction = _css_rule(css, ".setup-instruction")
+        assert "color: var(--text-muted)" in instruction
+
+
+class TestContentSecurityPolicy:
+    def _templates(self):
+        return sorted(TEMPLATE_DIR.rglob("*.html"))
+
+    def test_every_executable_inline_script_carries_a_nonce(self):
+        offenders = []
+        for path in self._templates():
+            html = path.read_text()
+            for match in re.finditer(r"<script\b([^>]*)>(.*?)</script>", html, re.DOTALL):
+                attrs = match.group(1)
+                if "src=" in attrs or re.search(r'type="application/(?:ld\+)?json"', attrs):
+                    continue
+                if "nonce=" not in attrs:
+                    offenders.append(str(path.relative_to(ROOT)))
+        assert not offenders, offenders
+
+    def test_templates_have_no_inline_event_handlers(self):
+        offenders = []
+        pattern = re.compile(r"<[^>]+\s(on[a-z]+)\s*=", re.IGNORECASE)
+        for path in self._templates():
+            html = path.read_text()
+            for match in pattern.finditer(html):
+                line = html[: match.start()].count("\n") + 1
+                offenders.append(f"{path.relative_to(ROOT)}:{line}: {match.group(1)}")
+        assert not offenders, "\n".join(offenders)
+
+    def test_admin_inline_scripts_are_nonce_protected(self):
+        for name in ("admin/newsletter_settings.html", "admin/agent_access.html"):
+            html = _read(TEMPLATE_DIR / name)
+            assert re.search(r'<script nonce="\{\{ csp_nonce\(\) \}\}">', html), name
+
+    def test_pipelines_confirm_uses_the_shared_handler(self):
+        html = _read(TEMPLATE_DIR / "admin/pipelines.html")
+        assert 'data-confirm="Stop pipeline run #{{ run.id }}' in html
+        assert "onsubmit=" not in html
+
+
+class TestSharedUtilityClasses:
+    def test_utilities_cover_admin_and_public_markup(self):
+        css = _read(CSS_DIR / "utilities.css")
+        for selector in (".flex", ".gap-05", ".mono", ".text-center", ".text-sm", ".mt-1"):
+            assert re.search(re.escape(selector) + r"\s*\{", css), selector
+        hidden = _css_rule(css, ".visually-hidden")
+        assert "clip: rect(0, 0, 0, 0)" in hidden
+
+
+class TestUnsubscribePageStyling:
+    def test_card_and_form_layout(self):
+        css = _read(CSS_DIR / "articles.css")
+        page = _css_rule(css, ".unsubscribe-page")
+        assert "padding: 2rem 1.75rem" in page
+        assert "background: var(--surface-card)" in page
+        assert "border: 1px solid var(--surface-border)" in page
+        form = _css_rule(css, ".unsubscribe-page form")
+        assert "flex-direction: column" in form
+        assert "align-items: center" in form
+
+    def test_confirm_button_has_contrast(self):
+        button = _css_rule(_read(CSS_DIR / "pages.css"), ".unsubscribe-confirm-btn")
+        assert "color: var(--bg-primary)" in button
+        assert "background: var(--red)" in button
+
+
+class TestMobileNavToggle:
+    def test_toggle_is_right_aligned_on_mobile(self):
+        critical = _read(CSS_DIR / "critical.css")
+        assert re.search(r"\.nav-toggle-label\s*\{[^}]*margin-left:\s*auto", critical)

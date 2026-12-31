@@ -18,7 +18,7 @@
       {% if article._fa and article._fa.headline %}{{ article._fa.headline|e }}{% else %}{{ article.original_title|e }}{% endif %}
     </span>
     {% if article._fa and article._fa.tldr %}
-      <span class="top-impact-tldr">{{ article._fa.tldr[:160]|e }}{% if article._fa.tldr|length > 160 %}...{% endif %}</span>
+      <span class="top-impact-tldr">{{ article._fa.tldr|truncate(160, false, '…')|e }}</span>
     {% endif %}
   </a>
 {% endmacro %}

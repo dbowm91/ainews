@@ -188,6 +188,9 @@ def setup_2fa() -> str | Response:
 
     qr = segno.make(qr_uri)
     qr_svg = qr.svg_inline(scale=6, dark="#000", light="#fff")
+    # segno's inline SVG omits the XML namespace, so a data: image URL renders blank.
+    if "xmlns=" not in qr_svg:
+        qr_svg = qr_svg.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ', 1)
     qr_svg_b64 = base64.b64encode(qr_svg.encode("utf-8")).decode("ascii")
     return render_template("admin/setup_2fa.html", qr_svg_b64=qr_svg_b64, error=error)
 

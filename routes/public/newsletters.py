@@ -4,7 +4,7 @@ from sqlalchemy import select
 
 from extensions import db
 from models import NewsletterEdition
-from routes.public import public_bp
+from routes.public import _get_categories, _rail_stats, public_bp
 from services.newsletter_editions import get_public_edition, serialize_edition
 
 
@@ -36,6 +36,9 @@ def _render_archive(category: str | None):
         has_more=len(rows) > 20,
         page=page,
         profile=profile,
+        categories=_get_categories(),
+        show_rail=True,
+        feed_stats=_rail_stats(),
     )
 
 
@@ -66,4 +69,12 @@ def newsletter_detail(public_id: str):
         audio_url = ready_audio_url(edition, kind="edition")
     except Exception:  # noqa: BLE001 - optional audio must not break archive rendering
         audio_url = None
-    return render_template("newsletters/detail.html", edition=edition, dto=serialize_edition(edition), narration_audio_url=audio_url)
+    return render_template(
+        "newsletters/detail.html",
+        edition=edition,
+        dto=serialize_edition(edition),
+        narration_audio_url=audio_url,
+        categories=_get_categories(),
+        show_rail=True,
+        feed_stats=_rail_stats(),
+    )

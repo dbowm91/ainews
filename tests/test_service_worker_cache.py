@@ -34,7 +34,13 @@ class TestServiceWorkerScript:
 
     def test_static_assets_are_not_cache_first(self, worker_source):
         """A cache-first strategy never picks up a CSS change."""
-        static_block = worker_source.split("/static/")[1].split("return;")[0]
+        match = re.search(
+            r"url\.pathname\.startsWith\('/static/'\)\)\s*\{(.*?)return;",
+            worker_source,
+            re.DOTALL,
+        )
+        assert match, "the static-asset fetch branch is missing"
+        static_block = match.group(1)
         assert "cache: 'reload'" in static_block or 'cache: "reload"' in static_block, (
             "static assets must be fetched network-first with the HTTP cache "
             "bypassed, so a changed stylesheet reaches the browser"

@@ -58,7 +58,7 @@
   <div id="offline-toast" class="toast toast-hidden" role="status" aria-live="polite">
     You appear to be offline. Some content may be unavailable.
   </div>
-  <header class="site-header">
+  <header class="site-header{% if show_rail %} site-header--wide{% endif %}">
     <nav class="nav">
       <a href="/" class="logo">ainews<span class="logo-slash">//</span></a>
       <input type="checkbox" id="nav-toggle" class="nav-toggle-checkbox" hidden>

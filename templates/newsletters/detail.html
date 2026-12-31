@@ -1,20 +1,26 @@
 {% extends "base.html" %}
 {% block title %}{{ edition.subject }} · ainews//{% endblock %}
 {% block content %}
-<main class="container newsletter-edition">
-  <p><a href="{{ url_for('public.newsletter_archive') }}">Newsletter archive</a> · {{ edition.profile_key }}</p>
-  <h1>{{ edition.subject }}</h1>
+<article class="newsletter-edition">
+  <nav class="newsletter-edition-nav" aria-label="Breadcrumb">
+    <a class="back-link" href="{{ url_for('public.newsletter_archive') }}">&larr; newsletter archive</a>
+    <span class="newsletter-edition-profile">{{ edition.profile_key }}</span>
+  </nav>
+  <h1 class="newsletter-edition-title">{{ edition.subject }}</h1>
+  <time class="newsletter-edition-time" datetime="{{ edition.published_at.isoformat() }}">{{ edition.published_at.strftime('%Y-%m-%d %H:%M UTC') }}</time>
   {% include "partials/narration_player.html" %}
-  <time datetime="{{ edition.published_at.isoformat() }}">{{ edition.published_at.strftime('%Y-%m-%d %H:%M UTC') }}</time>
-  {% if edition.summary %}<p>{{ edition.summary }}</p>{% endif %}
-  <ol>{% for item in edition.items %}
-    <li><article><h2><a href="{{ item.canonical_url }}">{{ item.headline }}</a></h2>
-      {% if item.why_it_matters %}<p><strong>Why it matters:</strong> {{ item.why_it_matters }}</p>{% endif %}
-      {% if item.paragraph %}<p>{{ item.paragraph }}</p>{% endif %}
-      {% if item.source_name or item.source_url %}<p>Reporting by {% if item.source_url %}<a href="{{ item.source_url|safe_href }}" rel="noopener">{{ item.source_name or item.source_url }}</a>{% else %}{{ item.source_name }}{% endif %}</p>{% endif %}
-      <a href="{{ item.canonical_url }}">Read on AInews</a>
-      {% if item.citations %}<p>Sources: {% for citation in item.citations %}<a href="{{ citation.url|safe_href }}" rel="noopener">{{ citation.title or citation.url }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
-    </article></li>
-  {% endfor %}</ol>
-</main>
+  {% if edition.summary %}<p class="newsletter-edition-summary">{{ edition.summary }}</p>{% endif %}
+  <ol class="newsletter-stories">
+    {% for item in edition.items %}
+    <li class="newsletter-story">
+      <h2 class="newsletter-story-title"><a href="{{ item.canonical_url }}">{{ item.headline }}</a></h2>
+      {% if item.why_it_matters %}<p class="newsletter-story-why"><strong>Why it matters:</strong> {{ item.why_it_matters }}</p>{% endif %}
+      {% if item.paragraph %}<p class="newsletter-story-paragraph">{{ item.paragraph }}</p>{% endif %}
+      {% if item.source_name or item.source_url %}<p class="newsletter-story-source">Reporting by {% if item.source_url %}<a href="{{ item.source_url|safe_href }}" rel="noopener">{{ item.source_name or item.source_url }}</a>{% else %}{{ item.source_name }}{% endif %}</p>{% endif %}
+      <p class="newsletter-story-links"><a href="{{ item.canonical_url }}">Read on AInews</a></p>
+      {% if item.citations %}<p class="newsletter-story-citations">Sources: {% for citation in item.citations %}<a href="{{ citation.url|safe_href }}" rel="noopener">{{ citation.title or citation.url }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+</article>
 {% endblock %}

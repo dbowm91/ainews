@@ -14,7 +14,7 @@
 <div class="dashboard">
   <h1 class="dashboard-title">settings</h1>
 
-  <section class="dash-card dash-card-full" id="tts">
+  <section class="dash-card dash-card-full tts-settings" id="tts">
     <h2 class="dash-card-title">Audio / TTS</h2>
     <p>Optional private narration. Every switch defaults off. Breeze TTS is licensed for research and non-commercial use; confirm your authorization before enabling it.</p>
     <p>Native worker: <strong>{{ 'online' if tts_worker_online else 'offline' }}</strong> · jobs: {% for state, count in tts_counts.items() %}{{ state }} {{ count }}{% if not loop.last %}, {% endif %}{% else %}none{% endfor %}</p>

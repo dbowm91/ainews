@@ -16,6 +16,7 @@ from models import Subscriber
 from routes import limit_content_length
 from routes.public import (
     _get_categories,
+    _rail_stats,
     public_bp,
 )
 from services.utils import is_valid_email
@@ -29,6 +30,15 @@ _TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
 def _validate_token(token: str) -> bool:
     """Validate token format to prevent malformed token exploits."""
     return bool(token) and bool(_TOKEN_RE.match(token))
+
+
+def _frame_context() -> dict:
+    """Return the shared layout context so public pages keep one page frame."""
+    return {
+        "categories": _get_categories(),
+        "show_rail": True,
+        "feed_stats": _rail_stats(),
+    }
 
 
 @public_bp.route("/subscribe", methods=["POST"])
@@ -145,7 +155,7 @@ def subscribe() -> str | Response | WerkzeugResponse:
 def unsubscribe(token: str) -> str:
     """Show unsubscribe confirmation page (GET)."""
     if not _validate_token(token):
-        return render_template("unsubscribe.html", token=token, found=False)
+        return render_template("unsubscribe.html", token=token, found=False, **_frame_context())
     subscriber = (
         Subscriber.query.filter(Subscriber.deleted_at.is_(None))
         .filter_by(unsubscribe_token=token, active=True)
@@ -153,7 +163,10 @@ def unsubscribe(token: str) -> str:
     )
 
     return render_template(
-        "unsubscribe.html", token=token, found=subscriber is not None,
+        "unsubscribe.html",
+        token=token,
+        found=subscriber is not None,
+        **_frame_context(),
     )
 
 
@@ -167,7 +180,7 @@ def unsubscribe_confirm(token: str) -> str | Response:
         except (ValidationError, TypeError, ValueError):
             return "Invalid CSRF token"
     if not _validate_token(token):
-        return render_template("unsubscribe.html", token=token, found=False)
+        return render_template("unsubscribe.html", token=token, found=False, **_frame_context())
     subscriber = (
         Subscriber.query.filter(Subscriber.deleted_at.is_(None))
         .filter_by(unsubscribe_token=token, active=True)
@@ -192,6 +205,7 @@ def unsubscribe_confirm(token: str) -> str | Response:
         found=subscriber is not None,
         confirmed=subscriber is not None and not commit_failed,
         error=commit_failed,
+        **_frame_context(),
     )
 
 

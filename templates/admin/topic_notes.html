@@ -46,7 +46,7 @@
     <div class="dash-section-header mt-1">
       <h2>create new note</h2>
     </div>
-    <form method="post" action="{{ url_for('admin.topic_notes_create') }}" class="form-row">
+    <form method="post" action="{{ url_for('admin.topic_notes_create') }}" class="form-row form-row-wrap">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="form-group-half">
         <label for="new-topic">topic</label>

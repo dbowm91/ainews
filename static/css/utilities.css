@@ -2,6 +2,23 @@
 
 .inline { display: inline; }
 .inline-block { display: inline-block; }
+.flex { display: flex; }
+.gap-05 { gap: 0.5rem; }
+.mono { font-family: var(--font-mono); }
+.text-center { text-align: center; }
+.text-sm { font-size: var(--text-sm); }
+.mt-1 { margin-top: 1rem; }
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 .no-decoration { text-decoration: none; }
 .cursor-pointer { cursor: pointer; }
 .text-muted { color: var(--text-muted); }

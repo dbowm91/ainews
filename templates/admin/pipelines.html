@@ -47,7 +47,7 @@
               </td>
               <td>
                 <form method="post" action="/admin/pipelines/{{ run.id }}/cancel"
-                      onsubmit="return confirm('Stop pipeline run #{{ run.id }} and its queued tasks?')">
+                      data-confirm="Stop pipeline run #{{ run.id }} and its queued tasks?">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <button type="submit" class="btn btn-secondary">stop run</button>
                 </form>

@@ -1,5 +1,14 @@
 {% extends "base_admin.html" %}
 {% block title %}Newsletter settings{% endblock %}
+
+{% block breadcrumbs %}
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+  <a href="/admin/">dashboard</a>
+  <span class="breadcrumb-separator">›</span>
+  <span class="breadcrumb-current">newsletter settings</span>
+</nav>
+{% endblock %}
+
 {% block content %}
 <section class="admin-section">
   <h1>Newsletter profiles</h1>
@@ -34,7 +43,7 @@
     </section>
   </div>
 </section>
-<script>
+<script nonce="{{ csp_nonce() }}">
 (() => {
  const selector=document.getElementById('profile'), form=document.getElementById('settings-form');
  const csrf={{ csrf_token()|tojson }};

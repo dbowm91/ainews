@@ -2,11 +2,12 @@
 import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from flask import current_app, jsonify, request
+from flask import current_app, jsonify
 from sqlalchemy import update
 
 from extensions import db
 from models import DeliveryIntent, NewsletterDeliveryConfig, NewsletterEdition, NewsletterProfile, NewsletterSchedule
+from routes import request_json_object
 from routes.admin import admin_api_bp, require_auth
 from routes.decorators import csrf_for_session_auth
 
@@ -62,7 +63,7 @@ def get_newsletter_delivery_config():
 @require_auth
 @csrf_for_session_auth
 def set_newsletter_delivery_config():
-    data = request.get_json(silent=True) or {}
+    data = request_json_object() or {}
     if not isinstance(data.get("email_enabled"), bool):
         return jsonify({"error": "email_enabled must be a boolean"}), 400
     config = db.session.get(NewsletterDeliveryConfig, 1) or NewsletterDeliveryConfig(id=1)
@@ -129,8 +130,8 @@ def list_newsletter_profiles():
 def update_newsletter_profile(key: str):
     profile = NewsletterProfile.query.filter_by(key=key).first_or_404()
     was_email_enabled = bool(profile.email_enabled)
-    data = request.get_json(silent=True)
-    if not isinstance(data, dict):
+    data = request_json_object()
+    if data is None:
         return jsonify({"error": "request body must be a JSON object"}), 400
     revision = data.get("policy_revision")
     if type(revision) is not int or revision != profile.policy_revision:
@@ -202,7 +203,7 @@ def publish_newsletter_profile(key: str):
     from uuid import uuid4
     from services.newsletter_editions import create_edition, select_articles
     profile = NewsletterProfile.query.filter_by(key=key).first_or_404()
-    data = request.get_json(silent=True) or {}
+    data = request_json_object() or {}
     send = data.get("send", False)
     if not isinstance(send, bool):
         return jsonify({"error": "send must be a boolean"}), 400
@@ -246,7 +247,7 @@ def manage_newsletter_edition_deliveries(public_id: str):
     from datetime import datetime, timezone
     from services.audit import log_admin_action
     edition = NewsletterEdition.query.filter_by(public_id=public_id).first_or_404()
-    data = request.get_json(silent=True) or {}
+    data = request_json_object() or {}
     action = data.get("action")
     intent_ids = data.get("intent_ids")
     if action not in {"retry", "retry_unknown", "cancel"} or not isinstance(intent_ids, list) or not intent_ids or len(intent_ids) > 500 or any(not isinstance(i, int) for i in intent_ids):

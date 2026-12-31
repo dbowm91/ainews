@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from extensions import db, csrf
 from models import Article, NewsletterEdition, NarrationJob
+from routes import request_json_object
 from services.tts.jobs import _recipe, target_tts_enabled
 from services.tts.storage import store_upload, verify_stored_asset
 from services.tts.worker_protocol import authenticate_worker, claim_next, owns_claim, recipe_still_current, target_still_current
@@ -63,7 +64,7 @@ def claim():
 @tts_bp.post("/internal/tts/<int:job_id>/heartbeat")
 def heartbeat(job_id: int):
     _private_auth()
-    payload = request.get_json(silent=True) or {}
+    payload = request_json_object() or {}
     job = db.session.get(NarrationJob, job_id)
     if not job or not owns_claim(job, str(payload.get("claim_token", ""))):
         abort(409)
@@ -80,7 +81,7 @@ def heartbeat(job_id: int):
 @tts_bp.post("/internal/tts/<int:job_id>/fail")
 def fail(job_id: int):
     _private_auth()
-    payload = request.get_json(silent=True) or {}
+    payload = request_json_object() or {}
     job = db.session.get(NarrationJob, job_id)
     if not job or not owns_claim(job, str(payload.get("claim_token", ""))):
         abort(409)

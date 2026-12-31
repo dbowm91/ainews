@@ -110,7 +110,7 @@ def _context_tool_get_article_by_id(article_id: int) -> str:
             return f'{{"error": "Article {article_id} not found"}}'
         return json.dumps({
             "id": article.id,
-            "title": article.title,
+            "title": article.original_title,
             "pipeline_status": article.pipeline_status,
             "impact_score": article.impact_score,
             "created_at": article.created_at.isoformat() if article.created_at else None,
@@ -235,7 +235,7 @@ def _context_tool_get_source_performance(
     from services.source_intelligence import get_source_performance
 
     try:
-        results = get_source_performance(days=days)
+        results = get_source_performance(days=days, source_key=source_key)
         if not results:
             return "No source performance data available."
         return "\n".join(

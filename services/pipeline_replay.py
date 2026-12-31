@@ -170,6 +170,9 @@ def restore_article_version(
 
     db.session.commit()
 
+    from services.publication import invalidate_publication_cache
+    invalidate_publication_cache()
+
     logger.info(
         "Restored article %s to version %s",
         article_id,
@@ -193,15 +196,6 @@ def _create_replay_version(
     """Create a version snapshot before replay or restore."""
     from sqlalchemy.exc import IntegrityError
 
-    max_version = (
-        db.session.scalar(
-            db.select(db.func.max(ArticleVersion.version_number)).where(
-                ArticleVersion.article_id == article.id
-            )
-        )
-        or 0
-    )
-
     source_fields = {
         "pipeline_status": article.pipeline_status,
         "selector_result": article.selector_result,
@@ -213,24 +207,31 @@ def _create_replay_version(
         "replay_stage": stage,
     }
 
-    version = ArticleVersion(
-        article_id=article.id,
-        version_number=max_version + 1,
-        final_article=article.final_article,
-        original_ai_article=article.original_ai_article,
-        source_fields=source_fields,
-        change_reason=f"replay:{reason}",
-        changed_by=changed_by,
-    )
-    db.session.add(version)
-
     max_retries = 2
     for attempt in range(max_retries):
+        max_version = (
+            db.session.scalar(
+                db.select(db.func.max(ArticleVersion.version_number)).where(
+                    ArticleVersion.article_id == article.id
+                )
+            )
+            or 0
+        )
+        version = ArticleVersion(
+            article_id=article.id,
+            version_number=max_version + 1,
+            final_article=article.final_article,
+            original_ai_article=article.original_ai_article,
+            source_fields=source_fields,
+            change_reason=f"replay:{reason}",
+            changed_by=changed_by,
+        )
         try:
-            db.session.flush()
+            with db.session.begin_nested():
+                db.session.add(version)
+                db.session.flush()
             return
         except IntegrityError:
-            db.session.rollback()
             if attempt == max_retries - 1:
                 logger.error(
                     "Failed to create version for article %s after %d retries",

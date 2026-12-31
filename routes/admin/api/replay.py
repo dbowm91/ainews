@@ -2,10 +2,11 @@
 
 import logging
 
-from flask import Response, request
+from flask import Response
 
 from extensions import db
 from models import Article
+from routes import request_json_object
 from routes.admin import admin_api_bp, require_auth
 from routes.admin.api.utils import api_response
 from routes.decorators import csrf_for_session_auth
@@ -41,7 +42,7 @@ def replay_article_stage(article_id: int) -> tuple[Response, int]:
     if not article:
         return api_response(error=f"Article {article_id} not found", status=404)
 
-    data = request.get_json()
+    data = request_json_object()
     if data is None:
         return api_response(error="Request body is required", status=400)
 
@@ -107,7 +108,7 @@ def restore_article_version(article_id: int) -> tuple[Response, int]:
     if not article:
         return api_response(error=f"Article {article_id} not found", status=404)
 
-    data = request.get_json()
+    data = request_json_object()
     if data is None:
         return api_response(error="Request body is required", status=400)
 

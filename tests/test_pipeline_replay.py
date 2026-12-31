@@ -361,6 +361,79 @@ class TestPipelineReplayService:
             new_version_count = ArticleVersion.query.filter_by(article_id=article.id).count()
             assert new_version_count == initial_version_count + 1
 
+    def test_restore_version_invalidates_public_cache(self, app, create_article, monkeypatch):
+        with app.app_context():
+            from extensions import db
+            from models import ArticleVersion
+
+            article = create_article(
+                pipeline_status="done",
+                final_article="current content",
+            )
+            db.session.commit()
+            version = ArticleVersion(
+                article_id=article.id,
+                version_number=1,
+                final_article="restored content",
+                change_reason="initial",
+            )
+            db.session.add(version)
+            db.session.commit()
+            version_id = version.id
+
+            calls = []
+            monkeypatch.setattr(
+                "services.publication.invalidate_publication_cache",
+                lambda: calls.append("called"),
+            )
+            from services.pipeline_replay import restore_article_version
+
+            restore_article_version(article.id, version_id, changed_by="test")
+
+            assert calls
+
+    def test_restore_retries_snapshot_after_integrity_error(self, app, create_article):
+        from sqlalchemy.exc import IntegrityError
+
+        with app.app_context():
+            from extensions import db
+            from models import ArticleVersion
+
+            article = create_article(
+                pipeline_status="done",
+                final_article="current content",
+            )
+            db.session.commit()
+            version = ArticleVersion(
+                article_id=article.id,
+                version_number=1,
+                final_article="old content",
+                change_reason="initial",
+            )
+            db.session.add(version)
+            db.session.commit()
+
+            original_flush = db.session.flush
+            calls = {"count": 0}
+
+            def fail_first_flush(*args, **kwargs):
+                if calls["count"] == 0:
+                    calls["count"] += 1
+                    raise IntegrityError("INSERT", {}, Exception("duplicate version"))
+                return original_flush(*args, **kwargs)
+
+            from services.pipeline_replay import restore_article_version
+
+            with patch.object(db.session, "flush", side_effect=fail_first_flush):
+                restore_article_version(article.id, version.id, changed_by="test")
+
+            versions = (
+                ArticleVersion.query.filter_by(article_id=article.id)
+                .order_by(ArticleVersion.version_number.asc())
+                .all()
+            )
+            assert [item.version_number for item in versions] == [1, 2]
+
     def test_restore_nonexistent_article_raises_error(self, app):
         with app.app_context():
             from services.pipeline_replay import restore_article_version

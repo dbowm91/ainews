@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select
 
@@ -52,8 +52,6 @@ def cleanup_inactive_subscribers(db) -> tuple[int, int]:
     Returns (flagged_count, removed_count); this path only flags, so
     removed_count is always zero.
     """
-    from datetime import datetime, timezone
-
     max_bounces = _get_max_bounces()
     inactivity_days = _get_inactivity_days()
     cutoff = datetime.now(timezone.utc) - timedelta(days=inactivity_days)
@@ -79,8 +77,13 @@ def cleanup_inactive_subscribers(db) -> tuple[int, int]:
             should_flag = True
 
         last_activity = sub.last_active_at or sub.subscribed_at
-        if last_activity and last_activity < cutoff:
-            should_flag = True
+        if last_activity:
+            if last_activity.tzinfo is None:
+                last_activity = last_activity.replace(tzinfo=timezone.utc)
+            else:
+                last_activity = last_activity.astimezone(timezone.utc)
+            if last_activity < cutoff:
+                should_flag = True
 
         if should_flag:
             sub.active = False
@@ -98,8 +101,6 @@ def cleanup_inactive_subscribers(db) -> tuple[int, int]:
 
 def record_bounce(subscriber_id: int, db) -> None:
     """Increment a subscriber's bounce count and commit; raise ValueError if missing."""
-    from datetime import datetime, timezone
-
     subscriber = db.session.get(Subscriber, subscriber_id)
     if not subscriber:
         raise ValueError(f"Subscriber {subscriber_id} not found")
@@ -116,8 +117,6 @@ def record_bounce(subscriber_id: int, db) -> None:
 
 def update_last_active(subscriber_id: int, db) -> None:
     """Update last_active_at and commit; raise ValueError if subscriber is missing."""
-    from datetime import datetime, timezone
-
     subscriber = db.session.get(Subscriber, subscriber_id)
     if not subscriber:
         raise ValueError(f"Subscriber {subscriber_id} not found")

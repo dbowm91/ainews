@@ -37,6 +37,7 @@ def crawl_source(self, source_config: dict, run_id: int, _signature: str | None 
         filter_new_items,
         filter_non_other_topics,
         get_existing_external_ids,
+        record_crawl_success,
         should_skip_source,
         update_source_crawl_time,
     )
@@ -161,7 +162,8 @@ def crawl_source(self, source_config: dict, run_id: int, _signature: str | None 
                 run_id=run_id,
             ).apply_async()
 
-        update_source_crawl_time(source, cfg)
+        source = update_source_crawl_time(source, cfg)
+        record_crawl_success(source)
 
         _log_pipeline(
             run_id,

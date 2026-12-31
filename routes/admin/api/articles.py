@@ -9,7 +9,7 @@ from sqlalchemy.orm import joinedload
 from pydantic import ValidationError
 
 from constants import VALID_PIPELINE_STATUSES, VALID_TRANSITIONS, PipelineStatus
-from routes import limit_content_length
+from routes import limit_content_length, request_json_object
 from routes.admin import admin_api_bp, require_auth
 from routes.admin.api.utils import api_response
 from routes.decorators import csrf_for_session_auth
@@ -70,8 +70,8 @@ def _parse_date(date_str):
     try:
         dt = datetime.fromisoformat(date_str)
         if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        return dt
+            return dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
     except ValueError:
         return None
 
@@ -476,7 +476,7 @@ def bulk_article_operations() -> tuple[Response, int] | Response:
     from extensions import db
     from models import Article
 
-    data = request.get_json(silent=True)
+    data = request_json_object()
     if data is None:
         # Allow form-encoded HTMX submissions for the bulk-action UI.
         form_ids = request.form.getlist("article_ids") + request.form.getlist("article_ids[]")
@@ -541,7 +541,7 @@ def trigger_article_pipeline(article_id: int) -> tuple[Response, int] | Response
     from extensions import db
 
     article = db.get_or_404(Article, article_id)
-    data = request.get_json(silent=True) or {}
+    data = request_json_object() or {}
     stage = data.get("stage")
 
     stage_to_task = {
@@ -611,7 +611,7 @@ def get_article(article_id: int) -> tuple[Response, int] | Response:
     return api_response(
         data={
             "id": article.id,
-            "title": article.title,
+            "title": article.original_title,
             "pipeline_status": article.pipeline_status,
             "source_id": article.source_id,
             "impact_score": article.impact_score,
@@ -631,12 +631,12 @@ def update_article(article_id: int) -> tuple[Response, int] | Response:
     from extensions import db
 
     article = db.get_or_404(Article, article_id)
-    data = request.get_json(silent=True)
+    data = request_json_object()
     if not data:
         return api_response(error="Invalid JSON body", status=400)
 
     if "title" in data:
-        article.title = data["title"]
+        article.original_title = data["title"]
     if "impact_score" in data:
         article.impact_score = data["impact_score"]
     if "pipeline_status" in data:
@@ -663,7 +663,7 @@ def update_article(article_id: int) -> tuple[Response, int] | Response:
             "article_update",
             target_type="article",
             target_id=article_id,
-            details={"title": article.title, "pipeline_status": article.pipeline_status},
+            details={"title": article.original_title, "pipeline_status": article.pipeline_status},
             category="article",
         )
     except Exception:  # noqa: BLE001 - best-effort audit logging
@@ -672,7 +672,7 @@ def update_article(article_id: int) -> tuple[Response, int] | Response:
     return api_response(
         data={
             "id": article.id,
-            "title": article.title,
+            "title": article.original_title,
             "pipeline_status": article.pipeline_status,
             "impact_score": article.impact_score,
         },

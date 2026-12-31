@@ -256,6 +256,104 @@ class TestPublicRoutes:
         assert resp.status_code == 200
         assert b"expired" in resp.data or b"Invalid" in resp.data
 
+    def test_resubscribe_unconfirmed_refreshes_verification_expiry(
+        self, client, app, create_subscriber
+    ):
+        from datetime import datetime, timedelta, timezone
+        from unittest.mock import patch
+
+        from extensions import db
+        from models import NewsletterDeliveryConfig, NewsletterProfile, Subscriber
+
+        with app.app_context():
+            db.session.add_all([
+                NewsletterProfile(
+                    key="main", scope="unified", title="AInews", enabled=True, email_enabled=True
+                ),
+                NewsletterDeliveryConfig(id=1, email_enabled=True),
+            ])
+            db.session.commit()
+            sub = create_subscriber(
+                email="stale-link@example.com",
+                newsletter_type="main",
+                confirmed_at=None,
+            )
+            sub.subscribed_at = datetime.now(timezone.utc) - timedelta(hours=25)
+            db.session.commit()
+            old_token = sub.verification_token
+
+        with patch("services.email.send_verification_email"):
+            resp = client.post(
+                "/subscribe",
+                data={"email": "stale-link@example.com", "newsletter_type": "main"},
+                headers={"HX-Request": "true"},
+            )
+        assert resp.status_code == 200
+
+        with app.app_context():
+            updated = Subscriber.query.filter_by(email="stale-link@example.com").first()
+            assert updated.verification_token != old_token
+            token = updated.verification_token
+
+        with patch("services.email.send_welcome_email"):
+            verify_resp = client.get(f"/verify/{token}")
+        assert verify_resp.status_code == 200
+        assert b"expired" not in verify_resp.data.lower()
+
+        with app.app_context():
+            confirmed = Subscriber.query.filter_by(email="stale-link@example.com").first()
+            assert confirmed.confirmed_at is not None
+
+    def test_reactivation_refreshes_verification_expiry(
+        self, client, app, create_subscriber
+    ):
+        from datetime import datetime, timedelta, timezone
+        from unittest.mock import patch
+
+        from extensions import db
+        from models import NewsletterDeliveryConfig, NewsletterProfile, Subscriber
+
+        with app.app_context():
+            db.session.add_all([
+                NewsletterProfile(
+                    key="main", scope="unified", title="AInews", enabled=True, email_enabled=True
+                ),
+                NewsletterDeliveryConfig(id=1, email_enabled=True),
+            ])
+            db.session.commit()
+            sub = create_subscriber(
+                email="returning@example.com",
+                newsletter_type="main",
+                active=False,
+            )
+            sub.subscribed_at = datetime.now(timezone.utc) - timedelta(hours=25)
+            db.session.commit()
+            old_token = sub.verification_token
+
+        with patch("services.email.send_verification_email"):
+            resp = client.post(
+                "/subscribe",
+                data={"email": "returning@example.com", "newsletter_type": "main"},
+                headers={"HX-Request": "true"},
+            )
+        assert resp.status_code == 200
+
+        with app.app_context():
+            updated = Subscriber.query.filter_by(email="returning@example.com").first()
+            assert updated.active is True
+            assert updated.confirmed_at is None
+            assert updated.verification_token != old_token
+            token = updated.verification_token
+
+        with patch("services.email.send_welcome_email"):
+            verify_resp = client.get(f"/verify/{token}")
+        assert verify_resp.status_code == 200
+        assert b"expired" not in verify_resp.data.lower()
+
+        with app.app_context():
+            confirmed = Subscriber.query.filter_by(email="returning@example.com").first()
+            assert confirmed.confirmed_at is not None
+
     def test_nonexistent_article_returns_404(self, client):
         resp = client.get("/article/999999")
         assert resp.status_code == 404

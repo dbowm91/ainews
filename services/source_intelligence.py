@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -51,18 +52,24 @@ def _compute_source_health(source: Source) -> str:
     return "ok"
 
 
+def _source_query(source_key: Optional[str], limit: Optional[int]):
+    query = Source.query.order_by(Source.name.asc())
+    if source_key:
+        query = query.filter(Source.source_key == source_key)
+    if limit:
+        query = query.limit(limit)
+    return query
+
+
 def get_source_performance(
     days: int = 7,
     limit: Optional[int] = None,
+    source_key: Optional[str] = None,
 ) -> list[SourcePerformance]:
     """Return per-source metrics for the past days, most active first."""
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
 
-    query = Source.query.order_by(Source.name.asc())
-    if limit:
-        query = query.limit(limit)
-
-    sources = query.all()
+    sources = _source_query(source_key, limit).all()
     results = []
 
     for source in sources:
@@ -104,7 +111,7 @@ def get_source_performance(
             latencies_sorted = sorted(latencies)
             n = len(latencies_sorted)
             p50_idx = max(0, (n // 2) - 1)
-            p95_idx = max(0, int(n * 0.95) - 1)
+            p95_idx = max(0, math.ceil(n * 0.95) - 1)
             if n > 0:
                 p50_latency = round(latencies_sorted[p50_idx], 1)
                 if n > 1:

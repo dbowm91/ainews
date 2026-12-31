@@ -204,7 +204,7 @@ def dispatch_webhook(
                 event_type=event_type,
                 idempotency_key=idempotency_key,
             )
-            .filter(WebhookEvent.status_code.isnot(None))
+            .filter(WebhookEvent.status_code >= 200, WebhookEvent.status_code < 300)
             .first()
         )
         if existing:
@@ -292,7 +292,7 @@ def trigger_event(
     for webhook in webhooks:
         if event_type in (webhook.events or []):
             try:
-                secret = _get_webhook_secret_from_db(webhook.secret)
+                secret = _get_webhook_secret_from_db(webhook.secret, webhook_id=webhook.id)
                 try:
                     from tasks.webhook import dispatch_webhook_task
 
@@ -321,7 +321,7 @@ def trigger_event(
                     idempotency_key=idempotency_key,
                 )
             except (ImportError, requests.exceptions.RequestException,
-                    ValueError, AttributeError):
+                    ValueError, AttributeError, WebhookSecretDecryptionError):
                 logger.exception("Failed to trigger webhook %s", webhook.name)
 
 

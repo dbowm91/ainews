@@ -103,15 +103,17 @@ def _create_article_record(
     from models import Article, Citation
 
     try:
-        pub_date = (
-            datetime.fromisoformat(validated.published_at)
-            if validated.published_at
-            else datetime.now(timezone.utc)
-        )
-        if pub_date.tzinfo is not None:
+        if validated.published_at:
+            pub_date = datetime.fromisoformat(validated.published_at)
+            if pub_date.tzinfo is None:
+                pub_date = pub_date.replace(tzinfo=timezone.utc)
+            else:
+                pub_date = pub_date.astimezone(timezone.utc)
             pub_date = pub_date.replace(tzinfo=None)
+        else:
+            pub_date = datetime.now(timezone.utc).replace(tzinfo=None)
     except (ValueError, TypeError):
-        pub_date = datetime.now(timezone.utc)
+        pub_date = datetime.now(timezone.utc).replace(tzinfo=None)
 
     article = Article(
         source_id=source.id,
@@ -327,13 +329,17 @@ def process_item(
     if is_pipeline_run_cancelled(run_id):
         return {"cancelled": True, "run_id": run_id}
 
+    initial_text = validated.text_content or validated.title
+    needs_extraction = bool(validated.url) and (
+        not initial_text or len(initial_text) < min_content_length
+    )
     extracted_text, extraction = _extract_content_if_needed(
         validated.url,
-        validated.text_content or validated.title,
+        initial_text,
         min_content_length,
     )
 
-    if run_id and extraction is None and validated.url:
+    if run_id and needs_extraction and extraction is None:
         _log_pipeline(
             run_id,
             "extract",

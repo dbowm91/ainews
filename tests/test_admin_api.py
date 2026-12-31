@@ -539,3 +539,44 @@ class TestArticleMutationCacheInvalidation:
         )
         assert response.status_code == 200
         assert invalidations
+
+
+class TestArticleTitleAPI:
+    def test_get_article_returns_original_title(self, auth_client, create_article, app):
+        with app.app_context():
+            from extensions import db
+
+            aid = create_article(original_title="Stored Title").id
+            db.session.commit()
+
+        response = auth_client.get(f"/api/v1/articles/{aid}")
+
+        assert response.status_code == 200
+        assert response.get_json()["data"]["title"] == "Stored Title"
+
+    def test_update_article_persists_original_title(self, auth_client, create_article, app):
+        with app.app_context():
+            from extensions import db
+
+            aid = create_article(original_title="Old Title").id
+            db.session.commit()
+
+        response = auth_client.put(f"/api/v1/articles/{aid}", json={"title": "New Title"})
+
+        assert response.status_code == 200
+        assert response.get_json()["data"]["title"] == "New Title"
+        with app.app_context():
+            from extensions import db
+            from models import Article
+
+            db.session.expire_all()
+            assert db.session.get(Article, aid).original_title == "New Title"
+
+    def test_parse_date_normalizes_offset_to_utc(self, app):
+        from datetime import datetime, timezone
+
+        from routes.admin.api.articles import _parse_date
+
+        assert _parse_date("2026-01-01T12:00:00+02:00") == datetime(
+            2026, 1, 1, 10, 0, tzinfo=timezone.utc
+        )

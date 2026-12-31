@@ -4,6 +4,7 @@ from flask import flash, g, jsonify, redirect, render_template, request, url_for
 
 from extensions import db
 from models import MemoryCategorySummary, MemoryEvidence, MemoryItem, MemoryLineage, MemoryMaintenanceState, MemoryScope, TrendMemory
+from routes import request_json_object
 from routes.admin import admin_api_bp, admin_bp, require_auth
 from routes.decorators import validate_csrf_token
 from services.audit import log_admin_action
@@ -283,8 +284,8 @@ def memory_item_action(memory_id: int):  # noqa: C901 - lifecycle mutation and a
     item = db.session.get(MemoryItem, memory_id)
     if item is None:
         return jsonify({"error": "not_found"}), 404
-    action = (request.get_json(silent=True) or {}).get("action")
-    payload = request.get_json(silent=True) or {}
+    payload = request_json_object() or {}
+    action = payload.get("action")
     reason = str(payload.get("reason") or "").strip()
     if action in {"archive", "supersede"} and len(reason) < 10:
         return jsonify({"error": "reason_required", "minimum_length": 10}), 400
@@ -356,7 +357,7 @@ def memory_item_action(memory_id: int):  # noqa: C901 - lifecycle mutation and a
 def memory_backfill_preview():
     from services.memory.lifecycle import backfill_legacy_memories
 
-    payload = request.get_json(silent=True) or {}
+    payload = request_json_object() or {}
     result = backfill_legacy_memories(
         batch_size=payload.get("batch_size", 100),
         offset=payload.get("offset", 0),

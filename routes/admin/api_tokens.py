@@ -1,9 +1,10 @@
 from datetime import datetime, timedelta, timezone
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify
 
 from extensions import db
 from models import ApiToken
+from routes import request_json_object
 from routes.decorators import authenticate_request, csrf_for_session_auth
 from services.api_tokens import (
     generate_api_token,
@@ -45,7 +46,7 @@ def list_tokens():
 @csrf_for_session_auth
 def create_token():
     """Create a new API token and return the plain text token."""
-    data = request.get_json() or {}
+    data = request_json_object() or {}
     name = data.get("name", "")
     expires_in = data.get("expires_in")
 

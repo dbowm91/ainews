@@ -1,10 +1,11 @@
 """Admin management for isolated public reader keys."""
 from datetime import datetime, timedelta, timezone
 
-from flask import jsonify, render_template, request
+from flask import jsonify, render_template
 
 from extensions import db
 from models import AgentAccessConfig, AgentCredential
+from routes import request_json_object
 from routes.admin import admin_api_bp, admin_bp, require_auth
 from routes.decorators import csrf_for_session_auth
 from services.agent_access import create_credential
@@ -27,7 +28,7 @@ def get_agent_access():
 @require_auth
 @csrf_for_session_auth
 def update_agent_access():
-    data = request.get_json(silent=True) or {}
+    data = request_json_object() or {}
     allowed = {"public_api_enabled", "public_mcp_enabled", "anonymous_enabled"}
     limits = {"requests_per_hour": (1, 100000), "anonymous_requests_per_hour": (1, 10000)}
     if any(key in data and not isinstance(data[key], bool) for key in allowed):
@@ -89,7 +90,7 @@ def list_agent_credentials():
 @require_auth
 @csrf_for_session_auth
 def create_agent_credential():
-    data = request.get_json(silent=True) or {}
+    data = request_json_object() or {}
     label = str(data.get("label", "")).strip()
     if not label or len(label) > 120:
         return jsonify({"error": "label must be 1–120 characters"}), 400

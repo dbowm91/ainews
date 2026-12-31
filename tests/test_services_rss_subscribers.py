@@ -383,6 +383,28 @@ class TestCleanupInactiveSubscribers:
 
     @patch("services.subscribers._get_max_bounces", return_value=5)
     @patch("services.subscribers._get_inactivity_days", return_value=180)
+    def test_flags_reloaded_naive_inactive_subscriber(self, mock_bounces, mock_days, app, create_subscriber):
+        from extensions import db
+        from models import Subscriber
+
+        sub = create_subscriber(active=True)
+        old = datetime.now(timezone.utc) - timedelta(days=200)
+        sub.last_active_at = old
+        sub.subscribed_at = old
+        db.session.commit()
+        sub_id = sub.id
+        db.session.expire_all()
+        reloaded = db.session.get(Subscriber, sub_id)
+        assert reloaded.last_active_at.tzinfo is None
+
+        flagged, removed = cleanup_inactive_subscribers(db)
+
+        assert flagged == 1
+        assert removed == 0
+        assert reloaded.active is False
+
+    @patch("services.subscribers._get_max_bounces", return_value=5)
+    @patch("services.subscribers._get_inactivity_days", return_value=180)
     def test_just_below_bounce_threshold_not_flagged(self, mock_bounces, mock_days, app, create_subscriber):
         from extensions import db
 

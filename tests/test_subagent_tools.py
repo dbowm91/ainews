@@ -354,7 +354,7 @@ class TestBuiltInToolsExtended:
 
             mock_article = MagicMock()
             mock_article.id = 123
-            mock_article.title = "Test Article"
+            mock_article.original_title = "Test Article"
             mock_article.pipeline_status = "done"
             mock_article.impact_score = 50
             mock_article.created_at.isoformat.return_value = "2024-01-01T00:00:00"
@@ -442,3 +442,17 @@ class TestBuiltInToolsExtended:
                 mock_get.return_value = mock_prov
                 result = tool.fn()
                 assert "searxng" in result
+
+    def test_get_source_performance_forwards_source_key(self, app):
+        with app.app_context():
+            from services.subagent import _build_context_tools
+            tools = _build_context_tools()
+            tool = next((t for t in tools if t.name == "get_source_performance"), None)
+            assert tool is not None
+
+            with patch("services.source_intelligence.get_source_performance") as mock_perf:
+                mock_perf.return_value = []
+                result = tool.fn(source_key="src-a", days=14)
+
+            mock_perf.assert_called_once_with(days=14, source_key="src-a")
+            assert "No source performance data" in result

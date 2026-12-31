@@ -95,9 +95,11 @@ def subscribe() -> str | Response | WerkzeugResponse:
         existing.unsubscribe_token = unsub_token
         existing.verification_token = verify_token
         existing.confirmed_at = None
+        existing.subscribed_at = datetime.now(timezone.utc)
         existing.preferences = preferences
     elif existing and existing.active and existing.confirmed_at is None:
         existing.verification_token = verify_token
+        existing.subscribed_at = datetime.now(timezone.utc)
         unsub_token = existing.unsubscribe_token
         existing.preferences = preferences
     else:

@@ -75,7 +75,12 @@ class TestCrawlSource:
         mock_get_redis.return_value = mock_redis
 
         with app.app_context():
-            create_source(source_key="src_happy")
+            from extensions import db
+
+            source = create_source(source_key="src_happy")
+            source.consecutive_failures = 2
+            source.last_error = "prior failure"
+            db.session.commit()
             cfg = {
                 "id": "src_happy",
                 "name": "Happy Source",
@@ -105,6 +110,12 @@ class TestCrawlSource:
                 return_value=lambda c: adapter_instance,
             ):
                 result = _call_crawl(cfg)
+
+            db.session.refresh(source)
+            assert source.consecutive_successes == 1
+            assert source.consecutive_failures == 0
+            assert source.last_error is None
+            assert source.last_success_at is not None
 
         assert result["source_id"] == "src_happy"
         assert result["fetched"] == 1

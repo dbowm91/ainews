@@ -131,3 +131,70 @@ class TestProcessItem:
 
         assert "article_id" in result
         mock_select.apply_async.assert_called_once()
+
+    @patch("services.pipeline_cancellation.is_pipeline_run_cancelled", return_value=False)
+    @patch("tasks.pipeline._dispatch_next")
+    @patch("tasks.pipeline._log_pipeline")
+    @patch("services.crawling.get_or_create_source")
+    @patch("tasks.extract._find_duplicate_article")
+    @patch("services.content_extractor.extract_article")
+    def test_sufficient_text_does_not_log_extraction_failure(
+        self, mock_extract, mock_dedup, mock_get_source, mock_log, mock_dispatch, mock_cancel, app
+    ):
+        mock_dedup.return_value = None
+
+        with app.app_context():
+            from extensions import db
+            from models import Source
+
+            source = Source(
+                source_key="src-1", name="Test Source", source_type="rss", feed_url=""
+            )
+            db.session.add(source)
+            db.session.commit()
+            mock_get_source.return_value = source
+
+            result = _call_process_item(
+                text_content="x" * 100,
+                min_content_length=50,
+                run_id=123,
+            )
+
+        assert "article_id" in result
+        mock_extract.assert_not_called()
+        warning_calls = [
+            call for call in mock_log.call_args_list
+            if len(call.args) >= 3
+            and call.args[1] == "extract"
+            and call.args[2] == "warning"
+        ]
+        assert warning_calls == []
+
+    def test_create_article_record_converts_published_at_to_utc(self, app):
+        from datetime import datetime
+
+        with app.app_context():
+            from extensions import db
+            from models import Source
+            from schemas.tasks import ProcessItemTask
+            from tasks.extract import _create_article_record
+
+            source = Source(
+                source_key="src-tz", name="TZ Source", source_type="rss", feed_url=""
+            )
+            db.session.add(source)
+            db.session.commit()
+            validated = ProcessItemTask(
+                source_key="src-tz",
+                source_name="TZ Source",
+                source_type="rss",
+                external_id="ext-tz",
+                title="TZ Article",
+                url="https://example.com/tz",
+                published_at="2026-01-01T12:00:00+02:00",
+                topics=["ai"],
+            )
+
+            article = _create_article_record(validated, source, "body", None)
+
+            assert article.original_published_at == datetime(2026, 1, 1, 10, 0, 0)

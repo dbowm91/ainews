@@ -250,3 +250,89 @@ class TestWebhooks:
         with app.app_context():
             with pytest.raises(WebhookSecretDecryptionError):
                 _get_webhook_secret_from_db("v2:enc:invalidencryptedvalue", webhook_id=1)
+
+    def test_failed_delivery_with_status_code_does_not_block_retry(self, app):
+        from extensions import db
+        from models import Webhook, WebhookEvent
+        from services.webhooks import dispatch_webhook
+
+        with app.app_context():
+            webhook = Webhook(
+                name="Retry Test",
+                url="https://example.com/webhook",
+                secret="test-secret",
+                events=["article.published"],
+                active=True,
+            )
+            db.session.add(webhook)
+            db.session.commit()
+            key = "article.published:42:retry-key"
+            db.session.add(
+                WebhookEvent(
+                    webhook_id=webhook.id,
+                    event_type="article.published",
+                    status_code=400,
+                    idempotency_key=key,
+                )
+            )
+            db.session.commit()
+
+            with (
+                patch("services.url.validate_url_safe", return_value=None),
+                patch("requests.post") as mock_post,
+            ):
+                mock_response = MagicMock()
+                mock_response.status_code = 200
+                mock_response.text = "OK"
+                mock_post.return_value = mock_response
+                success, error = dispatch_webhook(
+                    webhook_id=webhook.id,
+                    name="Retry Test",
+                    url="https://example.com/webhook",
+                    secret="test-secret",
+                    event_type="article.published",
+                    event_data={"article_id": 42},
+                    idempotency_key=key,
+                )
+
+            assert success is True
+            assert error is None
+            mock_post.assert_called_once()
+            events = WebhookEvent.query.filter_by(
+                webhook_id=webhook.id, idempotency_key=key
+            ).all()
+            assert len(events) == 2
+
+    def test_trigger_event_continues_after_decryption_failure(self, app):
+        from extensions import db
+        from models import Webhook
+        from services.webhooks import trigger_event
+
+        with app.app_context():
+            db.session.add_all([
+                Webhook(
+                    name="Broken",
+                    url="https://example.com/broken",
+                    secret="v2:enc:not-a-valid-token",
+                    events=["article.published"],
+                    active=True,
+                ),
+                Webhook(
+                    name="Healthy",
+                    url="https://example.com/healthy",
+                    secret="plain-secret",
+                    events=["article.published"],
+                    active=True,
+                ),
+            ])
+            db.session.commit()
+
+            called_urls = []
+
+            def mock_delay(**kwargs):
+                called_urls.append(kwargs["url"])
+
+            with patch("tasks.webhook.dispatch_webhook_task.delay", side_effect=mock_delay):
+                trigger_event("article.published", {"article_id": 7})
+
+            assert "https://example.com/healthy" in called_urls

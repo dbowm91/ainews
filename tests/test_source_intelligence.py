@@ -43,6 +43,42 @@ class TestSourceIntelligenceService:
             assert r.published == 5
             assert r.avg_impact_score == 70.0
 
+    def test_source_performance_filters_by_source_key(self, app, create_source, create_article):
+        with app.app_context():
+            from extensions import db
+
+            first = create_source(source_key="filter-a", name="Filter A")
+            second = create_source(source_key="filter-b", name="Filter B")
+            create_article(source=first)
+            create_article(source=second)
+            db.session.commit()
+
+            from services.source_intelligence import get_source_performance
+
+            results = get_source_performance(days=7, source_key="filter-b")
+
+            assert [item.source_key for item in results] == ["filter-b"]
+
+    def test_p95_latency_uses_highest_of_two_samples(self, app, create_source, create_article):
+        with app.app_context():
+            from extensions import db
+
+            source = create_source(source_key="p95-source", name="P95 Source")
+            base = datetime.now(timezone.utc) - timedelta(hours=1)
+            fast = create_article(source=source)
+            fast.crawled_at = base
+            fast.selected_at = base + timedelta(seconds=10)
+            slow = create_article(source=source)
+            slow.crawled_at = base
+            slow.selected_at = base + timedelta(seconds=100)
+            db.session.commit()
+
+            from services.source_intelligence import get_source_performance
+
+            results = get_source_performance(days=7, source_key="p95-source")
+
+            assert results[0].p95_latency == 100.0
+
     def test_source_health_inactive(self, app, create_source):
         with app.app_context():
             source = create_source(

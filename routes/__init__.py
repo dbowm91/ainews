@@ -5,6 +5,12 @@ from functools import wraps
 from flask import jsonify, request
 
 
+def request_json_object() -> dict | None:
+    """Return the JSON body when it is an object, otherwise None."""
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else None
+
+
 def limit_content_length(max_bytes: int):
     """Decorator to limit request Content-Length per route."""
 

@@ -3,8 +3,9 @@ import logging
 import secrets
 from datetime import datetime, timezone
 
-from flask import Response, request
+from flask import Response
 
+from routes import request_json_object
 from routes.admin import admin_api_bp, require_auth
 from routes.admin.api.utils import api_response
 from routes.decorators import commit, csrf_for_session_auth
@@ -93,7 +94,7 @@ def create_webhook() -> tuple[Response, int] | Response:
     from extensions import db
     from models import Webhook
 
-    data = request.get_json(silent=True)
+    data = request_json_object()
     if not data:
         return api_response(error="Invalid JSON body", status=400)
 
@@ -211,7 +212,7 @@ def update_webhook(webhook_id: int) -> tuple[Response, int] | Response:
     from models import Webhook
 
     webhook = db.get_or_404(Webhook, webhook_id)
-    data = request.get_json(silent=True)
+    data = request_json_object()
     if not data:
         return api_response(error="Invalid JSON body", status=400)
 

@@ -3,6 +3,8 @@
 import json
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 
 class TestNewsletterBriefModel:
     def test_model_accepts_valid_data(self):
@@ -201,3 +203,52 @@ class TestNewsletterPipelineIntegration:
         assert result["summary"] == ""
         assert result["used_fallback"]
         assert "writer_disabled" in result["fallback_stages"]
+
+
+class TestNewsletterPipelineFallbackErrors:
+    @pytest.mark.parametrize(
+        "error_name",
+        ["rate_limit", "circuit_open", "incomplete", "timeout"],
+    )
+    def test_run_pipeline_stage_falls_back_on_provider_errors(self, error_name, monkeypatch):
+        from types import SimpleNamespace
+
+        from services.circuit_breaker import CircuitOpenError
+        from services.llm.errors import ProviderResponseIncompleteError, RateLimitError
+        from services.newsletter_pipeline import _run_pipeline_stage
+
+        errors = {
+            "rate_limit": RateLimitError("rate limited"),
+            "circuit_open": CircuitOpenError("circuit open"),
+            "incomplete": ProviderResponseIncompleteError("truncated"),
+            "timeout": TimeoutError("timed out"),
+        }
+        provider = MagicMock()
+        limiter = MagicMock()
+        limiter.acquire.return_value = True
+        metrics = MagicMock()
+        fallback_stages = []
+        monkeypatch.setattr(
+            "services.llm.get_provider_for_role",
+            lambda role: (provider, "model", 100, "provider-1"),
+        )
+
+        def llm_call(_provider, _model, _max_tokens):
+            raise errors[error_name]
+
+        result, success = _run_pipeline_stage(
+            "writer",
+            SimpleNamespace(concurrency=1),
+            metrics,
+            limiter,
+            llm_call,
+            fallback_stages,
+        )
+
+        assert result is None
+        assert success is False
+        assert fallback_stages == ["writer"]
+        metrics.counter_inc.assert_called_once_with(
+            "newsletter.pipeline_fallback", labels={"stage": "writer"},
+        )
+        limiter.release.assert_called_once_with("provider-1", "model")

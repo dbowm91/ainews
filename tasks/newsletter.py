@@ -50,6 +50,10 @@ def generate_edition(self, profile_key: str, occurrence_key: str) -> dict:
 @shared_task(bind=True, acks_late=True, task_reject_on_worker_lost=True)
 def newsletter_slot_tick(self) -> dict:
     """Queue due occurrence IDs; duplicate task dispatches are edition-idempotent."""
+    if not verify_task("newsletter_slot_tick", (), {}):
+        logger.error("Invalid signature for newsletter_slot_tick")
+        raise ValueError("Invalid task signature")
+
     from services.newsletter_scheduler import plan_due_occurrences
     rows = plan_due_occurrences()
     queued = 0

@@ -68,6 +68,12 @@ class ProviderDispatcher:
                 self.provider.provider_id,
             )
 
+    def _record_exhausted_failure(self, model: str | None, failure_stage: str) -> None:
+        self.provider._record_failure(
+            model or self.provider.default_model or "unknown",
+            failure_stage,
+        )
+
     def _delay(self, error: Exception, attempt: int) -> float:
         base = self.provider.retry_base_delay_seconds
         maximum = self.provider.retry_max_delay_seconds
@@ -99,19 +105,29 @@ class ProviderDispatcher:
         finally:
             self._release()
 
-    def call(self, operation: Callable[..., T], model: str | None, *args: Any, **kwargs: Any) -> T:
+    def call(
+        self,
+        operation: Callable[..., T],
+        model: str | None,
+        *args: Any,
+        failure_stage: str = "",
+        **kwargs: Any,
+    ) -> T:
         """Call a provider operation with bounded transient retries."""
         attempts = self.provider.retry_attempts
         last_error: Exception | None = None
         for attempt in range(attempts):
             try:
                 return self._run_attempt(lambda: operation(*args, **kwargs))
-            except (AuthError, CircuitOpenError):
+            except AuthError:
+                self._record_exhausted_failure(model, failure_stage)
+                raise
+            except CircuitOpenError:
                 raise
             except _TRANSIENT_ERRORS as exc:
                 last_error = exc
                 if attempt + 1 >= attempts:
-                    self.provider._record_failure(model or self.provider.default_model or "unknown")
+                    self._record_exhausted_failure(model, failure_stage)
                     break
                 delay = self._delay(exc, attempt)
                 logger.warning(
@@ -127,7 +143,13 @@ class ProviderDispatcher:
             raise last_error
         raise RuntimeError("Provider dispatcher completed without a result")
 
-    def stream(self, operation: Callable[[], Iterator[str]], model: str | None) -> Iterator[str]:
+    def stream(
+        self,
+        operation: Callable[[], Iterator[str]],
+        model: str | None,
+        *,
+        failure_stage: str = "",
+    ) -> Iterator[str]:
         """Retry a stream only until its first chunk, then yield it intact."""
         attempts = self.provider.retry_attempts
         for attempt in range(attempts):
@@ -151,7 +173,11 @@ class ProviderDispatcher:
                 except StopIteration:
                     self._release()
                     return
-                except (AuthError, CircuitOpenError):
+                except AuthError:
+                    self._release()
+                    self._record_exhausted_failure(model, failure_stage)
+                    raise
+                except CircuitOpenError:
                     self._release()
                     raise
                 except _TRANSIENT_ERRORS as exc:
@@ -169,7 +195,7 @@ class ProviderDispatcher:
                     return
 
             if attempt + 1 >= attempts:
-                self.provider._record_failure(model or self.provider.default_model or "unknown")
+                self._record_exhausted_failure(model, failure_stage)
                 raise error
             delay = self._delay(error, attempt)
             logger.warning(

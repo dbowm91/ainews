@@ -475,3 +475,84 @@ class TestSMTPConnectionPool:
 
         server.sendmail.assert_called_once()
         assert len(pool._pool) == 0
+
+
+def test_email_subjects_preserve_raw_text(monkeypatch):
+    from services.email import send_verification_email, send_welcome_email
+
+    sent = []
+    monkeypatch.setattr(
+        "services.email._send_smtp",
+        lambda to, subject, body, **kwargs: sent.append((subject, body)),
+    )
+    send_verification_email(
+        "reader@example.test",
+        "ai & ml",
+        "https://example.test/verify",
+        "https://example.test/unsubscribe",
+        site_name="News & <Views>",
+    )
+    send_welcome_email(
+        "reader@example.test",
+        "ai & ml",
+        "https://example.test/unsubscribe",
+        site_name="News & <Views>",
+    )
+
+    verification_subject, verification_body = sent[0]
+    welcome_subject, welcome_body = sent[1]
+    assert "News & <Views>" in verification_subject
+    assert "ai & ml" in verification_subject
+    assert "News &amp; &lt;Views&gt;" in verification_body
+    assert "News & <Views>" in welcome_subject
+    assert "ai & ml" in welcome_subject
+    assert "News &amp; &lt;Views&gt;" in welcome_body
+
+
+def test_connection_setup_failure_closes_smtp_socket(monkeypatch):
+    from services.email import SMTPConnectionPool
+
+    server = MagicMock()
+    server.login.side_effect = smtplib.SMTPAuthenticationError(535, b"bad credentials")
+    monkeypatch.setattr("services.email.smtplib.SMTP", lambda *args, **kwargs: server)
+    pool = SMTPConnectionPool(pool_size=1)
+
+    with pytest.raises(smtplib.SMTPAuthenticationError):
+        pool._create_connection(
+            {
+                "host": "smtp.example.test",
+                "port": 587,
+                "user": "user",
+                "password": "secret",
+                "from_addr": "news@example.test",
+                "use_tls": True,
+            },
+        )
+
+    server.starttls.assert_called_once()
+    server.quit.assert_called_once()
+
+
+def test_connection_setup_failure_closes_socket_when_quit_fails(monkeypatch):
+    from services.email import SMTPConnectionPool
+
+    server = MagicMock()
+    server.starttls.side_effect = OSError("TLS negotiation failed")
+    server.quit.side_effect = smtplib.SMTPServerDisconnected("gone")
+    monkeypatch.setattr("services.email.smtplib.SMTP", lambda *args, **kwargs: server)
+    pool = SMTPConnectionPool(pool_size=1)
+
+    with pytest.raises(OSError, match="TLS negotiation failed"):
+        pool._create_connection(
+            {
+                "host": "smtp.example.test",
+                "port": 587,
+                "user": "user",
+                "password": "secret",
+                "from_addr": "news@example.test",
+                "use_tls": True,
+            },
+        )
+
+    server.quit.assert_called_once()
+    server.close.assert_called_once()

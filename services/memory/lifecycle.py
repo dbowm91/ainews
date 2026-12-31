@@ -97,26 +97,41 @@ def add_observation(
         db.session.flush()
         db.session.add(MemoryScope(memory_id=item.id, scope_type="category", scope_id=owner))
     if article_id is not None:
-        exists = db.session.execute(select(MemoryEvidence.id).where(
-            MemoryEvidence.memory_id == item.id,
-            MemoryEvidence.source_article_id == article_id,
-            MemoryEvidence.source_article_version == article_version,
-            MemoryEvidence.claim_id == claim_id,
-        ).limit(1)).scalar_one_or_none()
-        if not exists:
+        claim_filter = (
+            MemoryEvidence.claim_id.is_(None)
+            if claim_id is None
+            else MemoryEvidence.claim_id == claim_id
+        )
+        existing_evidence = db.session.execute(
+            select(MemoryEvidence).where(
+                MemoryEvidence.memory_id == item.id,
+                MemoryEvidence.source_article_id == article_id,
+                claim_filter,
+            ).limit(1),
+        ).scalar_one_or_none()
+        source_reference = f"article:{article_id}" + (f":claim:{claim_id}" if claim_id else "")
+        if existing_evidence is None:
             db.session.add(MemoryEvidence(
                 memory_id=item.id,
                 source_article_id=article_id,
                 source_article_version=article_version,
                 source_url=source_url,
-                source_reference=f"article:{article_id}" + (f":claim:{claim_id}" if claim_id else ""),
+                source_reference=source_reference,
                 claim_id=claim_id,
                 evidence_text=signal[:500],
                 relation=relation,
                 first_seen_at=now,
                 last_seen_at=now,
             ))
-            item.last_evidence_at = now
+        else:
+            existing_evidence.source_article_version = article_version
+            if source_url is not None:
+                existing_evidence.source_url = source_url
+            existing_evidence.source_reference = source_reference
+            existing_evidence.evidence_text = signal[:500]
+            existing_evidence.relation = relation
+            existing_evidence.last_seen_at = now
+        item.last_evidence_at = now
     if prior is not None:
         prior.status = "superseded"
         prior.review_status = "superseded"

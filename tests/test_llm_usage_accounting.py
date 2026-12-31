@@ -150,3 +150,53 @@ def test_chat_records_provider_token_counters(kind, monkeypatch):
     assert _counter_total(counters, "llm.output_tokens") == 4
     expected_cached = 2 if kind == "openai" else 0
     assert _counter_total(counters, "llm.cached_tokens") == expected_cached
+
+
+@pytest.mark.parametrize("kind", ["openai", "anthropic", "gemini", "ollama"])
+def test_chat_structured_failure_records_stage_once(kind, monkeypatch):
+    from services.llm.errors import ProviderServerError
+
+    provider = _make_provider(kind, monkeypatch)
+    provider.retry_attempts = 1
+    failures = []
+    monkeypatch.setattr(
+        "services.llm.record_provider_failure",
+        lambda *args, **kwargs: failures.append(args),
+    )
+    monkeypatch.setattr(
+        provider,
+        "_do_chat_with_schema",
+        MagicMock(side_effect=ProviderServerError("upstream down")),
+    )
+
+    with pytest.raises(ProviderServerError):
+        provider.chat_structured(
+            [{"role": "user", "content": "give me data"}],
+            response_model=_StructuredModel,
+            stage="writer",
+        )
+
+    assert failures == [(provider.provider_id, provider.default_model, "writer")]
+
+
+@pytest.mark.parametrize("kind", ["openai", "anthropic", "gemini", "ollama"])
+def test_chat_failure_records_stage_once(kind, monkeypatch):
+    from services.llm.errors import ProviderServerError
+
+    provider = _make_provider(kind, monkeypatch)
+    provider.retry_attempts = 1
+    failures = []
+    monkeypatch.setattr(
+        "services.llm.record_provider_failure",
+        lambda *args, **kwargs: failures.append(args),
+    )
+    monkeypatch.setattr(
+        provider,
+        "_do_chat",
+        MagicMock(side_effect=ProviderServerError("upstream down")),
+    )
+
+    with pytest.raises(ProviderServerError):
+        provider.chat([{"role": "user", "content": "hello"}], stage="selector")
+
+    assert failures == [(provider.provider_id, provider.default_model, "selector")]

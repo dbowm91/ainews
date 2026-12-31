@@ -109,7 +109,7 @@ def memory_context(
         else f"suppressed:{summary_suppression_reason or 'ineligible'}"
     )
     records = memory_search(
-        query or category,
+        (query or category)[:512],
         category_id=category,
         scope="combined",
         limit=min(20, memory_config.max_records_per_context + memory_config.max_shared_records_per_context),

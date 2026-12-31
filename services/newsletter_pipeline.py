@@ -3,7 +3,14 @@ import logging
 
 import redis.exceptions
 
-from services.llm.errors import AuthError, ProviderServerError, ProviderTimeoutError
+from services.circuit_breaker import CircuitOpenError
+from services.llm.errors import (
+    AuthError,
+    ProviderResponseIncompleteError,
+    ProviderServerError,
+    ProviderTimeoutError,
+    RateLimitError,
+)
 
 # Re-exported for callers that import these names from this module.
 from schemas.llm_responses import (
@@ -120,7 +127,8 @@ def _run_pipeline_stage(
             return None, False
     except (ImportError, KeyError, AttributeError, redis.exceptions.RedisError,
             AuthError, ProviderServerError, ProviderTimeoutError,
-            ConnectionError, ValueError) as e:
+            RateLimitError, CircuitOpenError, ProviderResponseIncompleteError,
+            ConnectionError, TimeoutError, ValueError) as e:
         logger.error("%s failed: %s", role, e)
         metrics.counter_inc("newsletter.pipeline_fallback", labels={"stage": role})
         fallback_stages.append(role)

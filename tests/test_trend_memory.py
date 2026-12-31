@@ -186,6 +186,57 @@ class TestTrendMemory:
                 source_memory_id=prior.id, target_memory_id=corrected.id, relation="supersedes",
             ).count() == 1
 
+    def test_reprocessing_revised_article_updates_existing_evidence(self, app, create_article):
+        from extensions import db
+        from models import MemoryEvidence
+        from services.memory.lifecycle import add_observation
+
+        with app.app_context():
+            article = create_article(category="ai")
+            db.session.commit()
+            first = add_observation(
+                owner_category="ai", text="A source-backed AI observation.", importance=2,
+                article_id=article.id, article_version="v1",
+                source_url="https://example.test/original", claim_id="claim-1",
+            )
+            db.session.commit()
+            evidence = MemoryEvidence.query.filter_by(memory_id=first.id).one()
+            evidence.last_seen_at = datetime(2020, 1, 1)
+            db.session.commit()
+
+            second = add_observation(
+                owner_category="ai", text="A source-backed AI observation.", importance=2,
+                article_id=article.id, article_version="v2",
+                source_url="https://example.test/revised", claim_id="claim-1",
+            )
+            db.session.commit()
+
+            refreshed = MemoryEvidence.query.filter_by(memory_id=second.id).one()
+            assert second.id == first.id
+            assert MemoryEvidence.query.count() == 1
+            assert refreshed.source_article_version == "v2"
+            assert refreshed.source_url == "https://example.test/revised"
+            assert refreshed.last_seen_at.year > 2020
+
+    def test_repeated_observation_without_claim_id_does_not_duplicate_evidence(
+        self, app, create_article,
+    ):
+        from extensions import db
+        from models import MemoryEvidence
+        from services.memory.lifecycle import add_observation
+
+        with app.app_context():
+            article = create_article(category="ai")
+            db.session.commit()
+            for version in ("v1", "v2"):
+                add_observation(
+                    owner_category="ai", text="A source-backed AI observation without a claim id.",
+                    importance=2, article_id=article.id, article_version=version, claim_id=None,
+                )
+            db.session.commit()
+
+            assert MemoryEvidence.query.count() == 1
+
     def test_get_memory_for_topics_returns_matching_entries(self, app, create_article):
         from models import TrendMemory
         from services.trend_memory import MemoryImportance, get_memory_for_topics

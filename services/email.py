@@ -46,10 +46,15 @@ class SMTPConnectionPool:
         server = smtplib.SMTP(
             cfg["host"], cfg["port"], timeout=30,
         )
-        if cfg["use_tls"]:
-            server.starttls()
-        if cfg["user"] and cfg["password"]:
-            server.login(cfg["user"], cfg["password"])
+        try:
+            if cfg["use_tls"]:
+                server.starttls()
+            if cfg["user"] and cfg["password"]:
+                server.login(cfg["user"], cfg["password"])
+        except BaseException:
+            # A failed handshake or login must not leak the open socket.
+            self._quit_quietly(server)
+            raise
         return server
 
     def _is_healthy(self, server: smtplib.SMTP) -> bool:
@@ -63,6 +68,11 @@ class SMTPConnectionPool:
     def _quit_quietly(server: smtplib.SMTP) -> None:
         try:
             server.quit()
+            return
+        except (smtplib.SMTPException, OSError):
+            pass
+        try:
+            server.close()
         except (smtplib.SMTPException, OSError):
             pass
 
@@ -183,7 +193,7 @@ def send_verification_email(
     safe_site = html.escape(site_name)
     safe_verification_url = html.escape(verification_url, quote=True)
     safe_unsubscribe_url = html.escape(unsubscribe_url, quote=True)
-    subject = f"Confirm your subscription to {html.escape(site_name)} — {html.escape(newsletter_label)}"
+    subject = f"Confirm your subscription to {site_name} — {newsletter_label}"
     html_body = f"""<!DOCTYPE html>
 <html>
 <head><meta charset="utf-8"></head>
@@ -236,7 +246,7 @@ def send_welcome_email(
     safe_label = html.escape(newsletter_label)
     safe_site = html.escape(site_name)
     safe_unsubscribe_url = html.escape(unsubscribe_url, quote=True)
-    subject = f"Subscribed to {html.escape(site_name)} — {html.escape(newsletter_label)}"
+    subject = f"Subscribed to {site_name} — {newsletter_label}"
     html_body = f"""<!DOCTYPE html>
 <html>
 <head><meta charset="utf-8"></head>

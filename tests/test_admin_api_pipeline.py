@@ -92,6 +92,35 @@ def test_pipeline_stats_sums_labeled_degradation_counters(auth_client, app):
     assert degradation["rate_percent"] == 75.0
 
 
+def test_pipeline_stats_uses_flat_monitor_stage_shape(auth_client, app):
+    from unittest.mock import patch
+
+    from services.metrics import get_metrics
+
+    with app.app_context():
+        get_metrics().counter_inc(
+            "pipeline.degradation",
+            labels={"stage": "edit", "reason": "edit_stage_failed"},
+        )
+        get_metrics().counter_inc(
+            "pipeline.degradation",
+            labels={"stage": "write", "reason": "minimal draft"},
+            value=2,
+        )
+
+    stats = {
+        "crawl": {"success_count": 0, "failure_count": 0, "success_rate": None, "window_minutes": 15},
+        "edit": {"success_count": 4, "failure_count": 0, "success_rate": 100.0, "window_minutes": 15},
+    }
+    with patch("services.pipeline_monitor.get_all_stages_stats", return_value=stats):
+        response = auth_client.get("/api/v1/pipeline/stats")
+
+    assert response.status_code == 200
+    degradation = response.get_json()["data"]["degradation"]
+    assert degradation["total_degradations"] == 3
+    assert degradation["rate_percent"] == 75.0
+
+
 def test_pipeline_sla_returns_e2e_duration_histogram(auth_client, app):
     from services.metrics import get_metrics
 

@@ -21,6 +21,17 @@ def _as_utc(value):
     return value.astimezone(timezone.utc)
 
 
+def _stage_completion_count(entry: dict) -> int:
+    total = 0
+    for current_key, legacy_key in (("success_count", "success"), ("failure_count", "failure")):
+        value = entry.get(current_key, entry.get(legacy_key, 0))
+        try:
+            total += int(value or 0)
+        except (TypeError, ValueError):
+            continue
+    return total
+
+
 @admin_api_bp.route("/pipeline/stats")
 @require_auth
 def pipeline_stats() -> tuple[Response, int]:
@@ -43,9 +54,15 @@ def pipeline_stats() -> tuple[Response, int]:
 
     degradation_count = _counter_total("pipeline.degradation")
     multi_stage_count = _counter_total("pipeline.multi_stage_degradation")
-    total_stage_completions = sum(
-        s.get("success", 0) + s.get("failure", 0)
-        for s in stats.get("stages", {}).values()
+    stages = stats.get("stages") if isinstance(stats.get("stages"), dict) else stats
+    total_stage_completions = (
+        sum(
+            _stage_completion_count(entry)
+            for entry in stages.values()
+            if isinstance(entry, dict)
+        )
+        if isinstance(stages, dict)
+        else 0
     )
     degradation_rate = (
         round(degradation_count / total_stage_completions * 100, 2)

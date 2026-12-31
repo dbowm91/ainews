@@ -113,6 +113,44 @@ class TestCheckCircuitBreaker:
                 alert = _check_circuit_breaker_open()
                 assert alert is None
 
+    def test_registered_open_llm_breaker_returns_alert(self, app, monkeypatch):
+        with app.app_context():
+            from services.alerts import _check_circuit_breaker_open
+
+            monkeypatch.setattr(
+                "services.circuit_breaker.get_all_breaker_status",
+                lambda: [
+                    {"name": "llm:openai:gpt-4o:writer", "state": "open"},
+                    {"name": "llm:anthropic:claude:writer", "state": "closed"},
+                ],
+            )
+
+            alert = _check_circuit_breaker_open()
+
+            assert alert is not None
+            assert alert.code == "CIRCUIT_BREAKER_OPEN"
+            assert alert.metadata == {
+                "provider": "llm:openai:gpt-4o:writer",
+                "open_breakers": ["llm:openai:gpt-4o:writer"],
+            }
+
+    def test_registered_closed_breakers_do_not_create_legacy_breaker(self, app, monkeypatch):
+        with app.app_context():
+            from services.alerts import _check_circuit_breaker_open
+
+            monkeypatch.setattr(
+                "services.circuit_breaker.get_all_breaker_status",
+                lambda: [{"name": "llm:openai:gpt-4o:writer", "state": "closed"}],
+            )
+            calls = []
+            monkeypatch.setattr(
+                "services.circuit_breaker.get_breaker",
+                lambda *args, **kwargs: calls.append(args),
+            )
+
+            assert _check_circuit_breaker_open() is None
+            assert calls == []
+
 
 class TestCheckPipelineBacklog:
     def test_backlog_above_threshold_returns_warning(self, app):

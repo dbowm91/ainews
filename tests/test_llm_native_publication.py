@@ -307,6 +307,71 @@ def test_email_channel_uses_frozen_snapshot_and_one_click_headers(app, monkeypat
         assert captured["headers"]["List-Unsubscribe"].startswith(f"<{trusted_site}/unsubscribe/")
 
 
+def test_hard_recipient_refusal_is_permanent_delivery_failure(app, monkeypatch):
+    import smtplib
+
+    from services.distribution.dispatch import deliver_intent, plan_edition_deliveries
+
+    def smtp_refused(*args, **kwargs):
+        raise smtplib.SMTPRecipientsRefused(
+            {"refused@example.test": (550, b"mailbox unavailable")},
+        )
+
+    monkeypatch.setattr("services.email._send_smtp", smtp_refused)
+    with app.app_context():
+        article = _article("Recipient refusal story")
+        profile = NewsletterProfile(key="refused", scope="category", category="ai",
+            title="Refused", email_enabled=True)
+        subscriber = Subscriber(email="refused@example.test", newsletter_type="refused",
+            confirmed_at=datetime.now(timezone.utc).replace(tzinfo=None), active=True)
+        db.session.add_all([profile, subscriber, NewsletterDeliveryConfig(id=1, email_enabled=True)])
+        db.session.commit()
+        edition = create_edition("refused", [article], occurrence_key="refused:once", send_email=True)
+        assert edition is not None and plan_edition_deliveries(edition.id) == 1
+        intent = DeliveryIntent.query.filter_by(edition_id=edition.id).one()
+        intent_id = intent.id
+
+        assert deliver_intent(intent_id) == "permanent_failure"
+        db.session.refresh(intent)
+        assert intent.state == "permanent_failure"
+        assert intent.error_code == "smtp_550"
+        assert intent.next_attempt_at is None
+        attempt = db.session.query(DeliveryAttempt).filter_by(intent_id=intent_id).one()
+        assert attempt.outcome == "permanent_failure"
+        assert attempt.error_code == "smtp_550"
+
+
+def test_temporary_recipient_refusal_remains_retryable(app, monkeypatch):
+    import smtplib
+
+    from services.distribution.dispatch import deliver_intent, plan_edition_deliveries
+
+    def smtp_refused(*args, **kwargs):
+        raise smtplib.SMTPRecipientsRefused(
+            {"retry@example.test": (450, b"mailbox busy")},
+        )
+
+    monkeypatch.setattr("services.email._send_smtp", smtp_refused)
+    with app.app_context():
+        article = _article("Temporary refusal story")
+        profile = NewsletterProfile(key="temp-refused", scope="category", category="ai",
+            title="Temporary refusal", email_enabled=True)
+        subscriber = Subscriber(email="retry@example.test", newsletter_type="temp-refused",
+            confirmed_at=datetime.now(timezone.utc).replace(tzinfo=None), active=True)
+        db.session.add_all([profile, subscriber, NewsletterDeliveryConfig(id=1, email_enabled=True)])
+        db.session.commit()
+        edition = create_edition("temp-refused", [article], occurrence_key="temp-refused:once", send_email=True)
+        assert edition is not None and plan_edition_deliveries(edition.id) == 1
+        intent = DeliveryIntent.query.filter_by(edition_id=edition.id).one()
+        intent_id = intent.id
+
+        assert deliver_intent(intent_id) == "failed"
+        db.session.refresh(intent)
+        assert intent.state == "failed"
+        assert intent.error_code == "smtp_450"
+        assert intent.next_attempt_at is not None
+
+
 def test_non_https_unsubscribe_origin_is_permanent_delivery_failure(app, monkeypatch):
     from services.distribution.dispatch import deliver_intent, plan_edition_deliveries
 

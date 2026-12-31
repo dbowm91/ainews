@@ -91,7 +91,26 @@ def _check_redis_available() -> Alert | None:
 
 def _check_circuit_breaker_open(primary_provider: str = "openai") -> Alert | None:
     try:
-        from services.circuit_breaker import get_breaker, State
+        from services.circuit_breaker import State, get_all_breaker_status, get_breaker
+        statuses = get_all_breaker_status()
+        open_names = [
+            str(status.get("name", ""))
+            for status in statuses
+            if status.get("state") == State.OPEN.value
+            and str(status.get("name", "")).startswith(("llm:", "llm_"))
+        ]
+        if open_names:
+            provider_name = open_names[0]
+            return Alert(
+                code="CIRCUIT_BREAKER_OPEN",
+                severity="critical",
+                title=f"Circuit breaker open for {provider_name}",
+                message="LLM calls are being rejected. Check provider status.",
+                source="circuit_breaker",
+                metadata={"provider": provider_name, "open_breakers": open_names},
+            )
+        if statuses:
+            return None
         breaker = get_breaker(primary_provider)
         if breaker.state == State.OPEN:
             return Alert(

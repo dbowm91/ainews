@@ -124,3 +124,66 @@ class TestClearStageStats:
 
         with patch("services.pipeline_monitor._get_redis", return_value=bad_redis):
             clear_stage_stats()
+
+
+class TestStageAliases:
+    def test_role_names_share_canonical_counters(self, redis_client):
+        from services.pipeline_monitor import (
+            get_all_stages_failure_reasons,
+            get_all_stages_stats,
+            get_stage_stats,
+            record_stage_result,
+        )
+
+        with patch("services.pipeline_monitor._get_redis", return_value=redis_client):
+            record_stage_result("writer", success=True)
+            record_stage_result("writer", success=False, reason="timeout")
+            record_stage_result("selector", success=True)
+            all_stats = get_all_stages_stats(minutes=5)
+            writer_stats = get_stage_stats("writer", minutes=5)
+            reasons = get_all_stages_failure_reasons(minutes=5)
+
+        assert all_stats["write"]["success_count"] == 1
+        assert all_stats["write"]["failure_count"] == 1
+        assert all_stats["select"]["success_count"] == 1
+        assert writer_stats["success_count"] == 1
+        assert reasons["write"]["timeout"] == 1
+
+    def test_record_throughput_uses_canonical_stage(self):
+        from services.pipeline_monitor import _PIPELINE_COUNTER_PREFIX, record_throughput
+
+        fake_redis = MagicMock()
+        pipe = MagicMock()
+        fake_redis.pipeline.return_value = pipe
+        current_minute = int(time.time() // 60)
+        with patch("services.pipeline_monitor._get_redis", return_value=fake_redis):
+            record_throughput("writer", 2)
+
+        assert pipe.incrby.call_args.args == (
+            f"{_PIPELINE_COUNTER_PREFIX}write:{current_minute}:throughput",
+            2,
+        )
+
+    def test_get_throughput_alias_reads_canonical_stage(self, redis_client):
+        from services.pipeline_monitor import (
+            _PIPELINE_COUNTER_PREFIX,
+            get_throughput_stats,
+        )
+
+        current_minute = int(time.time() // 60)
+        redis_client._store[
+            f"{_PIPELINE_COUNTER_PREFIX}write:{current_minute}:throughput"
+        ] = b"3"
+        with patch("services.pipeline_monitor._get_redis", return_value=redis_client):
+            stats = get_throughput_stats("writer", minutes=5)
+
+        assert stats["total_items"] == 3
+
+    def test_clear_stage_stats_uses_canonical_stage(self, redis_client):
+        from services.pipeline_monitor import _PIPELINE_COUNTER_PREFIX, clear_stage_stats
+
+        redis_client._store[f"{_PIPELINE_COUNTER_PREFIX}write:123:success"] = b"1"
+        with patch("services.pipeline_monitor._get_redis", return_value=redis_client):
+            clear_stage_stats("writer")
+
+        assert f"{_PIPELINE_COUNTER_PREFIX}write:123:success" not in redis_client._store

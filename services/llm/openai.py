@@ -201,7 +201,8 @@ class OpenAIProvider(BaseLLMProvider):
     ) -> LLMResponse:
         response = cast(LLMResponse, self._retry_with_backoff(
             self._do_chat, model,
-            messages=messages, system=system, temperature=temperature, max_tokens=max_tokens, **kwargs,
+            messages=messages, system=system, temperature=temperature, max_tokens=max_tokens,
+            failure_stage=stage, **kwargs,
         ))
         self._record_success(
             response.model or model or self.default_model,
@@ -350,6 +351,7 @@ class OpenAIProvider(BaseLLMProvider):
             messages=messages, response_model=response_model, system=system,
             temperature=temperature, max_tokens=max_tokens, schema=schema,
             reasoning_effort=reasoning_effort, stage=stage,
+            failure_stage=stage,
         ))
 
     @circuit_protected("llm_openai")

@@ -11,6 +11,21 @@ from models import DeliveryIntent, NewsletterEditionItem, Subscriber
 from services.distribution.base import DeliveryOutcome
 
 
+def _recipient_refusal_outcome(exc: smtplib.SMTPRecipientsRefused) -> DeliveryOutcome:
+    """Classify SMTP recipient refusals by their response codes."""
+    codes: list[int] = []
+    for code, _message in exc.recipients.values():
+        try:
+            codes.append(int(code))
+        except (TypeError, ValueError):
+            continue
+    if codes and all(code >= 500 for code in codes):
+        return DeliveryOutcome("permanent_failure", f"smtp_{codes[0]}")
+    if codes:
+        return DeliveryOutcome("temporary_failure", f"smtp_{codes[0]}")
+    return DeliveryOutcome("temporary_failure", "smtp_temporary")
+
+
 class EmailChannel:
     key = "email"
 
@@ -41,6 +56,8 @@ class EmailChannel:
             from services.email import send_newsletter_email
             send_newsletter_email(subscriber.email, edition.subject, "".join(content), unsubscribe)
             return DeliveryOutcome("accepted")
+        except smtplib.SMTPRecipientsRefused as exc:
+            return _recipient_refusal_outcome(exc)
         except smtplib.SMTPResponseException as exc:
             if exc.smtp_code >= 500:
                 return DeliveryOutcome("permanent_failure", f"smtp_{exc.smtp_code}")

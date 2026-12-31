@@ -12,6 +12,16 @@ logger = logging.getLogger(__name__)
 
 _PIPELINE_COUNTER_PREFIX = "ainews:pipeline:counters:"
 _PIPELINE_WINDOW_SECONDS = 60  # 1 minute buckets
+_STAGE_ALIASES = {
+    "selector": "select",
+    "researcher": "research",
+    "writer": "write",
+    "editor": "edit",
+}
+
+
+def _canonical_stage(stage: str) -> str:
+    return _STAGE_ALIASES.get(stage, stage)
 
 
 def _get_redis():
@@ -24,6 +34,7 @@ def record_stage_result(
     stage: str, success: bool, run_id: Optional[int] = None, reason: Optional[str] = None,
 ) -> None:
     """Record a stage success or failure in the current minute bucket."""
+    stage = _canonical_stage(stage)
     try:
         redis_client = _get_redis()
         current_minute = int(time.time() // _PIPELINE_WINDOW_SECONDS)
@@ -57,6 +68,7 @@ def get_stage_stats(stage: str, minutes: int = 15) -> dict:
 
     Uses one mget for all minute buckets.
     """
+    stage = _canonical_stage(stage)
     try:
         redis_client = _get_redis()
         current_minute = int(time.time() // _PIPELINE_WINDOW_SECONDS)
@@ -110,6 +122,7 @@ def get_all_stages_stats(minutes: int = 15) -> dict:
 
 def record_throughput(stage: str, count: int = 1) -> None:
     """Record items processed for a stage in the current minute bucket."""
+    stage = _canonical_stage(stage)
     try:
         redis_client = _get_redis()
         current_minute = int(time.time() // _PIPELINE_WINDOW_SECONDS)
@@ -128,6 +141,7 @@ def record_throughput(stage: str, count: int = 1) -> None:
 
 def get_throughput_stats(stage: str, minutes: int = 15) -> dict:
     """Return total_items and items_per_minute for the recent window."""
+    stage = _canonical_stage(stage)
     try:
         redis_client = _get_redis()
         current_minute = int(time.time() // _PIPELINE_WINDOW_SECONDS)
@@ -169,6 +183,7 @@ def get_all_throughput_stats(minutes: int = 15) -> dict:
 
 def get_stage_failure_reasons(stage: str, minutes: int = 15) -> dict[str, int]:
     """Return {reason: count} for a stage over the recent window."""
+    stage = _canonical_stage(stage)
     try:
         redis_client = _get_redis()
         current_minute = int(time.time() // _PIPELINE_WINDOW_SECONDS)
@@ -201,7 +216,7 @@ def clear_stage_stats(stage: Optional[str] = None) -> None:
         redis_client = _get_redis()
 
         if stage:
-            pattern = f"{_PIPELINE_COUNTER_PREFIX}{stage}:*"
+            pattern = f"{_PIPELINE_COUNTER_PREFIX}{_canonical_stage(stage)}:*"
         else:
             pattern = f"{_PIPELINE_COUNTER_PREFIX}*"
 

@@ -136,14 +136,23 @@ class BaseLLMProvider(BaseProvider, abc.ABC):
             func: Callable[..., T],
             model: str | None,
             *args: Any,
+            failure_stage: str = "",
             **kwargs: Any,
         ) -> T:
         """Run ``func`` through the dispatcher's retry and backoff policy."""
-        return self.dispatcher.call(func, model, *args, **kwargs)
+        return self.dispatcher.call(
+            func, model, *args, failure_stage=failure_stage, **kwargs,
+        )
 
-    def _dispatch_stream(self, operation: Callable[[], Iterator[str]], model: str | None) -> Iterator[str]:
+    def _dispatch_stream(
+        self,
+        operation: Callable[[], Iterator[str]],
+        model: str | None,
+        *,
+        failure_stage: str = "",
+    ) -> Iterator[str]:
         """Route a provider stream through the shared concurrency dispatcher."""
-        return self.dispatcher.stream(operation, model)
+        return self.dispatcher.stream(operation, model, failure_stage=failure_stage)
 
     def _record_success(
         self,

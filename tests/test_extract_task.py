@@ -2,6 +2,8 @@
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 
 def _call_process_item(**overrides):
     """Call process_item.__wrapped__ with default args."""
@@ -227,3 +229,16 @@ class TestDedupMetric:
         assert collector.get_metrics()["counters"][
             "pipeline.dedup_check_failed{source=src-1}"
         ] == 1
+
+
+def test_extract_content_propagates_soft_time_limit(monkeypatch):
+    from billiard.exceptions import SoftTimeLimitExceeded
+    from tasks.extract import _extract_content_if_needed
+
+    monkeypatch.setattr(
+        "services.content_extractor.extract_article",
+        MagicMock(side_effect=SoftTimeLimitExceeded()),
+    )
+
+    with pytest.raises(SoftTimeLimitExceeded):
+        _extract_content_if_needed("https://example.com/article", "short", 200)

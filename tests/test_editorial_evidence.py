@@ -80,6 +80,37 @@ def test_short_lived_document_cache_avoids_second_fetch(app, monkeypatch):
         assert results[0].evidence_source_id.startswith("ev_")
 
 
+def test_redirected_evidence_uses_final_host_for_source_type(app, monkeypatch):
+    from services import content_extractor
+    from services.content_extractor import ExtractionResult, ExtractionStatus
+
+    story = (
+        "A synthetic public bulletin describes a newly announced system and its release date. "
+        "The bulletin states that the service becomes available next month to all users. "
+    ) * 4
+    monkeypatch.setattr(
+        content_extractor,
+        "extract_article",
+        lambda url: ExtractionResult(
+            url,
+            story,
+            "Synthetic bulletin",
+            None,
+            ExtractionStatus.SUCCESS,
+            final_url="https://agency.gov/report",
+        ),
+    )
+
+    with app.app_context():
+        sources = retrieve_search_candidates([
+            SimpleNamespace(url="https://short.example/story", title="Lead", snippet="lead"),
+        ])
+
+    assert len(sources) == 1
+    assert sources[0].publisher == "agency.gov"
+    assert sources[0].source_type == "primary_document"
+
+
 def _create_dossier(article, sources, db):
     from models import EditorialDossier
 

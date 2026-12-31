@@ -2,6 +2,8 @@
 from datetime import datetime, timedelta, timezone
 import json
 
+import pytest
+
 from extensions import db
 from models import (Article, DeliveryIntent, NewsletterDeliveryConfig, NewsletterEdition,
     NewsletterEditionItem, NewsletterProfile, ScheduledOccurrence, Source, Subscriber)
@@ -83,3 +85,26 @@ def test_retry_task_queues_only_due_failed_recipient_intents(app, monkeypatch):
     assert result == {"queued_intents": 1, "sent": 0}
     assert queued == [due_id]
     assert future_id not in queued
+
+
+def test_slot_tick_rejects_invalid_signature(app, monkeypatch):
+    from tasks.newsletter import newsletter_slot_tick
+
+    monkeypatch.setattr("tasks.newsletter.verify_task", lambda *args, **kwargs: False)
+    with app.app_context():
+        with pytest.raises(ValueError, match="Invalid task signature"):
+            newsletter_slot_tick.apply().get()
+
+
+def test_slot_tick_verifies_signature_before_planning(app, monkeypatch):
+    from tasks.newsletter import newsletter_slot_tick
+
+    verified = []
+    monkeypatch.setattr(
+        "tasks.newsletter.verify_task",
+        lambda name, args, kwargs: verified.append(name) or True,
+    )
+    monkeypatch.setattr("services.newsletter_scheduler.plan_due_occurrences", lambda: [])
+    with app.app_context():
+        assert newsletter_slot_tick.apply().get() == {"queued": 0}
+    assert verified == ["newsletter_slot_tick"]

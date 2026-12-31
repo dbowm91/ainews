@@ -6,7 +6,14 @@ import redis.exceptions
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import joinedload
 
-from services.llm.errors import AuthError, ProviderServerError, ProviderTimeoutError
+from services.circuit_breaker import CircuitOpenError
+from services.llm.errors import (
+    AuthError,
+    ProviderResponseIncompleteError,
+    ProviderServerError,
+    ProviderTimeoutError,
+    RateLimitError,
+)
 
 from services.utils import parse_article_headline
 
@@ -152,7 +159,7 @@ def _generate_newsletter(
 
     date_str = datetime.now(timezone.utc).strftime("%b %d, %Y")
     generated_subject = _generate_subject_line(articles)
-    subject = f"ainews// — {escape(generated_subject)} — {date_str}"
+    subject = f"ainews// — {generated_subject} — {date_str}"
     newsletter_html = generate_newsletter_html(
         articles,
         title,
@@ -205,7 +212,8 @@ def _generate_subject_line(articles, topic_context: str = "") -> str:
                 limiter.release(provider_id, model)
     except (ImportError, redis.exceptions.RedisError,
             AuthError, ProviderServerError, ProviderTimeoutError,
-            ConnectionError, ValueError) as e:
+            RateLimitError, CircuitOpenError, ProviderResponseIncompleteError,
+            ConnectionError, TimeoutError, ValueError) as e:
         logger.warning("LLM subject line generation failed: %s", e)
 
     return "Top Stories"

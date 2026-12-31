@@ -414,3 +414,71 @@ class TestGenerateDailyNewsletters:
         with app.app_context():
             from tasks.newsletter import _generate_daily_newsletters_core
             assert _generate_daily_newsletters_core("test-run-id", dry_run_email=None, run_id=None) == []
+
+
+class TestSubjectGenerationFallback:
+    @pytest.mark.parametrize(
+        "error_name",
+        ["rate_limit", "circuit_open", "incomplete", "timeout"],
+    )
+    def test_subject_falls_back_on_provider_errors(self, error_name, monkeypatch):
+        from services.circuit_breaker import CircuitOpenError
+        from services.llm.errors import ProviderResponseIncompleteError, RateLimitError
+        from services.newsletter import _generate_subject_line
+
+        errors = {
+            "rate_limit": RateLimitError("rate limited"),
+            "circuit_open": CircuitOpenError("circuit open"),
+            "incomplete": ProviderResponseIncompleteError("truncated"),
+            "timeout": TimeoutError("timed out"),
+        }
+        provider = MagicMock()
+        provider.chat_structured.side_effect = errors[error_name]
+        limiter = MagicMock()
+        limiter.acquire.return_value = True
+        monkeypatch.setattr(
+            "services.llm.get_provider_for_role",
+            lambda role: (provider, "model", 100, "provider-1"),
+        )
+        monkeypatch.setattr("services.limiter.get_limiter", lambda: limiter)
+        article = MagicMock()
+        article.category = "ai"
+        article.original_title = "Test headline"
+        article.final_article = '{"headline": "Test headline", "tldr": "Summary"}'
+
+        assert _generate_subject_line([article]) == "Top Stories"
+        limiter.release.assert_called_once_with("provider-1", "model")
+
+
+class TestNewsletterSubjectHeader:
+    def test_subject_preserves_raw_generated_text(self, app, monkeypatch):
+        with app.app_context():
+            from extensions import db
+            from models import Article, Source
+            from services.newsletter import generate_main_newsletter
+
+            source = Source(source_key="subject-raw", name="Test", source_type="rss")
+            db.session.add(source)
+            db.session.flush()
+            article = Article(
+                source_id=source.id,
+                pipeline_status="done",
+                publicly_visible=True,
+                impact_score=50,
+                original_title="Test Article",
+                final_article='{"headline": "Test", "tldr": "Summary"}',
+                created_at=datetime.now(timezone.utc),
+            )
+            db.session.add(article)
+            db.session.commit()
+            monkeypatch.setattr(
+                "services.newsletter._generate_subject_line",
+                lambda articles: "A & B <C>",
+            )
+
+            _html, subject, count = generate_main_newsletter(site_url="https://example.com")
+
+        assert count == 1
+        assert "A & B <C>" in subject
+        assert "&amp;" not in subject
+        assert "&lt;" not in subject

@@ -1193,3 +1193,13 @@ def test_ensure_memory_schema_preserves_uncommitted_writes(app, create_article):
         assert pack is not None
         assert article.id is not None
         assert db.session.query(Article).count() == 1
+
+
+def test_memory_context_clamps_overlong_query(app):
+    from services.memory import memory_context
+
+    with app.app_context():
+        pack = memory_context("ai", None, 200, "edit", query="a" * 513)
+
+        assert pack.category_id == "ai"
+        assert pack.tokens_estimate <= 200

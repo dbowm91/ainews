@@ -95,10 +95,10 @@ def create_agent_credential():
     if not label or len(label) > 120:
         return jsonify({"error": "label must be 1–120 characters"}), 400
     days = data.get("expires_in_days")
-    if days is not None and (not isinstance(days, int) or not 1 <= days <= 366):
+    if days is not None and (isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 366):
         return jsonify({"error": "expires_in_days must be between 1 and 366"}), 400
     quota = data.get("requests_per_hour")
-    if quota is not None and (not isinstance(quota, int) or not 1 <= quota <= 10000):
+    if quota is not None and (isinstance(quota, bool) or not isinstance(quota, int) or not 1 <= quota <= 10000):
         return jsonify({"error": "requests_per_hour must be between 1 and 10000"}), 400
     expires_at = (
         datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=days)

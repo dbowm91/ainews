@@ -159,6 +159,8 @@ def _parse_date_filter(date_str, field_name):
         dt = datetime.fromisoformat(date_str)
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
+        else:
+            dt = dt.astimezone(timezone.utc)
         return dt, None
     except ValueError:
         logger.warning("Invalid %s filter: %s", field_name, date_str)

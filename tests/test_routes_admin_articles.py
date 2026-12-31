@@ -154,6 +154,14 @@ class TestParseDateFilter:
         assert result is not None
         assert result.tzinfo is not None
 
+    def test_converts_non_utc_offset_to_utc(self):
+        from datetime import datetime, timezone
+        from routes.admin.articles import _parse_date_filter
+
+        result, error = _parse_date_filter("2026-01-15T10:30:00-05:00", "date_from")
+        assert error is None
+        assert result == datetime(2026, 1, 15, 15, 30, tzinfo=timezone.utc)
+
     def test_returns_error_for_invalid_date(self):
         from routes.admin.articles import _parse_date_filter
 

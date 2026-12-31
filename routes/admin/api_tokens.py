@@ -48,13 +48,17 @@ def create_token():
     """Create a new API token and return the plain text token."""
     data = request_json_object() or {}
     name = data.get("name", "")
+    if name is None:
+        name = ""
     expires_in = data.get("expires_in")
 
-    if name and len(name) > _MAX_NAME_LENGTH:
+    if not isinstance(name, str):
+        return jsonify({"error": "Name must be a string"}), 400
+    if len(name) > _MAX_NAME_LENGTH:
         return jsonify({"error": f"Name must be {_MAX_NAME_LENGTH} characters or fewer"}), 400
 
     if expires_in is not None:
-        if not isinstance(expires_in, int) or expires_in <= 0:
+        if isinstance(expires_in, bool) or not isinstance(expires_in, int) or expires_in <= 0:
             return jsonify({"error": "expires_in must be a positive integer"}), 400
         if expires_in > _MAX_EXPIRES_SECONDS:
             return jsonify({"error": "expires_in must not exceed 366 days"}), 400

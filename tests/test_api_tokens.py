@@ -173,6 +173,17 @@ class TestCreateToken:
         assert ":" in api_token.token_hash
 
 
+    def test_create_token_rejects_non_string_name(self, auth_client):
+        resp = auth_client.post("/api-tokens", json={"name": 123})
+        assert resp.status_code == 400
+        assert "string" in resp.get_json()["error"].lower()
+
+    def test_create_token_rejects_boolean_expires_in(self, auth_client):
+        resp = auth_client.post("/api-tokens", json={"expires_in": True})
+        assert resp.status_code == 400
+        assert "positive integer" in resp.get_json()["error"].lower()
+
+
 class TestListTokens:
     def test_list_tokens_empty(self, auth_client):
         resp = auth_client.get("/api-tokens")

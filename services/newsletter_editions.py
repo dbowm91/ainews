@@ -53,14 +53,19 @@ def _editorial_text(article: Article) -> tuple[str, str, str]:
 
 
 def select_articles(profile_key: str, *, limit: int = MAX_EDITION_ITEMS, now: datetime | None = None) -> list[Article]:
-    now = now or datetime.now(timezone.utc).replace(tzinfo=None)
+    if now is None:
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+    elif now.tzinfo is not None:
+        now = now.astimezone(timezone.utc).replace(tzinfo=None)
     profile = cast(NewsletterProfile | None, db.session.scalar(select(NewsletterProfile).where(NewsletterProfile.key == profile_key)))
     min_impact = profile.min_impact if profile else 0
     cutoff = now - timedelta(hours=36)
     last_published = db.session.scalar(select(func.max(NewsletterEdition.published_at)).where(
         NewsletterEdition.profile_key == profile_key, NewsletterEdition.status == "published"))
     if last_published is not None:
-        cutoff = max(cutoff, last_published.replace(tzinfo=None) if last_published.tzinfo else last_published)
+        if last_published.tzinfo is not None:
+            last_published = last_published.astimezone(timezone.utc).replace(tzinfo=None)
+        cutoff = max(cutoff, last_published)
     q = Article.query.filter(*published_article_filters(Article),
                              Article.published_at.is_not(None), Article.published_at >= cutoff,
                              Article.impact_score >= min_impact)

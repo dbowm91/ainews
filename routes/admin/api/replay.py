@@ -116,7 +116,7 @@ def restore_article_version(article_id: int) -> tuple[Response, int]:
     if version_id is None:
         return api_response(error="version_id is required", status=400)
 
-    if not isinstance(version_id, int):
+    if isinstance(version_id, bool) or not isinstance(version_id, int):
         return api_response(error="version_id must be an integer", status=400)
 
     from services.pipeline_replay import restore_article_version

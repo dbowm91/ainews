@@ -250,7 +250,9 @@ def manage_newsletter_edition_deliveries(public_id: str):
     data = request_json_object() or {}
     action = data.get("action")
     intent_ids = data.get("intent_ids")
-    if action not in {"retry", "retry_unknown", "cancel"} or not isinstance(intent_ids, list) or not intent_ids or len(intent_ids) > 500 or any(not isinstance(i, int) for i in intent_ids):
+    if (action not in {"retry", "retry_unknown", "cancel"} or not isinstance(intent_ids, list)
+            or not intent_ids or len(intent_ids) > 500
+            or any(isinstance(i, bool) or not isinstance(i, int) for i in intent_ids)):
         return jsonify({"error": "provide action and 1–500 delivery intent IDs"}), 400
     if action == "retry_unknown" and data.get("confirm_unknown_retry") is not True:
         return jsonify({"error": "confirm_unknown_retry is required because SMTP outcomes may be ambiguous"}), 400

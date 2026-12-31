@@ -1,5 +1,6 @@
 """SQLite FTS5 implementation of the SearchProvider interface."""
 
+import json
 import logging
 
 from sqlalchemy import text
@@ -40,6 +41,27 @@ def _escape_like_pattern(pattern: str) -> str:
     Escapes %, _, and \ characters that have special meaning in SQL LIKE.
     """
     return pattern.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _parse_article_content(raw: str | None) -> dict:
+    """Decode an article JSON payload, returning an empty mapping on failure."""
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, json.JSONDecodeError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _article_fts_fields(article) -> tuple[str, str, str]:
+    """Extract FTS columns the same way the article triggers do."""
+    final = _parse_article_content(getattr(article, "final_article", None))
+    draft = _parse_article_content(getattr(article, "draft_article", None))
+    headline = final.get("headline") or draft.get("headline") or getattr(article, "original_title", None) or ""
+    tldr = final.get("tldr") or draft.get("tldr") or ""
+    body = final.get("body") or draft.get("body") or ""
+    return str(headline), str(tldr), str(body)
 
 
 @register_db_search_provider("sqlite_fts")
@@ -93,15 +115,16 @@ class SQLiteFTSProvider(SearchProvider):
     def index_article(self, article) -> None:
         """Index or update an article in the FTS5 search index."""
         try:
+            headline, tldr, body = _article_fts_fields(article)
             sql = text("""
                 INSERT OR REPLACE INTO articles_fts(rowid, headline, tldr, body)
                 VALUES (:rowid, :headline, :tldr, :body)
             """)
             db.session.execute(sql, {
                 "rowid": article.id,
-                "headline": article.headline or "",
-                "tldr": article.tldr or "",
-                "body": article.final_article or "",
+                "headline": headline,
+                "tldr": tldr,
+                "body": body,
             })
             db.session.commit()
         except (SQLAlchemyError, ImportError) as e:

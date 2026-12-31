@@ -1,4 +1,6 @@
 import logging
+import math
+from datetime import timezone
 
 from flask import Response, request
 
@@ -8,6 +10,15 @@ from routes.admin.api.utils import api_response
 from routes.admin import admin_api_bp, require_auth
 
 logger = logging.getLogger(__name__)
+
+
+def _as_utc(value):
+    """Return a stored naive-UTC timestamp as timezone-aware UTC."""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
 
 
 @admin_api_bp.route("/pipeline/stats")
@@ -118,9 +129,9 @@ def pipeline_backlog() -> tuple[Response, int]:
                 {
                     "id": a.id,
                     "title": (a.original_title or "")[:80],
-                    "pipeline_status": a.pipeline_status.value,
+                    "pipeline_status": getattr(a.pipeline_status, "value", a.pipeline_status),
                     "updated_at": a.updated_at.isoformat() if a.updated_at else None,
-                    "is_stuck": a.updated_at < stuck_threshold if a.updated_at else False,
+                    "is_stuck": _as_utc(a.updated_at) < stuck_threshold if a.updated_at else False,
                     "retry_count": a.retry_count or 0,
                     "last_error": a.last_error[:100] if a.last_error else None,
                 }
@@ -219,7 +230,7 @@ def pipeline_sla() -> tuple[Response, int]:
         ).filter(*base_filters).subquery()
 
         p50_offset = (total // 2) + 1
-        p95_offset = max(1, int(total * 0.95))
+        p95_offset = max(1, min(total, math.ceil(total * 0.95)))
 
         p50 = session.query(p50_subq.c.duration).filter(p50_subq.c.rn == p50_offset).scalar()
         p95 = session.query(p50_subq.c.duration).filter(p50_subq.c.rn == p95_offset).scalar()

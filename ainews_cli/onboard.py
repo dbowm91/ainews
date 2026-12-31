@@ -6,6 +6,7 @@ import enum
 import json
 import logging
 import os
+import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -33,6 +34,14 @@ logger = logging.getLogger(__name__)
 
 ONBOARDING_SCHEMA_VERSION = 1
 ONBOARDING_STATE_FILE = "onboarding-state.json"
+
+
+def _format_env_value(value: str) -> str:
+    """Format a .env value, quoting values that would not round-trip raw."""
+    cleaned = value.replace("\n", " ").replace("\r", " ")
+    if cleaned != cleaned.strip() or cleaned.startswith(("'", '"')):
+        return f'"{cleaned}"'
+    return cleaned
 
 
 class OnboardingStage(str, enum.Enum):
@@ -891,6 +900,118 @@ class OnboardingService:
             message="Health verification deferred to service start.",
         )
 
+    def _atomic_write(self, path: Path, content: bytes, mode: int = 0o600) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+        tmp_path = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(content)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.chmod(str(tmp_path), mode)
+            os.replace(str(tmp_path), str(path))
+        except BaseException:
+            tmp_path.unlink(missing_ok=True)
+            raise
+
+    def _persist_staged_config(self) -> list[str]:
+        """Write staged onboarding configuration to the config directory atomically."""
+        import yaml
+
+        written: list[str] = []
+        if self._staged_env:
+            lines = [
+                f"{key}={_format_env_value(str(self._staged_env[key]))}"
+                for key in sorted(self._staged_env)
+            ]
+            env_path = self._config_dir / ".env"
+            self._atomic_write(env_path, ("\n".join(lines) + "\n").encode("utf-8"), mode=0o600)
+            written.append(str(env_path))
+
+        if self._staged_providers:
+            raw_providers = self._staged_providers.get("providers", {})
+            providers_list: list[dict[str, Any]] = []
+            if isinstance(raw_providers, dict):
+                for pid, entry in raw_providers.items():
+                    if isinstance(entry, dict):
+                        providers_list.append(
+                            {"id": pid, **{k: v for k, v in entry.items() if k != "id"}}
+                        )
+            providers_data = {
+                "default_provider": self._staged_providers.get("default_provider", ""),
+                "providers": providers_list,
+            }
+            providers_path = self._config_dir / "providers.yaml"
+            self._atomic_write(
+                providers_path,
+                yaml.safe_dump(providers_data, default_flow_style=False, allow_unicode=True, sort_keys=False).encode("utf-8"),
+            )
+            written.append(str(providers_path))
+
+        if self._staged_pipeline:
+            pipeline_path = self._config_dir / "pipeline.yaml"
+            self._atomic_write(
+                pipeline_path,
+                yaml.safe_dump(self._staged_pipeline, default_flow_style=False, allow_unicode=True, sort_keys=False).encode("utf-8"),
+            )
+            written.append(str(pipeline_path))
+
+        if self._staged_sources:
+            sources_path = self._config_dir / "sources.yaml"
+            self._atomic_write(
+                sources_path,
+                yaml.safe_dump({"sources": self._staged_sources}, default_flow_style=False, allow_unicode=True, sort_keys=False).encode("utf-8"),
+            )
+            written.append(str(sources_path))
+
+        if self._staged_topics:
+            topics_path = self._config_dir / "topics.yaml"
+            self._atomic_write(
+                topics_path,
+                yaml.safe_dump({"topics": self._staged_topics}, default_flow_style=False, allow_unicode=True, sort_keys=False).encode("utf-8"),
+            )
+            written.append(str(topics_path))
+
+        return written
+
+    def _verify_persisted_config(self) -> None:
+        """Load the persisted configuration and fail on schema errors."""
+        from ainews_config.loader import load_all_configs
+        from ainews_config.paths import PathProvenance, ResolvedPath, ResolvedPaths
+
+        def _rp(target: Path) -> ResolvedPath:
+            return ResolvedPath(
+                path=target,
+                provenance=PathProvenance.EXPLICIT,
+                exists=target.exists(),
+                is_writable=True,
+            )
+
+        def _file(name: str) -> ResolvedPath:
+            return _rp(self._config_dir / name)
+
+        persisted_paths = ResolvedPaths(
+            app_dir=_rp(self._config_dir),
+            config_dir=_rp(self._config_dir),
+            data_dir=_rp(self._install_dir),
+            state_dir=_rp(self._install_dir / "state"),
+            backup_dir=_rp(self._config_dir / "backup"),
+            env_file=_file(".env"),
+            providers_file=_file("providers.yaml"),
+            pipeline_file=_file("pipeline.yaml"),
+            sources_file=_file("sources.yaml"),
+            topics_file=_file("topics.yaml"),
+            database_file=_rp(self._install_dir / "instance" / "ainews.db"),
+            install_metadata_file=_file("install-metadata.json"),
+            transaction_lock=_rp(self._config_dir / ".config.lock"),
+            transaction_staging=_rp(self._config_dir / ".staging"),
+        )
+        loaded = load_all_configs(persisted_paths)
+        errors = [d for d in loaded.diagnostics if d.severity == "error"]
+        if errors:
+            raise ValueError(errors[0].message)
+
     def _stage_write_record(
         self, inputs: dict[str, Any], *, dry_run: bool, non_interactive: bool
     ) -> StageResult:
@@ -899,6 +1020,17 @@ class OnboardingService:
                 stage=OnboardingStage.WRITE_RECORD.value,
                 success=True,
                 message="Would write completion record (dry run).",
+            )
+
+        try:
+            written_files = self._persist_staged_config()
+            self._verify_persisted_config()
+        except (OSError, ValueError, TypeError) as e:
+            return StageResult(
+                stage=OnboardingStage.WRITE_RECORD.value,
+                success=False,
+                message=f"Failed to persist staged configuration: {e}",
+                error_code="IO_ERROR",
             )
 
         metadata = {
@@ -930,5 +1062,5 @@ class OnboardingService:
             stage=OnboardingStage.WRITE_RECORD.value,
             success=True,
             message="Installation metadata written.",
-            outputs={"metadata_path": str(metadata_path)},
+            outputs={"metadata_path": str(metadata_path), "config_files": written_files},
         )

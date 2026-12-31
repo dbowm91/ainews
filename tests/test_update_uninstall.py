@@ -2425,6 +2425,43 @@ class TestChecksumVerification:
         fake = tmp_path / "test-artifact.tar.gz"
         fake.write_bytes(b"test content for checksum")
 
+        import hashlib
+        expected_sha = hashlib.sha256(b"test content for checksum").hexdigest()
+
+        check = UpdateCheckResult(
+            current_version="1.0.0", latest_version="1.1.0",
+            current_commit=None, latest_commit=None, channel="stable",
+            update_available=True, is_upgrade=True, is_downgrade=False,
+            is_reinstall=False, artifact_name="test.tar.gz",
+            artifact_url="https://example.com/test.tar.gz",
+            artifact_size=None, min_supported_version="1.0.0",
+        )
+        plan = UpdatePlan(
+            check=check, artifact_sha256=expected_sha, artifact_size=None,
+            config_migrations=[], db_migrations=[],
+            service_restart_required=True, estimated_downtime="< 30s",
+            backup_required=False, rollback_capable=False,
+            paths_changed=["app_dir"], blockers=[],
+        )
+        op = UpdateOperation()
+
+        with patch("ainews_cli.update.engine.github.download_file") as mock_dl:
+            def fake_download(url, dest, desc):
+                import shutil
+                shutil.copy(str(fake), str(dest))
+            mock_dl.side_effect = fake_download
+
+            result = _download_artifact(plan, op, resolved_paths, lambda p, m: None)
+
+        assert op.artifact_sha256 == expected_sha
+        assert result.exists()
+
+    def test_missing_expected_checksum_fails_closed(
+        self, resolved_paths: Any, tmp_path: Path
+    ) -> None:
+        from ainews_cli.update.engine import _download_artifact
+        from ainews_cli.update.models import UpdateCheckResult, UpdateOperation, UpdatePlan
+
         check = UpdateCheckResult(
             current_version="1.0.0", latest_version="1.1.0",
             current_commit=None, latest_commit=None, channel="stable",
@@ -2442,19 +2479,10 @@ class TestChecksumVerification:
         )
         op = UpdateOperation()
 
-        import hashlib
-        expected_sha = hashlib.sha256(b"test content for checksum").hexdigest()
-
         with patch("ainews_cli.update.engine.github.download_file") as mock_dl:
-            def fake_download(url, dest, desc):
-                import shutil
-                shutil.copy(str(fake), str(dest))
-            mock_dl.side_effect = fake_download
-
-            result = _download_artifact(plan, op, resolved_paths, lambda p, m: None)
-
-        assert op.artifact_sha256 == expected_sha
-        assert result.exists()
+            with pytest.raises(RuntimeError, match="checksum"):
+                _download_artifact(plan, op, resolved_paths, lambda p, m: None)
+            mock_dl.assert_not_called()
 
     def test_checksum_mismatch_raises(self, resolved_paths: Any, tmp_path: Path) -> None:
         from ainews_cli.update.engine import _download_artifact

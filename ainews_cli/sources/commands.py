@@ -6,7 +6,7 @@ from typing import Any, Optional
 import typer
 
 from ainews_cli import exit_codes
-from ainews_cli.context import CLIContext
+from ainews_cli.context import CLIContext, resolve_json_mode
 from ainews_cli.output import OutputFormatter
 from ainews_cli.sources.registry import get_source_adapter, list_source_adapters
 
@@ -84,10 +84,11 @@ def register_commands(  # noqa: C901
         json_output: bool = typer.Option(False, "--json", "-j", help="Output in JSON format"),
     ) -> None:
         """Show configured sources."""
+        json_mode = resolve_json_mode(ctx, out, json_output, propagate=True)
         config = ctx.ensure_loaded()
         sources = _load_sources_list(config)
 
-        if ctx.json_output:
+        if json_mode:
             items = []
             for src in sources:
                 items.append({
@@ -367,6 +368,7 @@ def register_commands(  # noqa: C901
         json_output: bool = typer.Option(False, "--json", "-j", help="Output in JSON format"),
     ) -> None:
         """Test source connectivity and configuration."""
+        json_mode = resolve_json_mode(ctx, out, json_output, propagate=True)
         config = ctx.ensure_loaded()
         sources = _load_sources_list(config)
 
@@ -413,7 +415,7 @@ def register_commands(  # noqa: C901
                     "message": str(e),
                 })
 
-        if ctx.json_output:
+        if json_mode:
             out.json_data({"results": results})
         else:
             for r in results:
@@ -427,7 +429,11 @@ def register_commands(  # noqa: C901
     def sources_import_opml(
         file_path: str = typer.Argument(help="Path to OPML file"),
         conflict: str = typer.Option("skip", "--conflict", help="Conflict strategy: skip, merge, replace, rename"),
-        dry_run: bool = typer.Option(True, "--no-dry-run", help="Actually apply changes (default is dry-run)"),
+        dry_run: bool = typer.Option(
+            True,
+            "--dry-run/--no-dry-run",
+            help="Preview changes (default) or apply them",
+        ),
     ) -> None:
         """Import sources from an OPML file."""
         from pathlib import Path
@@ -436,11 +442,32 @@ def register_commands(  # noqa: C901
         if not opml_path.exists():
             out.error(f"File not found: {file_path}", exit_codes.NOT_FOUND)
 
+        config = ctx.ensure_loaded()
+        sources = _load_sources_list(config)
+
         try:
             from ainews_cli.sources.opml import import_opml
-            result = import_opml(str(opml_path), conflict_strategy=conflict, dry_run=dry_run)
+            result = import_opml(
+                str(opml_path),
+                conflict_strategy=conflict,
+                dry_run=dry_run,
+                existing_sources=sources,
+            )
         except Exception as e:  # noqa: BLE001
             out.error(f"Import failed: {e}", exit_codes.GENERAL_ERROR)
+
+        if not dry_run and result.success and result.imported:
+            for item in result.imported:
+                source_id = item["id"]
+                sources.append({
+                    "id": source_id,
+                    "name": item.get("name") or source_id,
+                    "type": item.get("type") or "rss",
+                    "enabled": True,
+                    "schedule_minutes": 30,
+                    "config": {"feed_url": item["url"]},
+                })
+            _commit_sources(config, sources)
 
         if ctx.json_output:
             out.json_data({
@@ -474,7 +501,11 @@ def register_commands(  # noqa: C901
     @main_app.command("sources-export-opml")
     def sources_export_opml(
         file_path: Optional[str] = typer.Option(None, "--output", "-o", help="Output file path (stdout if omitted)"),
-        enabled_only: bool = typer.Option(True, "--all", help="Export all sources (not just enabled)"),
+        enabled_only: bool = typer.Option(
+            True,
+            "--enabled-only/--all",
+            help="Export only enabled sources (default) or all sources",
+        ),
     ) -> None:
         """Export sources to an OPML file."""
         from pathlib import Path
@@ -489,7 +520,7 @@ def register_commands(  # noqa: C901
 
         try:
             from ainews_cli.sources.opml import export_opml
-            opml_content = export_opml(to_export)
+            opml_content = export_opml(to_export, include_disabled=not enabled_only)
         except Exception as e:  # noqa: BLE001
             out.error(f"Export failed: {e}", exit_codes.GENERAL_ERROR)
 

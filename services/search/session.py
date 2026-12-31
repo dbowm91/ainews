@@ -1,11 +1,12 @@
 import os
 import threading
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urlparse
 
 import requests
 from requests.adapters import HTTPAdapter
 
-from services.url import UnsafeURLError, validate_url_safe
+from services.url import UnsafeURLError, _resolve_and_check, validate_url_safe
+from utils.pinned_http import PinnedSSRFSessionMixin
 
 SEARCH_POOL_MAXSIZE = int(os.environ.get("SEARCH_POOL_MAXSIZE", "10"))
 _SEARCH_POOL_CONNECTIONS = int(os.environ.get("SEARCH_POOL_CONNECTIONS", "5"))
@@ -51,63 +52,20 @@ class SSRFSafeRedirectHandler:
         return None
 
 
-class SSRFSafeSession(requests.Session):
-    """requests.Session subclass that validates redirect targets against SSRF rules.
+class SSRFSafeSession(PinnedSSRFSessionMixin, requests.Session):
+    """Session that validates and pins every request and redirect hop."""
 
-    Overrides ``send()`` to intercept redirect responses, validate the target
-    URL via :func:`validate_url_safe`, and only then follow the redirect.
-    """
+    max_redirects = SSRF_MAX_REDIRECTS
 
-    def send(self, request: requests.Request, **kwargs):
-        stream = kwargs.get("stream", False)
-        timeout = kwargs.get("timeout")
-        verify = kwargs.get("verify", True)
-        cert = kwargs.get("cert")
-        proxies = kwargs.get("proxies", {})
-        allow_redirects = kwargs.pop("allow_redirects", True)
-
-        if not allow_redirects:
-            return super().send(request, stream=stream, timeout=timeout, verify=verify, cert=cert, proxies=proxies, allow_redirects=False)
-
-        resp = super().send(request, stream=stream, timeout=timeout, verify=verify, cert=cert, proxies=proxies, allow_redirects=False)
-
-        redirect_count = 0
-        while resp.is_redirect:
-            redirect_count += 1
-            if redirect_count > SSRF_MAX_REDIRECTS:
-                raise requests.exceptions.TooManyRedirects(f"Exceeded {SSRF_MAX_REDIRECTS} redirects")
-
-            location = resp.headers.get("Location")
-            if not location:
-                break
-
-            redirect_url = urljoin(request.url, location)
-            validate_url_safe(redirect_url)
-
-            method = request.method
-            if resp.status_code in (301, 302, 303) and method not in ("HEAD", "OPTIONS"):
-                method = "GET"
-
-            headers = dict(request.headers)
-            if resp.status_code in (301, 302, 303):
-                headers.pop("Content-Length", None)
-                headers.pop("Content-Type", None)
-            try:
-                parsed_orig = urlparse(request.url)
-                parsed_new = urlparse(redirect_url)
-                if parsed_orig.netloc != parsed_new.netloc:
-                    headers.pop("Authorization", None)
-            except ValueError:
-                pass
-
-            prepared = requests.Request(method=method, url=redirect_url, headers=headers).prepare()
-            prepared.prepare_cookies(resp.cookies)
-
-            resp.close()
-            resp = super().send(prepared, stream=stream, timeout=timeout, verify=verify, cert=cert, proxies=proxies, allow_redirects=False)
-            request = prepared
-
-        return resp
+    def _resolve_pinned_ip(self, url: str, allow_private: bool) -> str:
+        validate_url_safe(url, allow_private=allow_private)
+        hostname = urlparse(url).hostname
+        if not hostname:
+            raise UnsafeURLError("URL has no hostname")
+        ips = _resolve_and_check(hostname, allow_private=allow_private)
+        if not ips:
+            raise UnsafeURLError(f"No addresses resolved for {hostname}")
+        return ips[0]
 
 
 def get_session() -> requests.Session:

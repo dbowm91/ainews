@@ -356,3 +356,135 @@ class TestWebhooks:
                 trigger_event("article.published", {"article_id": 7})
 
             assert "https://example.com/healthy" in called_urls
+
+
+class TestWebhookSecretFormats:
+    @pytest.fixture
+    def webhook_key(self, monkeypatch):
+        import base64
+
+        from services import webhooks as webhook_service
+
+        key = base64.urlsafe_b64encode(b"0" * 32).decode()
+        monkeypatch.setenv("WEBHOOK_SECRET_KEY", key)
+        monkeypatch.setattr(webhook_service, "_ENCRYPTION_KEY", None)
+        return key
+
+    def test_created_secret_round_trips(self, app, webhook_key):
+        from services.webhooks import create_webhook_secret, decrypt_webhook_secret
+
+        plaintext, stored = create_webhook_secret()
+        assert stored.startswith("v2:enc:")
+        assert decrypt_webhook_secret(stored) == plaintext
+
+    def test_legacy_double_prefixed_secret_decrypts(self, app, webhook_key):
+        from services.webhooks import _encrypt_secret, decrypt_webhook_secret
+
+        legacy = f"enc:{_encrypt_secret('legacy-secret')}"
+        assert legacy.startswith("enc:v2:enc:")
+        assert decrypt_webhook_secret(legacy) == "legacy-secret"
+
+    def test_trigger_event_delivers_legacy_secret(self, app, webhook_key):
+        from extensions import db
+        from models import Webhook
+        from services.webhooks import _encrypt_secret, trigger_event
+
+        with app.app_context():
+            db.session.add(Webhook(
+                name="Legacy",
+                url="https://example.com/legacy",
+                secret=f"enc:{_encrypt_secret('legacy-secret')}",
+                events=["article.published"],
+                active=True,
+            ))
+            db.session.commit()
+            delivered = {}
+
+            def _delay(**kwargs):
+                delivered.update(kwargs)
+
+            with patch("tasks.webhook.dispatch_webhook_task.delay", side_effect=_delay):
+                trigger_event("article.published", {"article_id": 9})
+        assert delivered["secret"] == "legacy-secret"
+
+
+class _FakeBreaker:
+    def __init__(self, allow: bool = True):
+        self.allow = allow
+        self.successes = 0
+        self.failures = 0
+        self.state = MagicMock(value="open")
+
+    def can_execute(self):
+        return self.allow
+
+    def record_success(self):
+        self.successes += 1
+
+    def record_failure(self):
+        self.failures += 1
+
+
+class TestWebhookCircuitBreaker:
+    def _dispatch(self, app, breaker, status_code=200):
+        from extensions import db
+        from models import Webhook
+        from services.webhooks import dispatch_webhook
+
+        with app.app_context():
+            webhook = Webhook(
+                name="Breaker",
+                url="https://example.com/webhook",
+                secret="secret",
+                events=["article.published"],
+                active=True,
+            )
+            db.session.add(webhook)
+            db.session.commit()
+            webhook_id = webhook.id
+            mock_post = MagicMock()
+            mock_post.return_value = MagicMock(status_code=status_code, text="body")
+            with (
+                patch("services.webhooks.get_breaker", return_value=breaker),
+                patch("services.url.validate_url_safe", return_value=None),
+                patch("requests.post", mock_post),
+                patch("time.sleep"),
+            ):
+                result = dispatch_webhook(
+                    webhook_id=webhook_id,
+                    name="Breaker",
+                    url="https://example.com/webhook",
+                    secret="secret",
+                    event_type="article.published",
+                    event_data={},
+                )
+            return result, mock_post
+
+    def test_successful_delivery_records_success(self, app):
+        breaker = _FakeBreaker()
+        (success, _), _mock_post = self._dispatch(app, breaker)
+        assert success is True
+        assert breaker.successes == 1
+        assert breaker.failures == 0
+
+    def test_server_error_records_failure(self, app):
+        breaker = _FakeBreaker()
+        (success, _), _mock_post = self._dispatch(app, breaker, status_code=500)
+        assert success is False
+        assert breaker.failures == 1
+        assert breaker.successes == 0
+
+    def test_open_circuit_fails_fast_without_raising(self, app):
+        breaker = _FakeBreaker(allow=False)
+        (success, error), mock_post = self._dispatch(app, breaker)
+        assert success is False
+        assert "Circuit" in error
+        mock_post.assert_not_called()
+
+
+def test_task_limits_exceed_worst_case_retry_budget():
+    from services.webhooks import WEBHOOK_RETRY_BUDGET_SECONDS
+    from tasks.webhook import dispatch_webhook_task
+
+    assert dispatch_webhook_task.soft_time_limit > WEBHOOK_RETRY_BUDGET_SECONDS
+    assert dispatch_webhook_task.time_limit >= dispatch_webhook_task.soft_time_limit

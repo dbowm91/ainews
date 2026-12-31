@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import sys
 from typing import Any, Optional
 
 import typer
 
 from ainews_cli import exit_codes
-from ainews_cli.context import CLIContext
+from ainews_cli.context import CLIContext, resolve_json_mode
 from ainews_cli.output import OutputFormatter
 
 _ROLES = ("selector", "researcher", "writer", "editor")
@@ -40,12 +41,13 @@ def register_commands(  # noqa: C901
         json_output: bool = typer.Option(False, "--json", "-j", help="Output in JSON format"),
     ) -> None:
         """Show current pipeline role assignments."""
+        json_mode = resolve_json_mode(ctx, out, json_output, propagate=True)
         config = ctx.ensure_loaded()
         pipeline = config.pipeline.get("pipeline", {})
         if not isinstance(pipeline, dict):
             pipeline = {}
 
-        if ctx.json_output:
+        if json_mode:
             items = []
             for role in _ROLES:
                 role_config = pipeline.get(role, {})
@@ -85,6 +87,7 @@ def register_commands(  # noqa: C901
         json_output: bool = typer.Option(False, "--json", "-j", help="Output in JSON format"),
     ) -> None:
         """Validate pipeline configuration."""
+        json_mode = resolve_json_mode(ctx, out, json_output, propagate=True)
         config = ctx.ensure_loaded()
         pipeline = config.pipeline.get("pipeline", {})
         if not isinstance(pipeline, dict):
@@ -117,12 +120,14 @@ def register_commands(  # noqa: C901
 
         valid = len(errors) == 0
 
-        if ctx.json_output:
+        if json_mode:
             out.json_data({
                 "valid": valid,
                 "errors": errors,
                 "warnings": warnings,
             })
+            if not valid:
+                sys.exit(exit_codes.VALIDATION_ERROR)
         else:
             if errors:
                 for e in errors:

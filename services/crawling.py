@@ -66,15 +66,9 @@ def should_skip_source(source: Source, schedule_minutes: int) -> bool:
 
 
 def get_existing_external_ids(source: Source) -> set[str]:
-    """Return external IDs already ingested for the source in the last 30 days."""
-    from datetime import datetime, timedelta, timezone
-
-    cutoff = datetime.now(timezone.utc) - timedelta(days=30)
+    """Return every external ID already ingested for the source."""
     existing = (
-        Article.query.filter(
-            Article.source_id == source.id,
-            Article.created_at >= cutoff,
-        )
+        Article.query.filter(Article.source_id == source.id)
         .with_entities(Article.external_id)
         .all()
     )

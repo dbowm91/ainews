@@ -63,6 +63,11 @@ def set_cache_scope(scope: str) -> None:
         _cache_scope = scope
 
 
+def current_cache_scope() -> str:
+    """Return the cache namespace scope for the running application."""
+    return _current_scope()
+
+
 def _current_scope() -> str:
     """Return the active cache scope, falling back to the running app."""
     if _cache_scope:
@@ -199,9 +204,12 @@ class ResponseCache:
                         return cached
                     value = loader_fn()
                     self.set(key, value, ttl)
-                    self._redis.publish(done_channel, "1")
                     return value
                 finally:
+                    try:
+                        self._redis.publish(done_channel, "1")
+                    except redis.exceptions.RedisError:
+                        pass
                     try:
                         self._redis.delete(lock_key)
                     except redis.exceptions.RedisError:
@@ -217,6 +225,8 @@ class ResponseCache:
                     while True:
                         remaining = deadline - time.monotonic()
                         if remaining <= 0:
+                            break
+                        if not self._redis.exists(lock_key):
                             break
                         message = pubsub.get_message(timeout=min(remaining, 1.0))
                         if message and message.get("type") == "message":

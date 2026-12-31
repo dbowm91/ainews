@@ -237,14 +237,17 @@ def _process_outline(
 def export_opml(
     sources: list[dict[str, Any]],
     title: str = "AI News Sources",
+    include_disabled: bool = False,
 ) -> str:
     """Export sources to an OPML string.
 
     Only exports RSS sources with xmlUrl. Never includes API keys or secrets.
+    Disabled sources are excluded unless *include_disabled* is true.
 
     Args:
         sources: List of source dicts from sources.yaml.
         title: OPML document title.
+        include_disabled: Include sources whose ``enabled`` flag is false.
 
     Returns:
         OPML XML string.
@@ -256,7 +259,12 @@ def export_opml(
         "  <body>",
     ]
 
-    rss_sources = [s for s in sources if s.get("type") == "rss" and s.get("enabled", True)]
+    rss_sources = [
+        s
+        for s in sources
+        if s.get("type") == "rss"
+        and (include_disabled or s.get("enabled", True))
+    ]
 
     # Sort deterministically by ID
     rss_sources.sort(key=lambda s: s.get("id", ""))

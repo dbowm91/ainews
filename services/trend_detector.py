@@ -70,11 +70,15 @@ _COMPILED_PATTERNS: dict[str, list[re.Pattern]] = {
 _COMPILED_CACHE: dict[str, list[re.Pattern]] = {}
 
 
+def _topics_path() -> Path:
+    return Path(__file__).parent.parent / "topics.yaml"
+
+
 def _load_patterns_from_file() -> dict[str, list[str]]:
     try:
         import yaml
 
-        topics_path = Path(__file__).parent.parent / "topics.yaml"
+        topics_path = _topics_path()
         if topics_path.exists():
             raw = yaml.safe_load(topics_path.read_text()) or {}
             topic_keys = list((raw.get("topics") or {}).keys())
@@ -91,10 +95,11 @@ def _load_patterns_from_file() -> dict[str, list[str]]:
 
 def _load_patterns() -> dict[str, list[str]]:
     try:
+        from schemas.common import config_cache_key
         from services.config_cache import get_config_cache
 
         result: dict[str, list[str]] = get_config_cache().get(
-            key="trend_patterns",
+            key=config_cache_key("trend_patterns", _topics_path()),
             loader_fn=_load_patterns_from_file,
             ttl=300,
         )

@@ -40,13 +40,15 @@ def _extract_primary_url(source: dict) -> str | None:
     """Extract the primary URL from a source config entry."""
     src_type = source.get("type", "")
     config = source.get("config", {})
+    if not isinstance(config, dict):
+        config = {}
     if src_type == "rss":
-        return config.get("feed_url")
+        return config.get("feed_url") or source.get("url")
     elif src_type == "api":
-        return config.get("list_url")
+        return config.get("list_url") or source.get("url")
     elif src_type == "web":
-        return config.get("listing_url")
-    return None
+        return config.get("listing_url") or source.get("url")
+    return source.get("url")
 
 
 def probe_source(url: str, source_type: str) -> dict[str, Any]:
@@ -190,7 +192,14 @@ def _check_source_connectivity(paths: ResolvedPaths, checks: list[CheckResult]) 
             ))
             return
 
-        source_list = sources.get("sources", []) if isinstance(sources, dict) else []
+        if isinstance(sources, dict):
+            source_list = sources.get("sources", [])
+            if not isinstance(source_list, list):
+                source_list = []
+        elif isinstance(sources, list):
+            source_list = sources
+        else:
+            source_list = []
         if not source_list:
             checks.append(check_skip(
                 "source_connectivity",

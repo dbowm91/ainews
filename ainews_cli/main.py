@@ -6,7 +6,7 @@ from typing import Any, Optional
 import typer
 
 from ainews_cli import exit_codes
-from ainews_cli.context import CLIContext, format_provenance
+from ainews_cli.context import CLIContext, format_provenance, resolve_json_mode
 from ainews_cli.output import OutputFormatter
 
 app = typer.Typer(
@@ -33,7 +33,12 @@ def _parse_value(value: str, fld: Any) -> Any:
     if fld.field_type.value == "float":
         return float(value)
     if fld.field_type.value == "bool":
-        return value.lower() in ("true", "1", "yes", "on")
+        lowered = value.strip().lower()
+        if lowered in ("true", "1", "yes", "on"):
+            return True
+        if lowered in ("false", "0", "no", "off"):
+            return False
+        raise ValueError(f"Invalid boolean value: {value!r} (expected true/false)")
     if fld.field_type.value == "list":
         return [v.strip() for v in value.split(",") if v.strip()]
     return value
@@ -80,13 +85,14 @@ def _remove_env_key(env_path: Any, env_key: str) -> bytes:
 
 
 def _get_yaml_target(config: Any, fld: Any) -> tuple[Any, dict[str, Any]]:
+    from ainews_cli.providers.serialization import providers_file_data
     from ainews_config.fields import ConfigFile
 
     if fld is None:
-        return config.paths.providers_file.path, config.providers
+        return config.paths.providers_file.path, providers_file_data(config.providers)
 
     if fld.destination == ConfigFile.PROVIDERS:
-        return config.paths.providers_file.path, config.providers
+        return config.paths.providers_file.path, providers_file_data(config.providers)
     elif fld.destination == ConfigFile.PIPELINE:
         return config.paths.pipeline_file.path, config.pipeline
     elif fld.destination == ConfigFile.SOURCES:
@@ -145,18 +151,23 @@ def _load_baseline_from_rollback(config: Any, transaction_id: str) -> dict[str, 
             data_dir=_rp(tmp_dir),
             state_dir=_rp(tmp_dir),
             backup_dir=_rp(tmp_dir),
-            env_file=_rp(config.paths.env_file.path),
-            providers_file=_rp(config.paths.providers_file.path),
-            pipeline_file=_rp(config.paths.pipeline_file.path),
-            sources_file=_rp(config.paths.sources_file.path),
-            topics_file=_rp(config.paths.topics_file.path),
+            env_file=_rp(tmp_dir / config.paths.env_file.path.name),
+            providers_file=_rp(tmp_dir / config.paths.providers_file.path.name),
+            pipeline_file=_rp(tmp_dir / config.paths.pipeline_file.path.name),
+            sources_file=_rp(tmp_dir / config.paths.sources_file.path.name),
+            topics_file=_rp(tmp_dir / config.paths.topics_file.path.name),
             database_file=_rp(tmp_dir / "dummy.db"),
             install_metadata_file=_rp(tmp_dir / "dummy.json"),
             transaction_lock=_rp(tmp_dir / "lock"),
             transaction_staging=_rp(tmp_dir / "staging"),
         )
 
-        restore_rollback(config.paths.backup_dir.path, transaction_id, baseline_paths)
+        restore_rollback(
+            config.paths.backup_dir.path,
+            transaction_id,
+            baseline_paths,
+            target_dir=tmp_dir,
+        )
         baseline_config = load_all_configs(baseline_paths)
 
         from ainews_config import FIELD_REGISTRY, get_effective_value
@@ -181,8 +192,16 @@ def main(
     _ctx.quiet = quiet
     _ctx.json_output = json_output
     _ctx.no_color = no_color
-    global _out
-    _out = OutputFormatter(json_mode=json_output, no_color=no_color)
+    _out.configure(json_mode=json_output, no_color=no_color)
+
+    from ainews_cli.lifecycle import commands as lifecycle_commands
+    from ainews_cli.service import commands as service_commands
+    from ainews_cli.service import logrotate_commands
+
+    for module in (lifecycle_commands, service_commands, logrotate_commands):
+        module._ctx.json_output = json_output
+        module._ctx.no_color = no_color
+        module._out.configure(json_mode=json_output, no_color=no_color)
 
 
 @app.command()
@@ -459,8 +478,12 @@ def config_set(
             else:
                 target_file, target_data = _get_yaml_target(config, fld)
                 txn.modify_file(target_file, _serialize_yaml(target_data))
-    except (OSError, TransactionError) as e:
-        _out.error(f"Transaction failed: {e}", exit_codes.LOCK_ERROR)
+    except TransactionError as e:
+        _out.error(f"Transaction failed: {e}", exit_codes.transaction_error_code(e.code))
+    except ValueError as e:
+        _out.error(f"Invalid configuration: {e}", exit_codes.CONFIG_ERROR)
+    except OSError as e:
+        _out.error(f"Transaction failed: {e}", exit_codes.IO_ERROR)
 
     _out.success(f"Set {key} = {parsed}")
 
@@ -500,8 +523,12 @@ def config_set_secret(
             else:
                 target_file, target_data = _get_yaml_target(config, fld)
                 txn.modify_file(target_file, _serialize_yaml(target_data))
-    except (OSError, TransactionError) as e:
-        _out.error(f"Transaction failed: {e}", exit_codes.LOCK_ERROR)
+    except TransactionError as e:
+        _out.error(f"Transaction failed: {e}", exit_codes.transaction_error_code(e.code))
+    except ValueError as e:
+        _out.error(f"Invalid configuration: {e}", exit_codes.CONFIG_ERROR)
+    except OSError as e:
+        _out.error(f"Transaction failed: {e}", exit_codes.IO_ERROR)
 
     _out.success(f"Set {key}")
 
@@ -533,8 +560,12 @@ def config_unset(
             else:
                 target_file, target_data = _get_yaml_target(config, fld)
                 txn.modify_file(target_file, _serialize_yaml(target_data))
-    except (OSError, TransactionError) as e:
-        _out.error(f"Transaction failed: {e}", exit_codes.LOCK_ERROR)
+    except TransactionError as e:
+        _out.error(f"Transaction failed: {e}", exit_codes.transaction_error_code(e.code))
+    except ValueError as e:
+        _out.error(f"Invalid configuration: {e}", exit_codes.CONFIG_ERROR)
+    except OSError as e:
+        _out.error(f"Transaction failed: {e}", exit_codes.IO_ERROR)
 
     _out.success(f"Unset {key}")
 
@@ -744,6 +775,7 @@ def onboard(
     """Interactive first-run onboarding or reconfiguration."""
     from ainews_cli.onboard import OnboardingService
 
+    resolve_json_mode(_ctx, _out, json_output, propagate=True)
     service = OnboardingService()
 
     if reset:

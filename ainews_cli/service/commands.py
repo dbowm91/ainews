@@ -16,7 +16,7 @@ from typing import Any, Optional
 import typer
 
 from ainews_cli import exit_codes
-from ainews_cli.context import CLIContext
+from ainews_cli.context import CLIContext, resolve_json_mode
 from ainews_cli.output import OutputFormatter
 
 app = typer.Typer(help="Service management commands", no_args_is_help=True)
@@ -327,8 +327,14 @@ def _lifecycle_command_kwargs(handler: Any, *, json_output: bool) -> dict[str, A
     return kwargs
 
 
-def _try_lifecycle_fallback(operation: str, service: str | None = None) -> bool:
+def _try_lifecycle_fallback(
+    operation: str,
+    service: str | None = None,
+    json_output: bool | None = None,
+) -> bool:
     """Fall back to the lifecycle driver; return True when it handled the action."""
+    if json_output is None:
+        json_output = bool(_ctx.json_output)
     try:
         from ainews_cli.lifecycle.commands import restart, start, status, stop
 
@@ -343,7 +349,7 @@ def _try_lifecycle_fallback(operation: str, service: str | None = None) -> bool:
             return False
 
         _out.info(f"Falling back to lifecycle driver for {operation}...")
-        handler(**_lifecycle_command_kwargs(handler, json_output=bool(_ctx.json_output)))
+        handler(**_lifecycle_command_kwargs(handler, json_output=json_output))
         return True
     except (ImportError, RuntimeError, OSError, ValueError) as e:
         _out.warning(f"Lifecycle driver not available: {e}")
@@ -452,9 +458,7 @@ def render(
     json_output: bool = typer.Option(False, "--json", help="Output in JSON format"),
 ) -> None:
     """Render service unit files to a staging directory."""
-    _ctx.json_output = json_output
-    global _out
-    _out = OutputFormatter(json_mode=json_output)
+    json_mode = resolve_json_mode(_ctx, _out, json_output)
 
     if not systemd:
         _out.error(
@@ -481,7 +485,7 @@ def render(
             }
         )
 
-    if json_output:
+    if json_mode:
         _out.json_data({"success": True, "rendered": rendered, "output_dir": str(out_path)})
     else:
         _out.success(f"Rendered {len(rendered)} unit file(s) to {out_path}")
@@ -500,9 +504,7 @@ def install(
     json_output: bool = typer.Option(False, "--json", help="Output in JSON format"),
 ) -> None:
     """Install service unit files to systemd."""
-    _ctx.json_output = json_output
-    global _out
-    _out = OutputFormatter(json_mode=json_output)
+    json_mode = resolve_json_mode(_ctx, _out, json_output)
 
     if not systemd:
         _out.error(
@@ -532,7 +534,7 @@ def install(
             _out.error(f"Validation failed: {f['message']}", exit_codes.VALIDATION_ERROR)
         return
 
-    if not force and not json_output:
+    if not force and not json_mode:
         _show_diff_and_impact(specs, scope)
         _out.info(f"\n{len(warnings)} warning(s) found")
         if not typer.confirm("Proceed with installation?"):
@@ -550,7 +552,7 @@ def install(
         if not healthy:
             _out.warning("Some services did not start correctly. Check logs with: ainews logs")
 
-    if json_output:
+    if json_mode:
         _out.json_data(
             {
                 "success": True,
@@ -580,9 +582,7 @@ def validate(
     json_output: bool = typer.Option(False, "--json", help="Output in JSON format"),
 ) -> None:
     """Validate service unit specifications."""
-    _ctx.json_output = json_output
-    global _out
-    _out = OutputFormatter(json_mode=json_output)
+    json_mode = resolve_json_mode(_ctx, _out, json_output)
 
     if not systemd:
         _out.error(
@@ -644,7 +644,7 @@ def validate(
     warnings = [c for c in all_checks if c["status"] == "WARN"]
     skipped = [c for c in all_checks if c["status"] == "SKIP"]
 
-    if json_output:
+    if json_mode:
         _out.json_data(
             {
                 "success": len(failures) == 0,
@@ -684,9 +684,7 @@ def status(
     json_output: bool = typer.Option(False, "--json", help="Output in JSON format"),
 ) -> None:
     """Show service manager status."""
-    _ctx.json_output = json_output
-    global _out
-    _out = OutputFormatter(json_mode=json_output)
+    json_mode = resolve_json_mode(_ctx, _out, json_output)
 
     from ainews_cli.service.state import load_installed_units
 
@@ -694,17 +692,17 @@ def status(
     units = load_installed_units(config.paths.config_dir.path)
 
     if not units:
-        if _try_lifecycle_fallback("status"):
+        if _try_lifecycle_fallback("status", json_output=json_mode):
             return
 
-        if json_output:
+        if json_mode:
             _out.json_data({"schema_version": 1, "success": True, "units": [], "message": "No installed units found"})
         else:
             _out.info("No installed service units found. Use 'ainews service install --systemd' to install.")
         return
 
     if not _check_systemctl():
-        if _try_lifecycle_fallback("status"):
+        if _try_lifecycle_fallback("status", json_output=json_mode):
             return
 
         _out.error(
@@ -733,7 +731,7 @@ def status(
             }
         )
 
-    if json_output:
+    if json_mode:
         _out.json_data({"schema_version": 1, "success": True, "units": service_statuses, "scope": scope})
     else:
         headers = ["Service", "Active State", "Sub State", "Installed At"]
@@ -748,9 +746,7 @@ def restart(
     json_output: bool = typer.Option(False, "--json", help="Output in JSON format"),
 ) -> None:
     """Restart services via service manager."""
-    _ctx.json_output = json_output
-    global _out
-    _out = OutputFormatter(json_mode=json_output)
+    json_mode = resolve_json_mode(_ctx, _out, json_output)
 
     from ainews_cli.service.state import load_installed_units
 
@@ -758,7 +754,7 @@ def restart(
     units = load_installed_units(config.paths.config_dir.path)
 
     if not units:
-        if _try_lifecycle_fallback("restart"):
+        if _try_lifecycle_fallback("restart", json_output=json_mode):
             return
 
         _out.error(
@@ -767,7 +763,7 @@ def restart(
         )
 
     if not _check_systemctl():
-        if _try_lifecycle_fallback("restart"):
+        if _try_lifecycle_fallback("restart", json_output=json_mode):
             return
 
         _out.error("systemctl not found.", exit_codes.NOT_FOUND)
@@ -788,7 +784,7 @@ def restart(
         else:
             failed.append(f"{unit.unit_name}: {result.stderr.strip()}")
 
-    if json_output:
+    if json_mode:
         _out.json_data({"success": len(failed) == 0, "restarted": restarted, "failed": failed})
     else:
         for name in restarted:
@@ -808,9 +804,7 @@ def remove(
     json_output: bool = typer.Option(False, "--json", help="Output in JSON format"),
 ) -> None:
     """Remove installed service unit files."""
-    _ctx.json_output = json_output
-    global _out
-    _out = OutputFormatter(json_mode=json_output)
+    json_mode = resolve_json_mode(_ctx, _out, json_output)
 
     from ainews_cli.service.state import (
         content_hash,
@@ -859,7 +853,7 @@ def remove(
 
     _run_systemctl("daemon-reload", scope=scope, check=False)
 
-    if json_output:
+    if json_mode:
         _out.json_data({"success": True, "removed": removed, "modified_warned": modified})
     else:
         for name in removed:

@@ -55,27 +55,43 @@ def _request_variant() -> str:
     return "fragment" if request.headers.get("HX-Request") else "page"
 
 
+def _topics_config_path():
+    from schemas.common import BASE_DIR
+
+    return BASE_DIR / "topics.yaml"
+
+
 def _get_categories() -> list[str]:
+    from schemas.common import config_cache_key
     from schemas.topic import load_topics
 
+    topics_path = _topics_config_path()
     result: list[str] = get_config_cache().get(
-        "categories", lambda: list(load_topics().topics.keys()), ttl=300,
+        config_cache_key("categories", topics_path),
+        lambda: list(load_topics(topics_path).topics.keys()),
+        ttl=300,
     )
     return result
 
 
 def _get_topic_icons() -> dict[str, str]:
+    from schemas.common import config_cache_key
+
+    topics_path = _topics_config_path()
+
     def _load() -> dict[str, str]:
         try:
             from schemas.topic import load_topics
 
-            topics = load_topics().topics
+            topics = load_topics(topics_path).topics
             return {k: v.icon for k, v in topics.items() if v.icon}
         except Exception:
             logger.exception("Failed to load topic icons")
             return {}
 
-    result: dict[str, str] = get_config_cache().get("topic_icons", _load, ttl=300)
+    result: dict[str, str] = get_config_cache().get(
+        config_cache_key("topic_icons", topics_path), _load, ttl=300,
+    )
     return result
 
 
@@ -107,7 +123,11 @@ def _get_tag_cloud() -> list[dict]:
             for r in results
         ]
 
-    result: list[dict] = get_config_cache().get("tag_cloud", _load, ttl=600)
+    from services.cache import current_cache_scope
+
+    result: list[dict] = get_config_cache().get(
+        f"tag_cloud:{current_cache_scope()}", _load, ttl=600,
+    )
     return result
 
 
@@ -156,7 +176,11 @@ def _get_share_configs() -> list[dict]:
             for c in configs
         ]
 
-    result: list[dict] = get_config_cache().get("share_configs", _load, ttl=300)
+    from services.cache import current_cache_scope
+
+    result: list[dict] = get_config_cache().get(
+        f"share_configs:{current_cache_scope()}", _load, ttl=300,
+    )
     return result
 
 

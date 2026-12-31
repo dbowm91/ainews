@@ -81,6 +81,7 @@ class UpdateCheckResult:
     artifact_url: str | None
     artifact_size: int | None
     min_supported_version: str
+    resolved: str = ""
 
 
 @dataclass(frozen=True)

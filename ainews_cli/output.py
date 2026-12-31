@@ -13,6 +13,12 @@ class OutputFormatter:
         self.no_color = no_color
         self._pending_json: dict[str, Any] = {}
 
+    def configure(self, json_mode: bool = False, no_color: bool = False) -> None:
+        """Reset formatter state for a new CLI invocation."""
+        self.json_mode = json_mode
+        self.no_color = no_color
+        self._pending_json.clear()
+
     def success(self, message: str) -> None:
         if self.json_mode:
             self._pending_json["status"] = "success"

@@ -6,7 +6,7 @@ from typing import Any, Optional
 import typer
 
 from ainews_cli import exit_codes
-from ainews_cli.context import CLIContext
+from ainews_cli.context import CLIContext, resolve_json_mode
 from ainews_cli.output import OutputFormatter
 
 
@@ -114,14 +114,6 @@ def _add_topic(
         "color": color,
         "query": query or "",
     }
-    if ctx.json_output:
-        out.json_data({"dry_run": True, "topic_id": topic_id, **entry})
-    else:
-        out.info(f"Would create topic '{topic_id}':")
-        out.info(f"  Name: {name}")
-        out.info(f"  Description: {description or '(none)'}")
-        out.info(f"  Color: {color}")
-        out.info(f"  Query: {query or '(none)'}")
     topics_data[topic_id] = entry
     _commit_topics(config, topics_data)
     if ctx.json_output:
@@ -192,6 +184,7 @@ def register_commands(
         json_output: bool = typer.Option(False, "--json", "-j", help="Output in JSON format"),
     ) -> None:
         """Show configured topics."""
+        resolve_json_mode(ctx, out, json_output, propagate=True)
         _list_topics(ctx, out)
 
     @main_app.command("topics-show")

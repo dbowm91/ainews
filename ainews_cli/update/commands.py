@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import sys
 from typing import Optional
 
 import typer
 
 from ainews_cli import exit_codes
-from ainews_cli.context import CLIContext
+from ainews_cli.context import CLIContext, resolve_json_mode
 from ainews_cli.output import OutputFormatter
 
 
@@ -37,6 +38,7 @@ def register_commands(  # noqa: C901
         """Check for available updates (non-mutating)."""
         from ainews_cli.update.engine import check_for_update
 
+        json_mode = resolve_json_mode(ctx, out, json_output, propagate=True)
         config = ctx.ensure_loaded()
 
         try:
@@ -45,7 +47,7 @@ def register_commands(  # noqa: C901
             out.error(f"Update check failed: {e}", exit_codes.IO_ERROR)
             return
 
-        if json_output:
+        if json_mode:
             out.json_data({
                 "current_version": result.current_version,
                 "latest_version": result.latest_version,
@@ -107,6 +109,7 @@ def register_commands(  # noqa: C901
         """Show detailed update plan (non-mutating)."""
         from ainews_cli.update.engine import check_for_update, plan_update
 
+        json_mode = resolve_json_mode(ctx, out, json_output, propagate=True)
         config = ctx.ensure_loaded()
 
         try:
@@ -117,7 +120,7 @@ def register_commands(  # noqa: C901
 
         update_plan_result = plan_update(check_result, config.paths)
 
-        if json_output:
+        if json_mode:
             out.json_data({
                 "current_version": check_result.current_version,
                 "latest_version": check_result.latest_version,
@@ -221,11 +224,12 @@ def register_commands(  # noqa: C901
             plan_update,
         )
 
+        json_mode = resolve_json_mode(ctx, out, json_output, propagate=True)
         config = ctx.ensure_loaded()
 
         incomplete = detect_incomplete_operation(config.paths)
         if incomplete is not None:
-            if json_output:
+            if json_mode:
                 out.json_data({
                     "incomplete_operation": True,
                     "operation_id": incomplete.operation_id,
@@ -254,7 +258,7 @@ def register_commands(  # noqa: C901
             return
 
         if not check_result.update_available and not dry_run:
-            if json_output:
+            if json_mode:
                 out.json_data({
                     "update_available": False,
                     "current_version": check_result.current_version,
@@ -267,7 +271,7 @@ def register_commands(  # noqa: C901
         update_plan_result = plan_update(check_result, config.paths)
 
         if update_plan_result.blockers:
-            if json_output:
+            if json_mode:
                 out.json_data({
                     "blocked": True,
                     "blockers": update_plan_result.blockers,
@@ -291,7 +295,7 @@ def register_commands(  # noqa: C901
                 return
 
         def _emit_progress(phase: str, message: str) -> None:
-            if not json_output:
+            if not json_mode:
                 out.info(f"  [{phase}] {message}")
 
         def _doctor_runner() -> dict:
@@ -313,7 +317,7 @@ def register_commands(  # noqa: C901
             out.error(f"Update failed: {e}", exit_codes.IO_ERROR)
             return
 
-        if json_output:
+        if json_mode:
             out.json_data({
                 "operation_id": operation.operation_id,
                 "phase": operation.phase.value,
@@ -325,6 +329,8 @@ def register_commands(  # noqa: C901
                 "migration_results": operation.migration_results,
                 "health_results": operation.health_results,
             })
+            if not dry_run and operation.phase.value == "failed":
+                sys.exit(exit_codes.IO_ERROR)
         else:
             if dry_run:
                 out.info("Dry run — no changes were made.")
@@ -366,6 +372,7 @@ def register_commands(  # noqa: C901
             rollback_update,
         )
 
+        json_mode = resolve_json_mode(ctx, out, json_output, propagate=True)
         config = ctx.ensure_loaded()
 
         incomplete = detect_incomplete_operation(config.paths)
@@ -374,7 +381,7 @@ def register_commands(  # noqa: C901
 
             saved = load_update_state(config.paths.state_dir.path)
             if saved is not None and saved.phase.value in ("complete", "rolled_back"):
-                if json_output:
+                if json_mode:
                     out.json_data({
                         "status": "nothing_to_rollback",
                         "last_phase": saved.phase.value,
@@ -387,7 +394,7 @@ def register_commands(  # noqa: C901
                     out.info(f"  Version: {saved.source_version} -> {saved.target_version}")
                 return
 
-            if json_output:
+            if json_mode:
                 out.json_data({"status": "nothing_to_rollback"})
             else:
                 out.info("No update operation to rollback.")
@@ -403,7 +410,7 @@ def register_commands(  # noqa: C901
 
         success = rollback_update(config.paths, incomplete)
 
-        if json_output:
+        if json_mode:
             out.json_data({
                 "success": success,
                 "operation_id": incomplete.operation_id,
@@ -411,6 +418,8 @@ def register_commands(  # noqa: C901
                 "target_version": incomplete.target_version,
                 "phase": incomplete.phase.value,
             })
+            if not success:
+                sys.exit(exit_codes.ROLLBACK_ERROR)
         else:
             if success:
                 out.success(
@@ -435,11 +444,12 @@ def register_commands(  # noqa: C901
         from ainews_cli.update.engine import update_status as engine_status
         from ainews_cli.update.models import format_update_phase
 
+        json_mode = resolve_json_mode(ctx, out, json_output, propagate=True)
         config = ctx.ensure_loaded()
 
         operation = engine_status(config.paths)
 
-        if json_output:
+        if json_mode:
             if operation is None:
                 out.json_data({"status": "idle", "operation": None})
             else:

@@ -378,12 +378,15 @@ def feed_topic(category: str) -> Response:
 
 @public_bp.route("/sitemap.xml")
 def sitemap() -> Response:
+    from flask import current_app
+
     from services.cache import get_response_cache
     from services.config_utils import get_config_with_default
     from services.rss import generate_sitemap
 
+    site_url = str(current_app.config.get("SITE_URL") or "http://localhost:5000").rstrip("/")
     cache = get_response_cache()
-    cache_key = "pub:sitemap:v2:xml"
+    cache_key = f"pub:sitemap:v3:{site_url}"
 
     xml = cache.get(cache_key)
     if xml is None:
@@ -402,8 +405,6 @@ def sitemap() -> Response:
         _SitemapEntry = namedtuple("_SitemapEntry", ["public_id", "created_at"])
         articles = [_SitemapEntry(public_id=r.public_id, created_at=r.created_at) for r in rows]
 
-        from flask import current_app
-        site_url = str(current_app.config.get("SITE_URL") or "http://localhost:5000").rstrip("/")
         xml = generate_sitemap(articles, site_url=site_url)
         cache.set(cache_key, xml, ttl=300)
 

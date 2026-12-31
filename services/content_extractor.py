@@ -136,7 +136,7 @@ def extract_article(url: str) -> ExtractionResult:
                 text=text,
                 title=doc.title(),
                 author=None,
-                status=ExtractionStatus.SUCCESS,
+                status=(ExtractionStatus.PAYWALL if paywall else ExtractionStatus.SUCCESS),
                 content_length=len(text),
                 final_url=final_url,
             )

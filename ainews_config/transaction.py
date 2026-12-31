@@ -5,8 +5,9 @@ import hashlib
 import json
 import os
 import tempfile
+import time
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Generator
@@ -29,6 +30,7 @@ class TransactionManifest:
     files_changed: list[str]
     rollback_path: str
     created_at: str
+    created_files: list[str] = field(default_factory=list)
 
 
 class TransactionError(Exception):
@@ -89,14 +91,6 @@ class ConfigTransaction:
 
     def _acquire_lock(self) -> None:
         self._lock_path.parent.mkdir(parents=True, exist_ok=True)
-
-        # Clear a stale lock before acquiring.
-        if self._lock_path.exists() and _is_lock_stale(self._lock_path):
-            try:
-                self._lock_path.unlink()
-            except OSError:
-                pass
-
         self._lock_fd = os.open(str(self._lock_path), os.O_CREAT | os.O_RDWR, 0o600)
         try:
             fcntl.flock(self._lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -323,10 +317,13 @@ class ConfigTransaction:
         rollback_dir.mkdir(parents=True, exist_ok=True)
 
         files_changed: list[str] = []
+        created_files: list[str] = []
         for snap in self._snapshots:
             rel = str(snap.path)
             files_changed.append(rel)
-            if snap.exists and snap.path in self._changes:
+            if not snap.exists and snap.path in self._changes:
+                created_files.append(rel)
+            if snap.exists and (snap.path in self._changes or snap.path in self._deletions):
                 rollback_content = self._original_contents.get(snap.path)
                 if rollback_content is not None:
                     target = rollback_dir / hashlib.sha256(str(snap.path).encode()).hexdigest()
@@ -340,6 +337,7 @@ class ConfigTransaction:
             files_changed=files_changed,
             rollback_path=str(rollback_dir),
             created_at=datetime.now(timezone.utc).isoformat(),
+            created_files=created_files,
         )
         manifest_path = rollback_dir / "manifest.json"
         manifest_path.write_text(json.dumps({
@@ -347,6 +345,7 @@ class ConfigTransaction:
             "files_changed": manifest.files_changed,
             "rollback_path": manifest.rollback_path,
             "created_at": manifest.created_at,
+            "created_files": manifest.created_files,
             "diff": diff_entries,
         }, indent=2))
 
@@ -411,6 +410,7 @@ def list_rollbacks(backup_dir: Path) -> list[TransactionManifest]:
                 files_changed=data["files_changed"],
                 rollback_path=data["rollback_path"],
                 created_at=data["created_at"],
+                created_files=data.get("created_files", []),
             ))
         except (json.JSONDecodeError, KeyError):
             continue
@@ -419,7 +419,12 @@ def list_rollbacks(backup_dir: Path) -> list[TransactionManifest]:
     return manifests
 
 
-def restore_rollback(backup_dir: Path, transaction_id: str, paths: ResolvedPaths) -> None:
+def restore_rollback(
+    backup_dir: Path,
+    transaction_id: str,
+    paths: ResolvedPaths,
+    target_dir: Path | None = None,
+) -> None:
     manifests = list_rollbacks(backup_dir)
     target_manifest: TransactionManifest | None = None
     for m in manifests:
@@ -450,6 +455,11 @@ def restore_rollback(backup_dir: Path, transaction_id: str, paths: ResolvedPaths
             code="LOCK_BUSY",
         ) from None
 
+    def _target_path(original: Path) -> Path:
+        if target_dir is None:
+            return original
+        return target_dir / original.name
+
     try:
         for file_hash in os.listdir(rollback_dir):
             if file_hash == "manifest.json":
@@ -461,7 +471,11 @@ def restore_rollback(backup_dir: Path, transaction_id: str, paths: ResolvedPaths
             if original_path is None:
                 continue
             content = rollback_file.read_bytes()
-            ConfigTransaction._atomic_replace(original_path, content)
+            ConfigTransaction._atomic_replace(_target_path(original_path), content)
+        for created in target_manifest.created_files:
+            created_target = _target_path(Path(created))
+            if created_target.exists():
+                created_target.unlink()
     finally:
         try:
             fcntl.flock(lock_fd, fcntl.LOCK_UN)
@@ -495,7 +509,7 @@ def _prune_old_rollbacks(backup_dir: Path, max_rollbacks: int = MAX_ROLLBACKS) -
 
 
 def _is_lock_stale(lock_path: Path) -> bool:
-    """Return True when a lock file is unheld or older than ten minutes."""
+    """Return True only when an unheld lock file is older than ten minutes."""
     try:
         fd = os.open(str(lock_path), os.O_RDONLY)
     except OSError:
@@ -503,12 +517,11 @@ def _is_lock_stale(lock_path: Path) -> bool:
     try:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            fcntl.flock(fd, fcntl.LOCK_UN)
-            return False
         except OSError:
-            # flock exposes no holder PID, so fall back to file age.
-            import time
-            lock_age = time.time() - os.path.getmtime(lock_path)
-            return lock_age > 600  # 10 minutes
+            return False
+        try:
+            return time.time() - os.path.getmtime(lock_path) > 600
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
     finally:
         os.close(fd)

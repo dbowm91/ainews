@@ -28,6 +28,7 @@ class TestListWebhooks:
             assert "webhooks" in data["data"]
             assert len(data["data"]["webhooks"]) == 1
             assert data["data"]["webhooks"][0]["name"] == "Test Webhook"
+            assert data["data"]["webhooks"][0]["secret_masked"] == "secr...t123"
 
 
 class TestCreateWebhook:
@@ -99,8 +100,68 @@ class TestCreateWebhook:
         assert "data" in data
         assert "webhook" in data["data"]
         assert data["data"]["webhook"]["name"] == "New Webhook"
-        assert "secret" in data["data"]["webhook"]
-        assert "..." in data["data"]["webhook"]["secret"]
+        secret = data["data"]["webhook"]["secret"]
+        assert secret and "..." not in secret
+        with app.app_context():
+            from models import Webhook
+            from services.webhooks import _get_webhook_secret_from_db
+
+            stored = Webhook.query.filter_by(name="New Webhook").first()
+            assert stored.secret.startswith("v2:enc:")
+            assert _get_webhook_secret_from_db(stored.secret) == secret
+
+
+    def test_created_secret_decrypts_for_trigger_event(self, auth_client, app, monkeypatch):
+        import base64
+        from unittest.mock import patch
+
+        key = base64.urlsafe_b64encode(b"0" * 32).decode()
+        monkeypatch.setenv("WEBHOOK_SECRET_KEY", key)
+        from services import webhooks as webhook_service
+
+        monkeypatch.setattr(webhook_service, "_ENCRYPTION_KEY", None)
+        resp = auth_client.post(
+            "/api/v1/webhooks",
+            json={
+                "name": "Trigger Webhook",
+                "url": "https://example.com/webhook",
+                "events": ["article.published"],
+            },
+        )
+        assert resp.status_code == 201
+        created_secret = resp.get_json()["data"]["webhook"]["secret"]
+
+        delivered = {}
+
+        def _delay(**kwargs):
+            delivered.update(kwargs)
+
+        with patch("tasks.webhook.dispatch_webhook_task.delay", side_effect=_delay):
+            webhook_service.trigger_event("article.published", {"article_id": 1})
+
+        assert delivered["secret"] == created_secret
+
+    def test_rejects_non_string_name(self, auth_client):
+        resp = auth_client.post(
+            "/api/v1/webhooks",
+            json={
+                "name": 123,
+                "url": "https://example.com/webhook",
+                "events": ["article.published"],
+            },
+        )
+        assert resp.status_code == 400
+
+    def test_rejects_unhashable_event_items(self, auth_client):
+        resp = auth_client.post(
+            "/api/v1/webhooks",
+            json={
+                "name": "Bad events",
+                "url": "https://example.com/webhook",
+                "events": [["article.published"]],
+            },
+        )
+        assert resp.status_code == 400
 
 
 class TestGetWebhook:
@@ -135,6 +196,7 @@ class TestGetWebhook:
             assert "webhook" in data["data"]
             assert data["data"]["webhook"]["name"] == "Test Webhook"
             assert data["data"]["webhook"]["url"] == "https://example.com/webhook"
+            assert data["data"]["webhook"]["secret_masked"] == "secr...t123"
 
 
 class TestUpdateWebhook:
@@ -263,6 +325,72 @@ class TestUpdateWebhook:
 
             db.session.refresh(webhook)
             assert webhook.secret != old_secret
+
+
+    def test_rejects_malformed_field_types(self, auth_client, app):
+        with app.app_context():
+            from extensions import db
+            from models import Webhook
+
+            webhook = Webhook(
+                name="Test",
+                url="https://example.com/webhook",
+                secret="secret",
+                events=["article.published"],
+                active=True,
+            )
+            db.session.add(webhook)
+            db.session.commit()
+            webhook_id = webhook.id
+
+        for payload in (
+            {"name": 123},
+            {"url": None},
+            {"events": [{}]},
+            {"active": "false"},
+            {"regenerate_secret": "yes"},
+        ):
+            resp = auth_client.put(f"/api/v1/webhooks/{webhook_id}", json=payload)
+            assert resp.status_code == 400, payload
+
+    def test_regenerate_secret_returns_plaintext_once(self, auth_client, app, monkeypatch):
+        import base64
+
+        key = base64.urlsafe_b64encode(b"0" * 32).decode()
+        monkeypatch.setenv("WEBHOOK_SECRET_KEY", key)
+        from services import webhooks as webhook_service
+
+        monkeypatch.setattr(webhook_service, "_ENCRYPTION_KEY", None)
+        with app.app_context():
+            from extensions import db
+            from models import Webhook
+
+            webhook = Webhook(
+                name="Test",
+                url="https://example.com/webhook",
+                secret="old-secret-value",
+                events=["article.published"],
+                active=True,
+            )
+            db.session.add(webhook)
+            db.session.commit()
+            webhook_id = webhook.id
+
+        resp = auth_client.put(
+            f"/api/v1/webhooks/{webhook_id}",
+            json={"regenerate_secret": True},
+        )
+        assert resp.status_code == 200
+        new_secret = resp.get_json()["data"]["webhook"]["secret"]
+        assert new_secret and new_secret != "old-secret-value"
+        with app.app_context():
+            from extensions import db
+            from models import Webhook
+            from services.webhooks import _get_webhook_secret_from_db
+
+            stored = db.session.get(Webhook, webhook_id)
+            assert stored.secret.startswith("v2:enc:")
+            assert _get_webhook_secret_from_db(stored.secret) == new_secret
 
 
 class TestDeleteWebhook:

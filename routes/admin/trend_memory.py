@@ -6,7 +6,7 @@ from extensions import db
 from models import MemoryCategorySummary, MemoryEvidence, MemoryItem, MemoryLineage, MemoryMaintenanceState, MemoryScope, TrendMemory
 from routes import request_json_object
 from routes.admin import admin_api_bp, admin_bp, require_auth
-from routes.decorators import validate_csrf_token
+from routes.decorators import csrf_for_session_auth, validate_csrf_token
 from services.audit import log_admin_action
 from services.cache import get_response_cache
 from services.trend_memory import semantic_search_trends
@@ -275,8 +275,8 @@ def memory_item_detail(memory_id: int):
 
 
 @admin_api_bp.route("/memory/items/<int:memory_id>/action", methods=["POST"])
-@validate_csrf_token
 @require_auth
+@csrf_for_session_auth
 def memory_item_action(memory_id: int):  # noqa: C901 - lifecycle mutation and audit share one transaction
     """Perform a small audited set of operator-only lifecycle actions."""
     from datetime import datetime, timezone
@@ -352,8 +352,8 @@ def memory_item_action(memory_id: int):  # noqa: C901 - lifecycle mutation and a
 
 
 @admin_api_bp.route("/memory/backfill-preview", methods=["POST"])
-@validate_csrf_token
 @require_auth
+@csrf_for_session_auth
 def memory_backfill_preview():
     from services.memory.lifecycle import backfill_legacy_memories
 
@@ -367,8 +367,8 @@ def memory_backfill_preview():
 
 
 @admin_api_bp.route("/memory/maintenance-preview", methods=["POST"])
-@validate_csrf_token
 @require_auth
+@csrf_for_session_auth
 def memory_maintenance_preview():
     from schemas.pipeline import load_pipeline_config
     from services.memory.lifecycle import maintain_memory

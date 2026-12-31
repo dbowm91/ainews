@@ -13,7 +13,7 @@ import sqlite3
 import tarfile
 import tempfile
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
@@ -87,10 +87,11 @@ class BackupManifest:
     pinned: bool = False
     tag: str | None = None
     total_size: int = 0
+    directory: str = ""
 
     @property
     def path(self) -> str:
-        return self.backup_id
+        return self.directory or self.backup_id
 
     @property
     def size_bytes(self) -> int:
@@ -305,12 +306,6 @@ def _make_backup_id(app_version: str) -> str:
 def _acquire_lock(lock_path: Path) -> int:
     lock_path.parent.mkdir(parents=True, exist_ok=True)
 
-    if lock_path.exists() and _is_lock_stale(lock_path):
-        try:
-            lock_path.unlink()
-        except OSError:
-            pass
-
     fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -338,11 +333,12 @@ def _is_lock_stale(lock_path: Path) -> bool:
     try:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            fcntl.flock(fd, fcntl.LOCK_UN)
-            return False
         except OSError:
-            lock_age = time.time() - os.path.getmtime(lock_path)
-            return lock_age > 600
+            return False
+        try:
+            return time.time() - os.path.getmtime(lock_path) > 600
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
     finally:
         os.close(fd)
 
@@ -395,22 +391,34 @@ def _validate_config_files(paths: ResolvedPaths) -> None:
                 )
 
 
+def _restrict_env_tar_mode(info: tarfile.TarInfo) -> tarfile.TarInfo:
+    info.mode = 0o600
+    return info
+
+
 def _build_config_tarball(
     paths: ResolvedPaths, staging_dir: Path, *, include_logs: bool = False
 ) -> Path:
     tar_path = staging_dir / "config.tar"
     config_files: list[tuple[str, Path]] = [
-        (paths.env_file.path.name, paths.env_file.path),
-        (paths.providers_file.path.name, paths.providers_file.path),
-        (paths.pipeline_file.path.name, paths.pipeline_file.path),
-        (paths.sources_file.path.name, paths.sources_file.path),
-        (paths.topics_file.path.name, paths.topics_file.path),
+        (".env", paths.env_file.path),
+        ("providers.yaml", paths.providers_file.path),
+        ("pipeline.yaml", paths.pipeline_file.path),
+        ("sources.yaml", paths.sources_file.path),
+        ("topics.yaml", paths.topics_file.path),
     ]
 
     with tarfile.open(str(tar_path), "w") as tar:
         for arcname, src_path in config_files:
             if src_path.exists():
-                tar.add(str(src_path), arcname=arcname)
+                if arcname == ".env":
+                    tar.add(
+                        str(src_path),
+                        arcname=arcname,
+                        filter=_restrict_env_tar_mode,
+                    )
+                else:
+                    tar.add(str(src_path), arcname=arcname)
 
         if include_logs:
             log_dir = paths.state_dir.path.parent / "logs"
@@ -542,10 +550,21 @@ def create_backup(
     backup_id = _make_backup_id(app_version)
     backup_dir = backup_base / backup_id
     staging_dir = backup_base / f".staging-{backup_id}"
+    moved = False
 
     lock_fd: int | None = None
     try:
         lock_fd = _acquire_lock(paths.state_dir.path / _BACKUP_LOCK)
+
+        base_id = backup_id
+        suffix = 2
+        while (backup_base / backup_id).exists() or (
+            backup_base / f".staging-{backup_id}"
+        ).exists():
+            backup_id = f"{base_id}-{suffix}"
+            suffix += 1
+        backup_dir = backup_base / backup_id
+        staging_dir = backup_base / f".staging-{backup_id}"
 
         _validate_config_files(paths)
 
@@ -607,6 +626,7 @@ def create_backup(
             sections=sections,
             tag=tag,
             total_size=total_size,
+            directory=str(backup_dir),
         )
 
         manifest_path = staging_dir / "manifest.json"
@@ -617,6 +637,7 @@ def create_backup(
 
         backup_dir = backup_base / backup_id
         staging_dir.rename(backup_dir)
+        moved = True
 
         _set_permissions(backup_dir, is_dir=True)
         for child in backup_dir.iterdir():
@@ -630,7 +651,7 @@ def create_backup(
             import shutil
 
             shutil.rmtree(staging_dir, ignore_errors=True)
-        if backup_dir.exists() and backup_dir != staging_dir:
+        if moved and backup_dir.exists() and backup_dir != staging_dir:
             import shutil
 
             shutil.rmtree(backup_dir, ignore_errors=True)
@@ -693,17 +714,13 @@ def _verify_manifest(
             ),
         ), None
 
-    return None, manifest
+    return None, replace(manifest, directory=str(backup_dir))
 
 
 def _verify_sections(
     backup_dir: Path, manifest: BackupManifest
 ) -> VerifyResult | None:
-    expected_names = {
-        _CONFIG_SECTION_NAME,
-        _DATABASE_SECTION_NAME,
-        _INSTALL_METADATA_SECTION_NAME,
-    }
+    expected_names = {_CONFIG_SECTION_NAME}
     actual_names = {s.name for s in manifest.sections}
     missing = expected_names - actual_names
     if missing:
@@ -1022,7 +1039,7 @@ def show_backup(
             f"Backup not found: {backup_id}"
         )
     data = json.loads(manifest_path.read_text(encoding="utf-8"))
-    return BackupManifest.from_dict(data)
+    return replace(BackupManifest.from_dict(data), directory=str(backup_dir))
 
 
 def _get_backup_size(path: Path) -> int:
@@ -1176,20 +1193,8 @@ def list_backups(
             data = json.loads(manifest_path.read_text(encoding="utf-8"))
             manifest = BackupManifest.from_dict(data)
             if entry.name in pinned_ids:
-                manifest = BackupManifest(
-                    schema_version=manifest.schema_version,
-                    backup_id=manifest.backup_id,
-                    created_at=manifest.created_at,
-                    application_version=manifest.application_version,
-                    config_schema_version=manifest.config_schema_version,
-                    database_schema_version=manifest.database_schema_version,
-                    source_install=manifest.source_install,
-                    sections=manifest.sections,
-                    pinned=True,
-                    tag=manifest.tag,
-                    total_size=manifest.total_size,
-                )
-            manifests.append(manifest)
+                manifest = replace(manifest, pinned=True)
+            manifests.append(replace(manifest, directory=str(entry)))
         except (json.JSONDecodeError, KeyError):
             continue
 
@@ -1891,8 +1896,8 @@ def restore_backup(
             safety_backup = create_backup(paths)
             safety_backup_id = safety_backup.backup_id
             logger.info("Safety backup created: %s", safety_backup_id)
-        except BackupError as e:
-            logger.warning("Could not create safety backup: %s", e.message)
+        except (BackupError, OSError) as e:
+            logger.warning("Could not create safety backup: %s", e)
 
         staging_dir.mkdir(parents=True, exist_ok=True)
         _stage_sections(backup_dir, plan, staging_dir)
@@ -1913,23 +1918,24 @@ def restore_backup(
         restore_id = f"restore-{_make_backup_id(_get_application_version())}"
         _record_restore(backup_base, backup_id, restore_id)
 
-        if not _verify_post_restore_health(lifecycle):
+        started = _start_services(lifecycle)
+        healthy = _verify_post_restore_health(lifecycle)
+        if not started or not healthy:
             logger.error("Post-restore health check failed — initiating rollback")
             if safety_backup_id is not None:
                 _rollback_restore(paths, safety_backup_id, lifecycle)
-                raise RestoreError(
-                    message="Restore failed health check — rolled back to safety backup",
-                    code="HEALTH_CHECK_FAILED",
-                )
+            raise RestoreError(
+                message="Restore failed health check",
+                code="HEALTH_CHECK_FAILED",
+            )
 
-        _start_services(lifecycle)
         logger.info("Restore completed from backup: %s", backup_id)
-        return plan
+        return replace(plan, safety_backup_id=safety_backup_id)
 
     except (RestoreError, BackupError):
         raise
     except Exception as e:
-        if safety_backup_id is not None and lifecycle is not None:
+        if safety_backup_id is not None:
             logger.error("Restore failed (%s) — initiating rollback", e)
             _rollback_restore(paths, safety_backup_id, lifecycle)
         raise RestoreError(

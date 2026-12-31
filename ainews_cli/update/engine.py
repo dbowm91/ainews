@@ -51,16 +51,24 @@ def _parse_version(version_str: str) -> object:
 def _compare_versions(current: str, latest: str) -> int:
     """Compare version strings, returning -1, 0, or 1.
 
-    Falls back to string comparison if packaging is unavailable.
+    Falls back to string comparison if packaging is unavailable or the values
+    are not comparable version objects (for example a commit SHA).
     """
     cur = _parse_version(current)
     lat = _parse_version(latest)
 
-    if cur == lat:
-        return 0
-    if cur < lat:
-        return -1
-    return 1
+    try:
+        if cur == lat:
+            return 0
+        if cur < lat:
+            return -1
+        return 1
+    except TypeError:
+        if current == latest:
+            return 0
+        if current < latest:
+            return -1
+        return 1
 
 
 def _read_full_metadata(path: Path) -> dict:
@@ -153,17 +161,31 @@ def check_for_update(
     )
 
     if resolved.startswith("commit:"):
-        latest_version = resolved[len("commit:"):]
-        latest_commit = latest_version
+        latest_commit = resolved[len("commit:"):]
+        latest_version = current_version
+        same_commit = bool(
+            current_commit
+            and latest_commit
+            and (
+                current_commit == latest_commit
+                or current_commit.startswith(latest_commit)
+                or latest_commit.startswith(current_commit)
+            )
+        )
+        is_upgrade = False
+        is_downgrade = False
+        is_reinstall = not same_commit
+        update_available = is_reinstall
     else:
         latest_version = resolved.lstrip("tag:v")
         latest_commit = None
-
-    cmp = _compare_versions(current_version, latest_version)
-    is_upgrade = cmp < 0
-    is_downgrade = cmp > 0
-    is_reinstall = cmp == 0 and current_commit and latest_commit and current_commit != latest_commit
-    update_available = is_upgrade or is_reinstall
+        cmp = _compare_versions(current_version, latest_version)
+        is_upgrade = cmp < 0
+        is_downgrade = cmp > 0
+        is_reinstall = cmp == 0 and bool(
+            current_commit and latest_commit and current_commit != latest_commit
+        )
+        update_available = is_upgrade or is_reinstall
 
     artifact_size = _fetch_artifact_size(artifact_url)
 
@@ -181,6 +203,7 @@ def check_for_update(
         artifact_url=artifact_url,
         artifact_size=artifact_size,
         min_supported_version=MIN_SUPPORTED_VERSION,
+        resolved=resolved,
     )
 
 
@@ -390,11 +413,23 @@ def plan_update(
 
     sha256: str | None = None
     if check_result.artifact_name:
-        try:
-            resolved = github.resolve_version(check_result.channel)
-            sha256 = _fetch_sha256_from_release(resolved, check_result.artifact_name)
-        except Exception:  # noqa: BLE001
-            logger.debug("Could not fetch expected SHA-256 for artifact")
+        resolved = check_result.resolved
+        if not resolved:
+            if check_result.channel == "main" and check_result.latest_commit:
+                resolved = f"commit:{check_result.latest_commit}"
+            elif check_result.latest_version:
+                resolved = f"tag:v{check_result.latest_version.lstrip('v')}"
+        if resolved:
+            try:
+                sha256 = _fetch_sha256_from_release(
+                    resolved, check_result.artifact_name
+                )
+            except Exception:  # noqa: BLE001
+                logger.debug("Could not fetch expected SHA-256 for artifact")
+        if not sha256:
+            blockers.append(
+                f"Could not verify SHA-256 checksum for {check_result.artifact_name}."
+            )
 
     return UpdatePlan(
         check=check_result,
@@ -421,16 +456,26 @@ def stage_artifact(artifact_path: Path, app_dir: Path) -> Path:
         shutil.rmtree(staging_dir)
     staging_dir.mkdir(parents=True, exist_ok=True)
 
+    staging_root = staging_dir.resolve()
+
     with tarfile.open(artifact_path, "r:gz") as tar:
-        # Defense-in-depth: reject paths with traversal components
-        for member in tar.getmembers():
+        members = tar.getmembers()
+        for member in members:
+            if member.name.startswith(("/", "\\")) or Path(member.name).is_absolute():
+                raise RuntimeError(
+                    f"Unsafe path in tarball: {member.name} (absolute path)"
+                )
+            if not (member.isreg() or member.isdir()):
+                raise RuntimeError(
+                    f"Unsafe entry in tarball: {member.name} (not a regular file or directory)"
+                )
             member_path = (staging_dir / member.name).resolve()
-            if not str(member_path).startswith(str(staging_dir.resolve())):
+            if not member_path.is_relative_to(staging_root):
                 raise RuntimeError(
                     f"Unsafe path in tarball: {member.name} "
                     f"(resolves outside staging directory)"
                 )
-        tar.extractall(path=staging_dir)
+        tar.extractall(path=staging_dir, members=members, filter="data")
 
     extracted_items = list(staging_dir.iterdir())
     if len(extracted_items) == 1 and extracted_items[0].is_dir():
@@ -453,9 +498,19 @@ def activate_staged(
     """
     if previous_path.exists():
         shutil.rmtree(previous_path)
+    moved_previous = False
     if app_dir.exists():
         shutil.move(str(app_dir), str(previous_path))
-    shutil.move(str(staging_path), str(app_dir))
+        moved_previous = True
+    try:
+        shutil.move(str(staging_path), str(app_dir))
+    except Exception:
+        if moved_previous and previous_path.exists() and not app_dir.exists():
+            try:
+                shutil.move(str(previous_path), str(app_dir))
+            except OSError:
+                logger.exception("Failed to restore previous app directory")
+        raise
 
 
 def _clean_stale_staging(app_dir: Path) -> None:
@@ -520,6 +575,12 @@ def _download_artifact(
     emit: ProgressCallback,
 ) -> Path:
     """Download and verify the update artifact."""
+    expected_sha256 = plan.artifact_sha256
+    if not expected_sha256:
+        raise RuntimeError(
+            "Artifact SHA-256 checksum is required for verification"
+        )
+
     operation.phase = UpdatePhase.DOWNLOADING
     save_update_state(paths.state_dir.path, operation)
     emit("downloading", f"Downloading {plan.check.artifact_name}...")
@@ -545,13 +606,11 @@ def _download_artifact(
     actual_sha256 = sha256.hexdigest()
     operation.artifact_sha256 = actual_sha256
 
-    expected_sha256 = plan.artifact_sha256
-    if expected_sha256:
-        if actual_sha256.lower() != expected_sha256.lower():
-            raise RuntimeError(
-                f"Checksum mismatch: expected {expected_sha256}, got {actual_sha256}"
-            )
-        emit("checksum_verified", "SHA-256 checksum verified")
+    if actual_sha256.lower() != expected_sha256.lower():
+        raise RuntimeError(
+            f"Checksum mismatch: expected {expected_sha256}, got {actual_sha256}"
+        )
+    emit("checksum_verified", "SHA-256 checksum verified")
 
     operation.phase = UpdatePhase.VERIFIED
     save_update_state(paths.state_dir.path, operation)
@@ -780,8 +839,9 @@ def apply_update(
 
         emit("activating", "Installing update...")
         previous = paths.app_dir.path.parent / f"previous-{plan.check.current_version}"
-        activate_staged(staging, paths.app_dir.path, previous)
         operation.previous_app_path = str(previous)
+        save_update_state(paths.state_dir.path, operation)
+        activate_staged(staging, paths.app_dir.path, previous)
         operation.phase = UpdatePhase.ACTIVATED
         save_update_state(paths.state_dir.path, operation)
         emit("activated", "Update files installed")

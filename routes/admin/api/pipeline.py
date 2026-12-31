@@ -136,9 +136,10 @@ def pipeline_backlog() -> tuple[Response, int]:
         PipelineStatus.REVIEW,
     ]
 
+    backlog_query = Article.query.filter(Article.pipeline_status.in_(active_statuses))
+    backlog_count = backlog_query.count()
     articles = (
-        Article.query.filter(Article.pipeline_status.in_(active_statuses))
-        .order_by(Article.updated_at.desc())
+        backlog_query.order_by(Article.updated_at.desc())
         .limit(100)
         .all()
     )
@@ -147,7 +148,7 @@ def pipeline_backlog() -> tuple[Response, int]:
 
     return api_response(
         data={
-            "backlog_count": len(articles),
+            "backlog_count": backlog_count,
             "articles": [
                 {
                     "id": a.id,

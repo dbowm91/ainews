@@ -223,6 +223,7 @@ def verify(token: str) -> str:
     subscriber = (
         Subscriber.query.filter(Subscriber.deleted_at.is_(None))
         .filter(Subscriber.confirmed_at.is_(None))
+        .filter(Subscriber.active.is_(True))
         .filter_by(verification_token=token)
         .first()
     )

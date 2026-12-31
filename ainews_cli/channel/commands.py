@@ -10,7 +10,7 @@ from typing import Optional
 import typer
 
 from ainews_cli import exit_codes
-from ainews_cli.context import CLIContext
+from ainews_cli.context import CLIContext, resolve_json_mode
 from ainews_cli.output import OutputFormatter
 
 VALID_CHANNELS = ("stable", "prerelease", "main")
@@ -49,6 +49,7 @@ def register_commands(  # noqa: C901
         json_output: bool = typer.Option(False, "--json", "-j", help="Output in JSON format"),
     ) -> None:
         """Show the current release channel."""
+        json_mode = resolve_json_mode(ctx, out, json_output, propagate=True)
         config = ctx.ensure_loaded()
         meta_path = config.paths.install_metadata_file.path
         meta = _read_metadata(meta_path)
@@ -62,7 +63,7 @@ def register_commands(  # noqa: C901
         installed_at = meta.get("installed_at", "")
         artifact = meta.get("artifact", "")
 
-        if json_output:
+        if json_mode:
             out.json_data({
                 "channel": channel,
                 "version": version,
@@ -93,6 +94,7 @@ def register_commands(  # noqa: C901
         json_output: bool = typer.Option(False, "--json", "-j", help="Output in JSON format"),
     ) -> None:
         """Set the release channel; metadata only unless --apply runs an update."""
+        json_mode = resolve_json_mode(ctx, out, json_output, propagate=True)
         channel = channel.lower().strip()
 
         if channel not in VALID_CHANNELS:
@@ -121,14 +123,14 @@ def register_commands(  # noqa: C901
                 f"unstable versions. This does NOT trigger an immediate update "
                 f"(unless --apply is specified)."
             )
-            if not json_output:
+            if not json_mode:
                 confirm = input(f"Switch to '{channel}'? [y/N]: ").strip().lower()
                 if confirm not in ("y", "yes"):
                     out.info("Cancelled.")
                     return
 
         if dry_run:
-            if json_output:
+            if json_mode:
                 out.json_data({
                     "dry_run": True,
                     "current_channel": current_channel,
@@ -152,7 +154,7 @@ def register_commands(  # noqa: C901
             meta["pinned_version"] = clean_version
             meta["install_type"] = channel
             _write_metadata(meta_path, meta)
-            if json_output:
+            if json_mode:
                 out.json_data({
                     "success": True,
                     "previous_channel": current_channel,
@@ -167,7 +169,7 @@ def register_commands(  # noqa: C901
             # Remove any existing pin when switching channels
             meta.pop("pinned_version", None)
             _write_metadata(meta_path, meta)
-            if json_output:
+            if json_mode:
                 out.json_data({
                     "success": True,
                     "previous_channel": current_channel,

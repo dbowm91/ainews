@@ -126,6 +126,8 @@ def get_recent_quality_reports() -> tuple[Response, int]:
 
     if needs_review_filter == "true":
         q = q.filter_by(needs_review=True)
+    elif needs_review_filter == "false":
+        q = q.filter_by(needs_review=False)
 
     q = q.limit(limit)
 

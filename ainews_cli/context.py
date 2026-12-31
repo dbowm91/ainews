@@ -7,8 +7,9 @@ from pathlib import Path
 from ainews_config import (
     EffectiveConfiguration,
     ResolvedPaths,
-    resolve_paths,
     load_all_configs,
+    load_install_metadata,
+    resolve_paths,
 )
 
 #: Environment variables that override resolved CLI paths. The names match the
@@ -58,10 +59,19 @@ class CLIContext:
 
     def ensure_loaded(self) -> EffectiveConfiguration:
         if self.config is None:
-            self.paths = resolve_paths(
+            overrides = path_env_overrides()
+            paths = resolve_paths(
                 explicit_paths=self._explicit_paths,
-                env_overrides=path_env_overrides(),
+                env_overrides=overrides,
             )
+            metadata = load_install_metadata(paths.install_metadata_file.path)
+            if metadata is not None:
+                paths = resolve_paths(
+                    explicit_paths=self._explicit_paths,
+                    env_overrides=overrides,
+                    install_metadata=metadata,
+                )
+            self.paths = paths
             self.config = load_all_configs(self.paths)
         return self.config
 
@@ -75,6 +85,22 @@ class CLIContext:
         """
         self.paths = None
         self.config = None
+
+
+def resolve_json_mode(
+    ctx: CLIContext,
+    out: object,
+    local_json: bool = False,
+    *,
+    propagate: bool = False,
+) -> bool:
+    """Resolve the effective JSON mode from root and command-local flags."""
+    root_enabled = ctx.json_output is True
+    effective = bool(local_json) or root_enabled
+    setattr(out, "json_mode", effective)
+    if propagate:
+        ctx.json_output = effective
+    return effective
 
 
 def format_secret(value: str | None, reveal: bool = False) -> str:

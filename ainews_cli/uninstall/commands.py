@@ -10,7 +10,7 @@ from typing import Any
 import typer
 
 from ainews_cli import exit_codes
-from ainews_cli.context import CLIContext
+from ainews_cli.context import CLIContext, resolve_json_mode
 from ainews_cli.output import OutputFormatter
 
 
@@ -25,8 +25,11 @@ _APPROVED_SYSTEM_ROOTS: list[Path] = [
 
 def _get_approved_roots() -> list[Path]:
     """Return approved root directories for path ownership checks."""
+    from ainews_config.paths import get_user_install_dir
+
     roots: list[Path] = []
     home = Path.home()
+    roots.append(get_user_install_dir())
     roots.append(home / ".local" / "share" / "ainews")
     roots.append(home / ".config" / "ainews")
     roots.append(home / ".local" / "state" / "ainews")
@@ -282,6 +285,7 @@ def register_commands(  # noqa: C901
         """Remove ainews application files while preserving operator-owned state."""
         from ainews_config.paths import load_install_metadata
 
+        json_mode = resolve_json_mode(ctx, out, json_output, propagate=True)
         config = ctx.ensure_loaded()
         metadata = load_install_metadata(config.paths.install_metadata_file.path)
 
@@ -304,7 +308,7 @@ def register_commands(  # noqa: C901
 
         plan = _build_removal_plan(config.paths, remove_app_only, purge)
 
-        if json_output:
+        if json_mode:
             plan_summary = {
                 "mode": "purge" if purge else ("app_only" if remove_app_only else "default"),
                 "dry_run": dry_run,

@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-import os
 import socket
 from typing import TYPE_CHECKING
 
+from ainews_cli.doctor.checks.environment import effective_environment
 from ainews_cli.doctor.model import check_fail, check_skip, check_pass
 
 if TYPE_CHECKING:
@@ -12,8 +12,11 @@ if TYPE_CHECKING:
     from ainews_cli.doctor.model import CheckResult
 
 
-def _check_port_available(checks: list[CheckResult]) -> None:
-    port = int(os.environ.get("PORT", "5000"))
+def _check_port_available(
+    checks: list[CheckResult],
+    paths: ResolvedPaths | None = None,
+) -> None:
+    port = int(effective_environment(paths).get("PORT", "5000"))
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             s.bind(("", port))
@@ -30,7 +33,9 @@ def _check_redis_connection(paths: ResolvedPaths, checks: list[CheckResult]) -> 
     try:
         import redis
 
-        url = os.environ.get("CELERY_BROKER_URL", "redis://localhost:6379/0")
+        url = effective_environment(paths).get(
+            "CELERY_BROKER_URL", "redis://localhost:6379/0"
+        )
         r = redis.from_url(url, socket_timeout=3)
         r.ping()
         checks.append(check_pass("redis_connection", "Redis connection OK"))

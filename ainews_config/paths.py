@@ -252,8 +252,13 @@ def _get_platform_state_dir() -> Path:
     return base / "ainews"
 
 
-def _get_user_install_dir() -> Path:
+def get_user_install_dir() -> Path:
+    """Return the default per-user installation directory."""
     return Path.home() / ".ainews"
+
+
+def _get_user_install_dir() -> Path:
+    return get_user_install_dir()
 
 
 def _get_system_install_dir() -> Path:

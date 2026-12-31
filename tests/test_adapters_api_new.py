@@ -198,20 +198,20 @@ class TestIncrementQueryParam:
         adapter = _make_adapter()
         adapter._current_url = "https://example.com/items?page=1"
         result = adapter._increment_query_param(2)
-        assert "page=3" in result
+        assert "page=2" in result
 
     def test_increments_offset(self):
         adapter = _make_adapter()
         adapter._current_url = "https://example.com/items?offset=0"
         result = adapter._increment_query_param(1)
-        assert "offset=2" in result
+        assert "offset=1" in result
 
     def test_preserves_existing_params(self):
         adapter = _make_adapter()
         adapter._current_url = "https://example.com/items?limit=10&page=1"
         result = adapter._increment_query_param(2)
         assert "limit=10" in result
-        assert "page=3" in result
+        assert "page=2" in result
 
 
 @patch("adapters.api.validate_url_safe")
@@ -427,7 +427,10 @@ class TestFetchPagination:
         cfg = {
             "list_method": "json_object_items",
             "list_items_path": "$.items",
-            "pagination": {"type": "next_link", "next_link_selector": "$.next", "max_pages": 3},
+            "pagination": {
+                "enabled": True, "type": "next_link",
+                "next_link_selector": "$.next", "max_pages": 3,
+            },
         }
         adapter = _make_adapter(**cfg)
         page1 = _mock_response(json_data={"items": [{"id": 1}], "next": "https://api.example.com/items?page=2"})
@@ -442,7 +445,10 @@ class TestFetchPagination:
         cfg = {
             "list_method": "json_object_items",
             "list_items_path": "$.items",
-            "pagination": {"type": "next_link", "next_link_selector": "$.next", "max_pages": 2},
+            "pagination": {
+                "enabled": True, "type": "next_link",
+                "next_link_selector": "$.next", "max_pages": 2,
+            },
         }
         adapter = _make_adapter(**cfg)
         resp = _mock_response(json_data={"items": [{"id": 1}], "next": "https://api.example.com/items?page=2"})
@@ -455,12 +461,20 @@ class TestFetchPagination:
 class TestFetchQueryParamPagination:
     def test_query_param_fetches_multiple_pages(self, mock_validate):
         """query_param pagination fetches up to max_pages when _get_next_url returns URLs."""
-        adapter = _make_adapter(pagination={"type": "query_param", "max_pages": 3})
-        adapter._current_url = "https://api.example.com/items?page=0"
+        adapter = _make_adapter(
+            list_url="https://api.example.com/items?page=1",
+            pagination={"enabled": True, "type": "query_param", "max_pages": 3},
+        )
         resp = _mock_response(json_data=[{"id": 1}])
         adapter._session.get.return_value = resp
         adapter.fetch()
         assert adapter._session.get.call_count == 3
+        urls = [call.args[0] for call in adapter._session.get.call_args_list]
+        assert urls == [
+            "https://api.example.com/items?page=1",
+            "https://api.example.com/items?page=2",
+            "https://api.example.com/items?page=3",
+        ]
 
 
 @patch("adapters.api.validate_url_safe")

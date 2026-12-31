@@ -118,7 +118,12 @@ class DockerComposeDriver:
         self._web_url = web_url or "http://localhost:5000"
         self._workdir = str(resolved_paths.app_dir.path)
 
-    def start(self, timeout: int = 120, no_wait: bool = False) -> LifecycleResult:
+    def start(
+        self,
+        timeout: int = 120,
+        no_wait: bool = False,
+        skip_migrations: bool = False,
+    ) -> LifecycleResult:
         warnings: list[str] = []
 
         cfg = _run_compose(
@@ -135,15 +140,16 @@ class DockerComposeDriver:
                 details={"stderr": cfg.stderr, "stdout": cfg.stdout},
             )
 
-        migrations = _run_compose(
-            ["run", "--rm", "db-migrate"],
-            project_name=self._project_name,
-            compose_file=self._compose_file,
-            workdir=self._workdir,
-            timeout=120,
-        )
-        if migrations.returncode != 0:
-            warnings.append(f"Migrations had issues: {migrations.stderr.strip()}")
+        if not skip_migrations:
+            migrations = _run_compose(
+                ["run", "--rm", "db-migrate"],
+                project_name=self._project_name,
+                compose_file=self._compose_file,
+                workdir=self._workdir,
+                timeout=120,
+            )
+            if migrations.returncode != 0:
+                warnings.append(f"Migrations had issues: {migrations.stderr.strip()}")
 
         up = _run_compose(
             ["up", "-d"],
@@ -358,7 +364,7 @@ class DockerComposeDriver:
             timeout=300 if follow else 30,
         )
         output = result.stdout + result.stderr
-        truncated = tail > 0 and len(output) > 0
+        truncated = tail > 0 and len(output.splitlines()) >= tail
         return LogsResult(
             success=result.returncode == 0,
             output=output,

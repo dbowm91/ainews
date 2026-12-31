@@ -5,7 +5,7 @@ from typing import Any, Optional
 import typer
 
 from ainews_cli import exit_codes
-from ainews_cli.context import CLIContext
+from ainews_cli.context import CLIContext, resolve_json_mode
 from ainews_cli.output import OutputFormatter
 from ainews_cli.providers.registry import (
     get_adapter,
@@ -32,14 +32,9 @@ def _commit_providers(config: Any) -> None:
     the same file behind.
     """
     from ainews_config.transaction import transaction
+    from ainews_cli.providers.serialization import providers_file_data
 
-    data = dict(config.providers)
-    providers = data.get("providers")
-    if isinstance(providers, dict):
-        data["providers"] = [
-            {"id": provider_id, **{k: v for k, v in entry.items() if k != "id"}}
-            for provider_id, entry in providers.items()
-        ]
+    data = providers_file_data(config.providers)
 
     with transaction(config.paths) as txn:
         txn.modify_file(
@@ -273,6 +268,7 @@ def register_commands(  # noqa: C901
         json_output: bool = typer.Option(False, "--json", "-j", help="Output in JSON format"),
     ) -> None:
         """Show configured providers."""
+        json_mode = resolve_json_mode(ctx, out, json_output, propagate=True)
         config = ctx.ensure_loaded()
         providers_data = _get_providers_dict(config)
         default_id = config.providers.get("default_provider", "")
@@ -290,7 +286,7 @@ def register_commands(  # noqa: C901
             if isinstance(pid, str) and pid:
                 role_assignments.setdefault(pid, []).append(role)
 
-        if ctx.json_output:
+        if json_mode:
             items = []
             for pid, pval in providers_data.items():
                 if not isinstance(pval, dict):
@@ -357,6 +353,7 @@ def register_commands(  # noqa: C901
         json_output: bool = typer.Option(False, "--json", "-j", help="Output in JSON format"),
     ) -> None:
         """Add a new provider interactively or from flags."""
+        resolve_json_mode(ctx, out, json_output, propagate=True)
         if provider_type is None:
             _show_available_types(ctx, out)
             return
@@ -400,6 +397,7 @@ def register_commands(  # noqa: C901
         json_output: bool = typer.Option(False, "--json", "-j", help="Output in JSON format"),
     ) -> None:
         """Test provider connectivity, authentication, and model discovery."""
+        json_mode = resolve_json_mode(ctx, out, json_output, propagate=True)
         config = ctx.ensure_loaded()
         providers_data = _get_providers_dict(config)
 
@@ -428,7 +426,7 @@ def register_commands(  # noqa: C901
             probe["model_discovery"] = model_result
             results.append(probe)
 
-        if ctx.json_output:
+        if json_mode:
             out.json_data({"results": results})
         else:
             _format_probe_result_table(results, out)
@@ -444,6 +442,7 @@ def register_commands(  # noqa: C901
         json_output: bool = typer.Option(False, "--json", "-j", help="Output in JSON format"),
     ) -> None:
         """List available models for a provider."""
+        json_mode = resolve_json_mode(ctx, out, json_output, propagate=True)
         config = ctx.ensure_loaded()
         providers_data = _get_providers_dict(config)
 
@@ -457,7 +456,7 @@ def register_commands(  # noqa: C901
         definition = adapter.build_definition({"id": provider_id, **pval})
         result = adapter.discover_models(definition, pval.get("config", {}))
 
-        if ctx.json_output:
+        if json_mode:
             out.json_data({
                 "provider_id": provider_id,
                 "success": result.success,
@@ -568,19 +567,30 @@ def register_commands(  # noqa: C901
 
         _remove_provider(provider_id, reassign_to, config, providers_data, pipeline, out)
 
-        from ainews_config.transaction import transaction
+        from ainews_config.transaction import TransactionError, transaction
+        from ainews_cli.providers.serialization import providers_file_data
+
+        try:
+            providers_payload = providers_file_data(config.providers)
+        except ValueError as exc:
+            out.error(f"Invalid provider configuration: {exc}", exit_codes.CONFIG_ERROR)
 
         try:
             with transaction(config.paths) as txn:
                 txn.modify_file(
                     config.paths.providers_file.path,
-                    _dump_yaml(config.providers),
+                    _dump_yaml(providers_payload),
                 )
                 if reassign_to:
                     txn.modify_file(
                         config.paths.pipeline_file.path,
                         _dump_yaml(config.pipeline),
                     )
+        except TransactionError as exc:
+            out.error(
+                f"Transaction failed: {exc}",
+                exit_codes.transaction_error_code(exc.code),
+            )
         except (OSError, ValueError) as exc:
             out.error(f"Transaction failed: {exc}", exit_codes.LOCK_ERROR)
 

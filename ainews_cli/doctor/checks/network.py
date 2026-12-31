@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-import os
 import socket
 from typing import TYPE_CHECKING
 
+from ainews_cli.doctor.checks.environment import effective_environment
 from ainews_cli.doctor.model import check_fail, check_skip, check_pass
 
 if TYPE_CHECKING:
@@ -16,7 +16,9 @@ def _check_flask_liveness(paths: ResolvedPaths, checks: list[CheckResult]) -> No
     try:
         import requests as _requests
 
-        url = os.environ.get("AINEWS_WEB_URL", "http://localhost:5000")
+        url = effective_environment(paths).get(
+            "AINEWS_WEB_URL", "http://localhost:5000"
+        )
         resp = _requests.get(f"{url}/health", timeout=5)
         if resp.status_code == 200:
             checks.append(check_pass("flask_liveness", "Flask liveness OK"))
@@ -42,7 +44,9 @@ def _check_readiness(paths: ResolvedPaths, checks: list[CheckResult]) -> None:
     try:
         import requests as _requests
 
-        url = os.environ.get("AINEWS_WEB_URL", "http://localhost:5000")
+        url = effective_environment(paths).get(
+            "AINEWS_WEB_URL", "http://localhost:5000"
+        )
         resp = _requests.get(f"{url}/health", timeout=5)
         if resp.status_code == 200:
             body = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
@@ -105,7 +109,8 @@ def _check_celery_workers(paths: ResolvedPaths, checks: list[CheckResult]) -> No
 
 
 def _check_smtp_connectivity(paths: ResolvedPaths, checks: list[CheckResult]) -> None:
-    smtp_host = os.environ.get("SMTP_HOST")
+    env = effective_environment(paths)
+    smtp_host = env.get("SMTP_HOST")
     if not smtp_host:
         checks.append(check_skip(
             "smtp_connectivity",
@@ -115,7 +120,7 @@ def _check_smtp_connectivity(paths: ResolvedPaths, checks: list[CheckResult]) ->
     try:
         import smtplib
 
-        smtp_port = int(os.environ.get("SMTP_PORT", "587"))
+        smtp_port = int(env.get("SMTP_PORT", "587"))
         with smtplib.SMTP(smtp_host, smtp_port, timeout=5) as server:
             server.ehlo()
         checks.append(check_pass("smtp_connectivity", f"SMTP {smtp_host}:{smtp_port} reachable"))

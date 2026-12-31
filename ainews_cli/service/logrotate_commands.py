@@ -15,7 +15,7 @@ from pathlib import Path
 import typer
 
 from ainews_cli import exit_codes
-from ainews_cli.context import CLIContext
+from ainews_cli.context import CLIContext, resolve_json_mode
 from ainews_cli.output import OutputFormatter
 
 app = typer.Typer(help="Log rotation management", no_args_is_help=True)
@@ -221,9 +221,7 @@ def configure_rotation(
     json_output: bool = typer.Option(False, "--json", help="Output in JSON format"),
 ) -> None:
     """Configure logrotate for ainews file logs."""
-    _ctx.json_output = json_output
-    global _out
-    _out = OutputFormatter(json_mode=json_output)
+    json_mode = resolve_json_mode(_ctx, _out, json_output)
 
     from ainews_cli.service.logrotate import build_logrotate_rule, render_logrotate_rule
 
@@ -300,7 +298,7 @@ def configure_rotation(
     state["rules"].append(rule_record)
     _save_logrotate_state(state)
 
-    if json_output:
+    if json_mode:
         _out.json_data({
             "success": True,
             "rule": spec.name,
@@ -323,15 +321,13 @@ def validate_rotation(
     json_output: bool = typer.Option(False, "--json", help="Output in JSON format"),
 ) -> None:
     """Validate installed logrotate configuration."""
-    _ctx.json_output = json_output
-    global _out
-    _out = OutputFormatter(json_mode=json_output)
+    json_mode = resolve_json_mode(_ctx, _out, json_output)
 
     state = _load_logrotate_state()
     rules = state.get("rules", [])
 
     if not rules:
-        if json_output:
+        if json_mode:
             _out.json_data({"success": True, "rules": [], "message": "No installed rules found"})
         else:
             _out.info("No installed logrotate rules found.")
@@ -369,7 +365,7 @@ def validate_rotation(
     warnings = [c for c in checks if c["status"] == "WARN"]
     skipped = [c for c in checks if c["status"] == "SKIP"]
 
-    if json_output:
+    if json_mode:
         _out.json_data({
             "success": len(failures) == 0,
             "checks": checks,
@@ -404,9 +400,7 @@ def remove_rotation(
     json_output: bool = typer.Option(False, "--json", help="Output in JSON format"),
 ) -> None:
     """Remove installed logrotate rules."""
-    _ctx.json_output = json_output
-    global _out
-    _out = OutputFormatter(json_mode=json_output)
+    json_mode = resolve_json_mode(_ctx, _out, json_output)
 
     state = _load_logrotate_state()
     rules = state.get("rules", [])
@@ -439,7 +433,7 @@ def remove_rotation(
 
     _save_logrotate_state({"rules": []})
 
-    if json_output:
+    if json_mode:
         _out.json_data({"success": True, "removed": removed, "modified_warned": modified})
     else:
         for name in removed:

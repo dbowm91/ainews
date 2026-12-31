@@ -267,6 +267,27 @@ class ConfigCache:
             logger.warning("Failed to record mtime for %s: %s", key, e)
 
 
+def _with_redis_password(url: str, password: str) -> str:
+    """Return a Redis URL with the password embedded and percent-encoded."""
+    from urllib.parse import quote, urlparse, urlunparse
+
+    parsed = urlparse(url)
+    host = parsed.hostname or ""
+    if not host:
+        return url
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    auth = f":{quote(password, safe='')}"
+    if parsed.username:
+        auth = f"{parsed.username}{auth}"
+    netloc = f"{auth}@{host}"
+    if parsed.port:
+        netloc += f":{parsed.port}"
+    return urlunparse(
+        (parsed.scheme, netloc, parsed.path, parsed.params, parsed.query, parsed.fragment),
+    )
+
+
 def get_config_cache() -> ConfigCache:
     """Return the ConfigCache singleton backed by its own Redis connection pool."""
     global _cache_instance
@@ -287,15 +308,7 @@ def get_config_cache() -> ConfigCache:
         )
         password = _os.environ.get("REDIS_PASSWORD") or _os.environ.get("CONFIG_CACHE_REDIS_PASSWORD")
         if password:
-            from urllib.parse import urlparse, urlunparse
-
-            parsed = urlparse(url)
-            netloc = f":{password}@{parsed.hostname}"
-            if parsed.port:
-                netloc += f":{parsed.port}"
-            url = urlunparse(
-                (parsed.scheme, netloc, parsed.path, parsed.params, parsed.query, parsed.fragment),
-            )
+            url = _with_redis_password(url, password)
 
         redis_max_conn = int(os.environ.get("REDIS_MAX_CONNECTIONS", "20"))
         ssl_env = os.environ.get("REDIS_SSL", "").lower()

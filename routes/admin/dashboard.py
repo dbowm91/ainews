@@ -249,9 +249,7 @@ def _compute_dashboard_stats():
         .all()
     )
     recent_runs = recent_runs_with_running
-    running_count = sum(1 for r in recent_runs_with_running if r[1] == "running")
-    if running_count == 0:
-        running_count = PipelineRun.query.filter_by(status="running").count()
+    running_count = PipelineRun.query.filter_by(status="running").count()
 
     pipeline_health = None
     try:

@@ -82,7 +82,12 @@ class BareMetalDriver:
         self._web_url = web_url or _DEFAULT_WEB_URL
         self._workdir = str(resolved_paths.app_dir.path)
 
-    def start(self, timeout: int = 120) -> LifecycleResult:
+    def start(
+        self,
+        timeout: int = 120,
+        no_wait: bool = False,
+        skip_migrations: bool = False,
+    ) -> LifecycleResult:
         pid = _read_pid(self._paths)
         if pid is not None and _is_running(pid):
             return LifecycleResult(
@@ -120,17 +125,18 @@ class BareMetalDriver:
         except OSError:
             pass
 
-        health_ok, _ = _wait_for_health(
-            f"{self._web_url}/health",
-            timeout=min(timeout, 30),
-        )
-        if not health_ok:
-            return LifecycleResult(
-                success=True,
-                message=f"Process started (PID {proc.pid}) but health check pending",
-                degraded=True,
-                degraded_warnings=["Health check did not succeed within timeout"],
+        if not no_wait:
+            health_ok, _ = _wait_for_health(
+                f"{self._web_url}/health",
+                timeout=min(timeout, 30),
             )
+            if not health_ok:
+                return LifecycleResult(
+                    success=True,
+                    message=f"Process started (PID {proc.pid}) but health check pending",
+                    degraded=True,
+                    degraded_warnings=["Health check did not succeed within timeout"],
+                )
 
         return LifecycleResult(
             success=True,
@@ -228,6 +234,7 @@ class BareMetalDriver:
         tail: int = 100,
         follow: bool = False,
         timestamps: bool = False,
+        raw: bool = False,
     ) -> LogsResult:
         log_file = _find_log_file(self._paths)
         if not log_file.exists():
@@ -238,14 +245,15 @@ class BareMetalDriver:
         except OSError as e:
             return LogsResult(success=False, output=f"Cannot read log file: {e}")
 
-        lines = text.splitlines()
+        all_lines = text.splitlines()
+        lines = all_lines
         if tail > 0:
-            lines = lines[-tail:]
+            lines = all_lines[-tail:]
 
         return LogsResult(
             success=True,
             output="\n".join(lines) + ("\n" if lines else ""),
-            truncated=len(lines) < tail,
+            truncated=tail > 0 and len(all_lines) > len(lines),
         )
 
     def health(self, timeout: int = 10) -> HealthResult:

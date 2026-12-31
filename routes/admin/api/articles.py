@@ -8,7 +8,12 @@ from sqlalchemy.orm import joinedload
 
 from pydantic import ValidationError
 
-from constants import VALID_PIPELINE_STATUSES, VALID_TRANSITIONS, PipelineStatus
+from constants import (
+    VALID_PIPELINE_STATUSES,
+    VALID_TRANSITIONS,
+    PipelineStatus,
+    is_valid_transition,
+)
 from routes import limit_content_length, request_json_object
 from routes.admin import admin_api_bp, require_auth
 from routes.admin.api.utils import api_response
@@ -49,17 +54,24 @@ def _query_looks_like_url(q_str):
 
 
 def _parse_article_ids_params(request):
+    def _optional(name: str) -> str | None:
+        value = request.args.get(name)
+        if value is None:
+            return None
+        value = value.strip()
+        return value or None
+
     try:
         params = ArticleIdsParams(
-            q=request.args.get("q", "", type=str).strip(),
-            status=request.args.get("status", "", type=str).strip() or None,
-            category=request.args.get("category", "", type=str).strip() or None,
-            source_id=request.args.get("source_id", type=int),
-            date_from=request.args.get("date_from", "", type=str).strip() or None,
-            date_to=request.args.get("date_to", "", type=str).strip() or None,
-            impact_min=request.args.get("impact_min", type=int),
-            impact_max=request.args.get("impact_max", type=int),
-            tag=request.args.get("tag", "", type=str).strip() or None,
+            q=(request.args.get("q") or "").strip(),
+            status=_optional("status"),
+            category=_optional("category"),
+            source_id=_optional("source_id"),
+            date_from=_optional("date_from"),
+            date_to=_optional("date_to"),
+            impact_min=_optional("impact_min"),
+            impact_max=_optional("impact_max"),
+            tag=_optional("tag"),
         )
         return params, None
     except ValidationError as e:
@@ -412,7 +424,7 @@ def _bulk_set_status(articles, validated, article_ids, db) -> tuple[Response, in
     for article in articles:
         current_status = article.pipeline_status
         valid_next = VALID_TRANSITIONS.get(current_status, frozenset())
-        if new_status not in valid_next:
+        if not is_valid_transition(current_status, new_status):
             return api_response(
                 error=f"Invalid transition from '{current_status}' to '{new_status}'. "
                 f"Valid transitions from '{current_status}': {', '.join(sorted(valid_next)) if valid_next else 'none'}",

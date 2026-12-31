@@ -22,6 +22,12 @@ class AuthResult:
     response: Response | tuple[Response, int] | None = None
 
 
+def _unauthenticated_response():
+    if request.path.startswith("/api"):
+        return jsonify({"error": "Unauthorized", "message": "Authentication required"}), 401
+    return redirect(url_for("admin.login"))
+
+
 def authenticate_request():
     """Check authentication for the current request.
 
@@ -52,9 +58,7 @@ def authenticate_request():
         return jsonify({"error": "Invalid API token"}), 401
 
     if not session.get("admin"):
-        if request.path.startswith("/api"):
-            return jsonify({"error": "Unauthorized", "message": "Authentication required"}), 401
-        return redirect(url_for("admin.login"))
+        return _unauthenticated_response()
     stored_ip = session.get("ip")
     stored_user_agent = session.get("user_agent")
     current_ip = request.remote_addr or "unknown"
@@ -62,11 +66,11 @@ def authenticate_request():
     if stored_ip and stored_ip != current_ip:
         session.pop("admin", None)
         logger.warning("Session hijacking detected: IP mismatch (%s vs %s)", stored_ip, current_ip)
-        return redirect(url_for("admin.login"))
+        return _unauthenticated_response()
     if stored_user_agent and stored_user_agent != current_user_agent:
         session.pop("admin", None)
         logger.warning("Session hijacking detected: User-Agent mismatch")
-        return redirect(url_for("admin.login"))
+        return _unauthenticated_response()
     request_id = get_request_id()
     logger.info(
         "Admin access: %s %s",

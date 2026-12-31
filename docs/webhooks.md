@@ -32,10 +32,13 @@ Webhooks notify external systems when events occur in the pipeline.
 {
   "name": "My Webhook",
   "url": "https://example.com/webhook",
-  "events": ["article.published"],
-  "secret": "optional-secret"
+  "events": ["article.published"]
 }
 ```
+
+The server generates the signing secret. Its plaintext value is returned once
+in the create response (`data.webhook.secret`); subsequent list and get
+responses expose only `secret_masked`.
 
 ### Update Webhook
 
@@ -46,9 +49,13 @@ Webhooks notify external systems when events occur in the pipeline.
   "name": "Updated Name",
   "url": "https://example.com/new-webhook",
   "events": ["article.published", "article.selected"],
-  "active": true
+  "active": true,
+  "regenerate_secret": false
 }
 ```
+
+Setting `regenerate_secret` to `true` replaces the signing secret and returns
+the new plaintext once in `data.webhook.secret`.
 
 ### Delete Webhook
 
@@ -70,7 +77,8 @@ Returns delivery history with status codes and responses.
 
 Webhook secrets are encrypted using Fernet (AES-128-CBC) when stored.
 
-- New secrets: prefixed with `enc:`
+- New secrets: prefixed with `v2:enc:`
+- Legacy `enc:` (including double-prefixed `enc:v2:enc:`) and `v1:enc:` values: supported for decryption
 - Legacy plaintext: supported for decryption
 - Key: `WEBHOOK_SECRET_KEY` environment variable
 

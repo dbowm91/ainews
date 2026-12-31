@@ -382,7 +382,7 @@ def _validate_sources_schema(
                 )
             )
             continue
-        for required_key in ("id", "url", "type"):
+        for required_key in ("id", "type"):
             if required_key not in item:
                 diags.append(
                     Diagnostic(
@@ -394,7 +394,42 @@ def _validate_sources_schema(
                         remediation=f"Add '{required_key}' to source entry at index {idx}.",
                     )
                 )
+        if "url" not in item and not isinstance(item.get("config"), dict):
+            diags.append(
+                Diagnostic(
+                    severity="error",
+                    code="SCHEMA_VIOLATION",
+                    file=file_name,
+                    key=f"sources[{idx}].url",
+                    message=f"Source at index {idx} is missing required key 'url'.",
+                    remediation=f"Add 'url' to source entry at index {idx}.",
+                )
+            )
     return diags
+
+
+def _normalize_sources_data(
+    resolved_data: Any, file_name: str
+) -> tuple[list[dict[str, Any]], list[Diagnostic]]:
+    """Normalize list or wrapped sources data and validate its schema."""
+    if isinstance(resolved_data, list):
+        return resolved_data, _validate_sources_schema(resolved_data, file_name)
+    if isinstance(resolved_data, dict):
+        wrapped = resolved_data.get("sources")
+        if isinstance(wrapped, list):
+            return wrapped, _validate_sources_schema(wrapped, file_name)
+        if wrapped is not None:
+            return [], [
+                Diagnostic(
+                    severity="error",
+                    code="SCHEMA_VIOLATION",
+                    file=file_name,
+                    key="sources",
+                    message="Field 'sources' must be a list.",
+                    remediation="Set sources to a list of source definitions.",
+                )
+            ]
+    return [], []
 
 
 def _validate_topics_schema(
@@ -486,11 +521,11 @@ def load_all_configs(
             all_diags.extend(
                 _validate_pipeline_schema(resolved_data, file_path.name)
             )
-        elif provenance_prefix == "sources" and isinstance(resolved_data, list):
-            sources_data = resolved_data
-            all_diags.extend(
-                _validate_sources_schema(resolved_data, file_path.name)
+        elif provenance_prefix == "sources":
+            sources_data, sources_diags = _normalize_sources_data(
+                resolved_data, file_path.name
             )
+            all_diags.extend(sources_diags)
         elif provenance_prefix == "topics" and isinstance(resolved_data, dict):
             topics_data = resolved_data
             all_diags.extend(

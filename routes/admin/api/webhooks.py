@@ -1,7 +1,7 @@
 import json
 import logging
-import secrets
 from datetime import datetime, timezone
+from typing import Any
 
 from flask import Response
 
@@ -28,11 +28,10 @@ def _mask_secret(secret: str) -> str:
     return f"{secret[:4]}...{secret[-4:]}"
 
 
-def _encrypt_new_secret() -> str:
-    from services.webhooks import _encrypt_secret
+def _new_webhook_secret() -> tuple[str, str]:
+    from services.webhooks import create_webhook_secret
 
-    plaintext = secrets.token_urlsafe(32)
-    return f"enc:{_encrypt_secret(plaintext)}"
+    return create_webhook_secret()
 
 
 def _get_webhook_secret(webhook: object) -> str:
@@ -40,18 +39,32 @@ def _get_webhook_secret(webhook: object) -> str:
     secret: str = getattr(webhook, "secret", "") or ""
     if not secret:
         return ""
-    if secret.startswith("enc:"):
-        try:
-            from services.webhooks import _decrypt_secret
+    from services.webhooks import WebhookSecretDecryptionError, decrypt_webhook_secret
 
-            decrypted: str = _decrypt_secret(secret[4:])
-            return decrypted
-        except Exception:  # noqa: BLE001 non-critical fallback
-            logger.warning(
-                "Failed to decrypt webhook secret %s, using fallback", getattr(webhook, "id", None),
-            )
-            return secret[4:]
-    return secret
+    try:
+        return decrypt_webhook_secret(secret, webhook_id=getattr(webhook, "id", None))
+    except WebhookSecretDecryptionError:
+        logger.warning(
+            "Failed to decrypt webhook secret %s, using empty secret",
+            getattr(webhook, "id", None),
+        )
+        return ""
+
+
+def _masked_secret(webhook: object) -> str | None:
+    secret = _get_webhook_secret(webhook)
+    return _mask_secret(secret) if secret else None
+
+
+def _validate_events(events: object, *, allow_empty: bool = False) -> tuple[list[str] | None, str | None]:
+    if not isinstance(events, list) or (not events and not allow_empty):
+        return None, "events must be a list" if allow_empty else "events must be a non-empty list"
+    if any(not isinstance(event, str) for event in events):
+        return None, "events must contain strings"
+    invalid_events = [event for event in events if event not in KNOWN_WEBHOOK_EVENTS]
+    if invalid_events:
+        return None, f"unknown event types: {invalid_events}"
+    return events, None
 
 
 @admin_api_bp.route("/webhooks", methods=["GET"])
@@ -67,6 +80,7 @@ def list_webhooks() -> tuple[Response, int]:
                     "id": w.id,
                     "name": w.name,
                     "url": w.url,
+                    "secret_masked": _masked_secret(w),
                     "events": w.events or [],
                     "active": w.active,
                     "created_at": w.created_at.isoformat() if w.created_at else None,
@@ -98,14 +112,16 @@ def create_webhook() -> tuple[Response, int] | Response:
     if not data:
         return api_response(error="Invalid JSON body", status=400)
 
-    name = data.get("name", "").strip()
-    url = data.get("url", "").strip()
+    raw_name = data.get("name", "")
+    raw_url = data.get("url", "")
     events = data.get("events", [])
 
-    if not name:
+    if not isinstance(raw_name, str) or not raw_name.strip():
         return api_response(error="name is required", status=400)
-    if not url:
+    if not isinstance(raw_url, str) or not raw_url.strip():
         return api_response(error="url is required", status=400)
+    name = raw_name.strip()
+    url = raw_url.strip()
     try:
         from services.url import validate_url_safe
 
@@ -113,16 +129,16 @@ def create_webhook() -> tuple[Response, int] | Response:
     except (UnsafeURLError, ValueError) as e:
         logger.debug("Invalid webhook URL: %s", e)
         return api_response(error=f"Invalid URL: {e}", status=400)
-    if not events or not isinstance(events, list):
-        return api_response(error="events must be a non-empty list", status=400)
-    invalid_events = [e for e in events if e not in KNOWN_WEBHOOK_EVENTS]
-    if invalid_events:
-        return api_response(error=f"unknown event types: {invalid_events}", status=400)
+    validated_events, events_error = _validate_events(events)
+    if events_error:
+        return api_response(error=events_error, status=400)
+    events = validated_events
 
+    plaintext_secret, stored_secret = _new_webhook_secret()
     webhook = Webhook(
         name=name,
         url=url,
-        secret=_encrypt_new_secret(),
+        secret=stored_secret,
         events=events,
         active=True,
     )
@@ -153,7 +169,7 @@ def create_webhook() -> tuple[Response, int] | Response:
                 "id": webhook.id,
                 "name": webhook.name,
                 "url": webhook.url,
-                "secret": _mask_secret(webhook.secret),
+                "secret": plaintext_secret,
                 "events": webhook.events,
             },
         },
@@ -174,6 +190,7 @@ def get_webhook(webhook_id: int) -> tuple[Response, int]:
                 "id": webhook.id,
                 "name": webhook.name,
                 "url": webhook.url,
+                "secret_masked": _masked_secret(webhook),
                 "events": webhook.events or [],
                 "active": webhook.active,
                 "created_at": webhook.created_at.isoformat()
@@ -204,6 +221,36 @@ def get_webhook(webhook_id: int) -> tuple[Response, int]:
     )
 
 
+def _apply_webhook_fields(webhook: Any, data: dict[str, Any]) -> Response | None:
+    """Apply validated scalar fields from *data* to *webhook*."""
+    if "name" in data:
+        if not isinstance(data["name"], str) or not data["name"].strip():
+            return api_response(error="name must be a non-empty string", status=400)
+        webhook.name = data["name"].strip()
+    if "url" in data:
+        if not isinstance(data["url"], str) or not data["url"].strip():
+            return api_response(error="url must be a non-empty string", status=400)
+        new_url = data["url"].strip()
+        try:
+            from services.url import validate_url_safe
+
+            validate_url_safe(new_url)
+        except (UnsafeURLError, ValueError) as e:
+            logger.debug("Invalid webhook URL update: %s", e)
+            return api_response(error=f"Invalid URL: {e}", status=400)
+        webhook.url = new_url
+    if "events" in data:
+        validated_events, events_error = _validate_events(data["events"], allow_empty=True)
+        if events_error:
+            return api_response(error=events_error, status=400)
+        webhook.events = validated_events
+    if "active" in data:
+        if not isinstance(data["active"], bool):
+            return api_response(error="active must be a boolean", status=400)
+        webhook.active = data["active"]
+    return None
+
+
 @admin_api_bp.route("/webhooks/<int:webhook_id>", methods=["PUT", "PATCH"])
 @require_auth
 @csrf_for_session_auth
@@ -216,29 +263,15 @@ def update_webhook(webhook_id: int) -> tuple[Response, int] | Response:
     if not data:
         return api_response(error="Invalid JSON body", status=400)
 
-    if "name" in data:
-        webhook.name = data["name"].strip()
-    if "url" in data:
-        new_url = data["url"].strip()
-        try:
-            from services.url import validate_url_safe
-
-            validate_url_safe(new_url)
-        except (UnsafeURLError, ValueError) as e:
-            logger.debug("Invalid webhook URL update: %s", e)
-            return api_response(error=f"Invalid URL: {e}", status=400)
-        webhook.url = new_url
-    if "events" in data:
-        if not isinstance(data["events"], list):
-            return api_response(error="events must be a list", status=400)
-        invalid_events = [e for e in data["events"] if e not in KNOWN_WEBHOOK_EVENTS]
-        if invalid_events:
-            return api_response(error=f"unknown event types: {invalid_events}", status=400)
-        webhook.events = data["events"]
-    if "active" in data:
-        webhook.active = bool(data["active"])
+    error_response = _apply_webhook_fields(webhook, data)
+    if error_response is not None:
+        return error_response
+    if "regenerate_secret" in data and not isinstance(data["regenerate_secret"], bool):
+        return api_response(error="regenerate_secret must be a boolean", status=400)
+    regenerated_secret = None
     if data.get("regenerate_secret"):
-        webhook.secret = _encrypt_new_secret()
+        regenerated_secret, stored_secret = _new_webhook_secret()
+        webhook.secret = stored_secret
 
     error = commit(db, "Failed to update webhook")
     if error:
@@ -260,6 +293,11 @@ def update_webhook(webhook_id: int) -> tuple[Response, int] | Response:
     except Exception:  # noqa: BLE001 - best-effort audit logging
         logger.warning("Audit logging failed for webhook_update")
 
+    if regenerated_secret is not None:
+        return api_response(
+            data={"webhook": {"id": webhook.id, "secret": regenerated_secret}},
+            meta={"message": "Webhook updated"},
+        )
     return api_response(meta={"message": "Webhook updated"})
 
 

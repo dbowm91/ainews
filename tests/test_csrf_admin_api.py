@@ -121,6 +121,10 @@ class TestCsrfEnforcedWithConfig:
         )
         assert resp.status_code != 400
 
+    def test_unauthenticated_protected_route_returns_401_before_csrf(self, csrf_app, csrf_client):
+        resp = csrf_client.post("/api/v1/newsletter/preview")
+        assert resp.status_code == 401
+
 
 class TestCsrfBearerBypass:
     """Bearer requests bypass global CSRF because API blueprints are exempt.
@@ -154,6 +158,24 @@ class TestCsrfBearerBypass:
             headers={"Authorization": f"Bearer {api_token}"},
         )
         assert resp.status_code == 200
+
+    def test_bearer_skips_csrf_on_newsletter_preview(self, csrf_app, csrf_client, api_token):
+        resp = csrf_client.post(
+            "/api/v1/newsletter/preview",
+            headers={"Authorization": f"Bearer {api_token}"},
+        )
+        assert resp.status_code != 401
+        assert "CSRF" not in resp.get_data(as_text=True)
+
+    def test_bearer_skips_csrf_on_memory_maintenance_preview(
+        self, csrf_app, csrf_client, api_token
+    ):
+        resp = csrf_client.post(
+            "/api/v1/memory/maintenance-preview",
+            headers={"Authorization": f"Bearer {api_token}"},
+        )
+        assert resp.status_code != 401
+        assert "CSRF" not in resp.get_data(as_text=True)
 
     def test_session_without_csrf_returns_400(self, csrf_app, csrf_client):
         _setup_csrf_session(csrf_client, "")

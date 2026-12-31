@@ -21,10 +21,6 @@ from urllib.parse import urljoin
 
 import requests
 import requests.adapters
-import urllib3.connection
-import urllib3.connectionpool
-import urllib3.poolmanager
-import urllib3.util.connection
 
 from services.url import UnsafeURLError, _resolve_and_check, validate_url_safe
 
@@ -42,122 +38,14 @@ __all__ = [
 ]
 
 
-class PinnedHTTPConnection(urllib3.connection.HTTPConnection):
-    """HTTPConnection that TCP-connects to a pre-validated IP instead of resolving DNS."""
-
-    def __init__(self, *args, pinned_ip: str = "", **kwargs):
-        self._pinned_ip = pinned_ip
-        super().__init__(*args, **kwargs)
-
-    def _new_conn(self):
-        conn = urllib3.util.connection.create_connection(
-            (self._pinned_ip, self.port or (443 if self.scheme == "https" else 80)),
-            self.timeout,
-        )
-        return conn
-
-
-class PinnedHTTPSConnection(urllib3.connection.HTTPSConnection):
-    """HTTPSConnection pinned to an IP; TLS uses the original hostname for SNI."""
-
-    def __init__(self, *args, pinned_ip: str = "", **kwargs):
-        self._pinned_ip = pinned_ip
-        super().__init__(*args, **kwargs)
-
-    def _new_conn(self):
-        conn = urllib3.util.connection.create_connection(
-            (self._pinned_ip, self.port or 443),
-            self.timeout,
-        )
-        return conn
-
-
-class PinnedHTTPConnectionPool(urllib3.connectionpool.HTTPConnectionPool):
-    """Connection pool that uses PinnedHTTPConnection."""
-
-    ConnectionCls = PinnedHTTPConnection
-
-    def _new_conn(self):
-        conn = self.ConnectionCls(
-            host=self.host,
-            port=self.port,
-            timeout=self.timeout,
-            pinned_ip=getattr(self, "pinned_ip", ""),
-        )
-        return conn
-
-
-class PinnedHTTPSConnectionPool(urllib3.connectionpool.HTTPSConnectionPool):
-    """Connection pool that uses PinnedHTTPSConnection."""
-
-    ConnectionCls = PinnedHTTPSConnection
-
-    def _new_conn(self):
-        conn = self.ConnectionCls(
-            host=self.host,
-            port=self.port,
-            timeout=self.timeout,
-            pinned_ip=getattr(self, "pinned_ip", ""),
-        )
-        return conn
-
-
-class PinnedPoolManager(urllib3.poolmanager.PoolManager):
-    """PoolManager that injects the pinned IP into connection pools."""
-
-    def __init__(self, pinned_ip: str = "", original_host: str = "", **kwargs):
-        super().__init__(**kwargs)
-        self._pinned_ip = pinned_ip
-        self._original_host = original_host
-        # super().__init__() installs module-default pool classes.
-        self.pool_classes_by_scheme = {
-            "http": PinnedHTTPConnectionPool,
-            "https": PinnedHTTPSConnectionPool,
-        }
-
-    def _new_pool(self, scheme, host, port, **kwargs):
-        pool = super()._new_pool(scheme, host, port, **kwargs)
-        pool.pinned_ip = self._pinned_ip
-        pool.original_host = self._original_host
-        return pool
-
-
-class PinnedIPAdapter(requests.adapters.HTTPAdapter):
-    """HTTPAdapter that pins connections to a validated IP without global state.
-
-    Each connection object carries its own pinned IP in a PinnedPoolManager.
-    """
-
-    def __init__(
-        self,
-        pinned_ip: str,
-        original_host: str,
-        original_port: int | None = None,
-        scheme: str = "https",
-        **kwargs,
-    ):
-        self.pinned_ip = pinned_ip
-        self.original_host = original_host
-        self.original_port = original_port
-        self.scheme = scheme
-        super().__init__(**kwargs)
-
-    def _host_header(self) -> str:
-        """Return the Host header value, including port for non-default ports."""
-        default_port = 443 if self.scheme == "https" else 80
-        if self.original_port is not None and self.original_port != default_port:
-            return f"{self.original_host}:{self.original_port}"
-        return self.original_host
-
-    def init_poolmanager(self, *args, **kwargs):
-        self.poolmanager = PinnedPoolManager(
-            pinned_ip=self.pinned_ip,
-            original_host=self.original_host,
-        )
-
-    def send(self, request, **kwargs):  # type: ignore[override]
-        request.headers["Host"] = self._host_header()
-        return super().send(request, **kwargs)
+from utils.pinned_http import (  # noqa: E402,F401 - re-exported for compatibility
+    PinnedHTTPConnection,
+    PinnedHTTPConnectionPool,
+    PinnedHTTPSConnection,
+    PinnedHTTPSConnectionPool,
+    PinnedIPAdapter,
+    PinnedPoolManager,
+)
 
 
 def _safe_int_env(name: str, default: int) -> int:
@@ -558,7 +446,10 @@ def _fetch_following_redirects(
             continue
 
         charset = _extract_charset(state.content_type) or "utf-8"
-        text = hop.body.decode(charset, errors="replace")
+        try:
+            text = hop.body.decode(charset, errors="replace")
+        except LookupError:
+            text = hop.body.decode("utf-8", errors="replace")
         logger.info(
             "safe_fetch ok url=%s status=%d duration=%.3fs content_type=%s",
             _redact_url(current_url),

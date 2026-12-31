@@ -15,3 +15,15 @@ BACKUP_ERROR = 9
 UPDATE_ERROR = 10
 UNINSTALL_ERROR = 11
 SERVICE_ERROR = 12
+
+
+def transaction_error_code(code: str) -> int:
+    """Map a transaction error code to a stable CLI exit code."""
+    return {
+        "LOCK_BUSY": LOCK_ERROR,
+        "VALIDATION_FAILED": VALIDATION_ERROR,
+        "EXTERNAL_MODIFICATION": CONFIG_ERROR,
+        "APPLY_FAILED": IO_ERROR,
+        "ROLLBACK_NOT_FOUND": ROLLBACK_ERROR,
+        "ROLLBACK_MISSING": ROLLBACK_ERROR,
+    }.get(code, CONFIG_ERROR)

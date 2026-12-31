@@ -15,7 +15,7 @@ from sqlalchemy.orm import joinedload
 from constants import PER_PAGE_NEWSLETTERS
 from extensions import db
 from routes.admin import admin_api_bp, admin_bp, require_auth
-from routes.decorators import validate_csrf_token, wants_html
+from routes.decorators import csrf_for_session_auth, validate_csrf_token, wants_html
 from services.audit import log_admin_action
 from services.task_security import get_signed_kwargs
 
@@ -249,7 +249,7 @@ def newsletters_stats():
 
 @admin_api_bp.route("/newsletter/preview", methods=["POST"])
 @require_auth
-@validate_csrf_token
+@csrf_for_session_auth
 def newsletter_preview():
     """Generate newsletter HTML preview without sending emails."""
     from datetime import datetime, timedelta, timezone

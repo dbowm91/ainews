@@ -21,7 +21,10 @@ def _validate_feed(feed: Any) -> bool:
     return True
 
 
-def _scrape_feed_fallback(url: str, session: requests.Session, timeout: int = 15) -> list[dict[str, Any]]:
+def _scrape_feed_fallback(
+    url: str, session: requests.Session, timeout: int = 15,
+    max_items: int | None = None,
+) -> list[dict[str, Any]]:
     """Extract items from HTML page using BeautifulSoup when feed parsing fails."""
     resp = session.get(url, timeout=timeout)
     resp.raise_for_status()
@@ -35,7 +38,7 @@ def _scrape_feed_fallback(url: str, session: requests.Session, timeout: int = 15
                 "title": title_el.get_text(strip=True),
                 "link": link_el.get("href", link_el.get_text(strip=True)),
             })
-    return items
+    return items[:max_items] if max_items is not None else items
 
 
 @register_adapter("rss")
@@ -66,7 +69,9 @@ class RSSAdapter(BaseSourceAdapter):
         resp.raise_for_status()
         feed = feedparser.parse(resp.content)
         if not _validate_feed(feed):
-            return _scrape_feed_fallback(cfg.feed_url, self._session, cfg.request_timeout)
+            return _scrape_feed_fallback(
+                cfg.feed_url, self._session, cfg.request_timeout, cfg.max_items,
+            )
         return feed.entries[: cfg.max_items]  # type: ignore[no-any-return]
 
     def parse_item(self, raw: Any) -> Optional[RawItem]:

@@ -11,7 +11,7 @@ import services.search.google
 import services.search.searxng
 import services.search.sqlite_fts
 import services.search.hybrid  # noqa: F401 - registers search provider plugin
-from services.circuit_breaker import get_breaker
+from services.circuit_breaker import CircuitOpenError, get_breaker
 from services.search.evidence import ProviderFailure, SearchOutcome, SearchStatus
 from services.search.base import (
     BaseSearchProvider,
@@ -24,7 +24,9 @@ from services.search.base import (
 logger = logging.getLogger(__name__)
 _SEARCH_EXECUTOR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="search-attempt")
 _SEARCH_SLOTS = threading.BoundedSemaphore(8)
-_TRANSIENT_EXCEPTIONS = (ImportError, OSError, ConnectionError, TimeoutError)
+_TRANSIENT_EXCEPTIONS = (
+    ImportError, OSError, ConnectionError, TimeoutError, CircuitOpenError,
+)
 
 
 def record_search_success(provider_id: str) -> None:
@@ -70,7 +72,9 @@ def _make_failure(provider_id: str, exc: BaseException, *, deadline: bool = Fals
     return SearchOutcome(
         [], SearchStatus.FAILED, provider_attempts=(provider_id,),
         provider_failures=(type(exc).__name__,),
-        failure_details=(ProviderFailure(provider_id, type(exc).__name__),),
+        failure_details=(ProviderFailure(
+            provider_id, type(exc).__name__, retryable=transient,
+        ),),
         deadline_exceeded=deadline or isinstance(exc, TimeoutError), retryable=transient,
     )
 
@@ -82,6 +86,12 @@ def _run_provider_attempt(candidate_id: str, query: str, max_results: int, remai
         return _make_failure(candidate_id, exc)
     except (ValueError, TypeError, AttributeError, RuntimeError) as exc:
         return _make_failure(candidate_id, exc)
+    breaker = get_breaker(f"search:{candidate_id}")
+    if not breaker.can_execute():
+        return _make_failure(
+            candidate_id,
+            CircuitOpenError(f"Circuit search:{candidate_id} is {breaker.state.value}"),
+        )
     if remaining <= 0 or not _SEARCH_SLOTS.acquire(timeout=max(0.0, remaining)):
         return _make_failure(
             candidate_id, TimeoutError("search deadline exhausted waiting for capacity"),
@@ -180,7 +190,9 @@ def search_web_detailed(
             duration_ms=(time.monotonic() - started) * 1000,
             fallback_used=fallback_used,
         )
-    except (ImportError, ConnectionError, TimeoutError, ValueError, AttributeError, RuntimeError) as exc:
+    except _TRANSIENT_EXCEPTIONS + (
+        ValueError, AttributeError, RuntimeError,
+    ) as exc:
         logger.warning("Detailed web search failed (%s)", type(exc).__name__)
         return _make_failure(provider_id or "configured", exc)
 

@@ -6,7 +6,7 @@ from typing import Optional
 import typer
 
 from ainews_cli import exit_codes
-from ainews_cli.context import CLIContext
+from ainews_cli.context import CLIContext, resolve_json_mode
 from ainews_cli.output import OutputFormatter
 
 app = typer.Typer(help="Lifecycle management commands")
@@ -31,9 +31,7 @@ def start(
     json_output: bool = typer.Option(False, "--json", help="Output in JSON format"),
 ) -> None:
     """Start the ainews services."""
-    _ctx.json_output = json_output
-    global _out
-    _out = OutputFormatter(json_mode=json_output)
+    json_mode = resolve_json_mode(_ctx, _out, json_output)
 
     if not skip_doctor:
         from ainews_cli.doctor import run_doctor
@@ -41,7 +39,7 @@ def start(
         report = run_doctor()
         if not report.all_passed:
             _out.warning("Doctor checks failed. Use --skip-doctor to bypass.")
-            if not json_output:
+            if not json_mode:
                 for check in report.checks:
                     if not check.passed:
                         _out.error(f"  {check.name}: {check.message}")
@@ -56,9 +54,9 @@ def start(
         if not migration_result["success"]:
             _out.error(f"Migration failed: {migration_result['error']}", exit_codes.GENERAL_ERROR)
 
-    result = driver.start(timeout=timeout, no_wait=no_wait)
+    result = driver.start(timeout=timeout, no_wait=no_wait, skip_migrations=skip_migrations)
 
-    if _ctx.json_output:
+    if json_mode:
         _out.json_data({
             "success": result.success,
             "message": result.message,
@@ -107,9 +105,7 @@ def restart(
     json_output: bool = typer.Option(False, "--json", help="Output in JSON format"),
 ) -> None:
     """Restart the ainews services."""
-    _ctx.json_output = json_output
-    global _out
-    _out = OutputFormatter(json_mode=json_output)
+    json_mode = resolve_json_mode(_ctx, _out, json_output)
 
     if not skip_doctor:
         from ainews_cli.doctor import run_doctor
@@ -122,7 +118,7 @@ def restart(
     driver = _get_driver()
     result = driver.restart(timeout=timeout)
 
-    if _ctx.json_output:
+    if json_mode:
         _out.json_data({
             "success": result.success,
             "message": result.message,
@@ -147,14 +143,12 @@ def status(
     json_output: bool = typer.Option(False, "--json", help="Output in JSON format"),
 ) -> None:
     """Show service status."""
-    _ctx.json_output = json_output
-    global _out
-    _out = OutputFormatter(json_mode=json_output)
+    json_mode = resolve_json_mode(_ctx, _out, json_output)
 
     driver = _get_driver()
     result = driver.status()
 
-    if _ctx.json_output:
+    if json_mode:
         data = {
             "success": result.success,
             "services": [
@@ -219,14 +213,12 @@ def health(
     json_output: bool = typer.Option(False, "--json", help="Output in JSON format"),
 ) -> None:
     """Check service health."""
-    _ctx.json_output = json_output
-    global _out
-    _out = OutputFormatter(json_mode=json_output)
+    json_mode = resolve_json_mode(_ctx, _out, json_output)
 
     driver = _get_driver()
     result = driver.health(timeout=timeout)
 
-    if _ctx.json_output:
+    if json_mode:
         _out.json_data({
             "success": result.success,
             "status": result.status,
@@ -252,14 +244,12 @@ def smoke(
     json_output: bool = typer.Option(False, "--json", help="Output in JSON format"),
 ) -> None:
     """Run post-deploy smoke checks."""
-    _ctx.json_output = json_output
-    global _out
-    _out = OutputFormatter(json_mode=json_output)
+    json_mode = resolve_json_mode(_ctx, _out, json_output)
 
     driver = _get_driver()
     result = driver.smoke(timeout=timeout)
 
-    if _ctx.json_output:
+    if json_mode:
         _out.json_data({
             "success": result.success,
             "passed": result.passed,

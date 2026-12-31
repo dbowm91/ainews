@@ -72,7 +72,7 @@ def run_doctor(
             mode={"quick": quick, "production": production, "network": network},
         )
 
-    _check_port_available(checks)
+    _check_port_available(checks, paths)
     _check_docker_available(checks)
     _check_compose_available(checks)
     _check_placeholder_values(paths, checks)

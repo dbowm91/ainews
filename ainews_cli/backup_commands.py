@@ -9,6 +9,13 @@ from ainews_cli.context import CLIContext
 from ainews_cli.output import OutputFormatter
 
 
+def _backup_error_exit(exc: object) -> int:
+    code = getattr(exc, "code", "")
+    if code == "LOCK_BUSY":
+        return exit_codes.LOCK_ERROR
+    return exit_codes.BACKUP_ERROR
+
+
 def register_commands(  # noqa: C901
     main_app: typer.Typer,
     ctx: CLIContext,
@@ -26,12 +33,14 @@ def register_commands(  # noqa: C901
         tag: Optional[str] = typer.Option(None, "--tag", help="Optional tag for the backup"),
     ) -> None:
         """Create a new backup of configuration and data."""
-        from ainews_config.backup import create_backup
+        from ainews_config.backup import BackupError, create_backup
 
         config = ctx.ensure_loaded()
 
         try:
             manifest = create_backup(config.paths, include_logs=include_logs, tag=tag)
+        except BackupError as e:
+            out.error(f"Backup failed: {e.message}", _backup_error_exit(e))
         except (OSError, ValueError) as e:
             out.error(f"Backup failed: {e}", exit_codes.IO_ERROR)
             return
@@ -53,12 +62,14 @@ def register_commands(  # noqa: C901
     @backup_app.command("list")
     def backup_list_cmd() -> None:
         """List available backups."""
-        from ainews_config.backup import list_backups
+        from ainews_config.backup import BackupError, list_backups
 
         config = ctx.ensure_loaded()
 
         try:
             backups = list_backups(config.paths)
+        except BackupError as e:
+            out.error(f"Failed to list backups: {e.message}", _backup_error_exit(e))
         except (OSError, FileNotFoundError) as e:
             out.error(f"Failed to list backups: {e}", exit_codes.IO_ERROR)
             return
@@ -102,7 +113,7 @@ def register_commands(  # noqa: C901
         backup_id: str = typer.Argument(help="Backup ID to show"),
     ) -> None:
         """Show details of a specific backup."""
-        from ainews_config.backup import show_backup
+        from ainews_config.backup import BackupError, show_backup
 
         config = ctx.ensure_loaded()
 
@@ -110,6 +121,9 @@ def register_commands(  # noqa: C901
             manifest = show_backup(config.paths, backup_id)
         except FileNotFoundError as e:
             out.error(str(e), exit_codes.NOT_FOUND)
+            return
+        except BackupError as e:
+            out.error(f"Failed to read backup: {e.message}", _backup_error_exit(e))
             return
         except (OSError, ValueError) as e:
             out.error(f"Failed to read backup: {e}", exit_codes.IO_ERROR)
@@ -143,7 +157,7 @@ def register_commands(  # noqa: C901
         backup_id: str = typer.Argument(help="Backup ID to verify"),
     ) -> None:
         """Verify the integrity of a backup."""
-        from ainews_config.backup import verify_backup
+        from ainews_config.backup import BackupError, verify_backup
 
         config = ctx.ensure_loaded()
 
@@ -151,6 +165,9 @@ def register_commands(  # noqa: C901
             result = verify_backup(config.paths, backup_id)
         except FileNotFoundError as e:
             out.error(str(e), exit_codes.NOT_FOUND)
+            return
+        except BackupError as e:
+            out.error(f"Verification failed: {e.message}", _backup_error_exit(e))
             return
         except (OSError, ValueError) as e:
             out.error(f"Verification failed: {e}", exit_codes.IO_ERROR)
@@ -180,7 +197,7 @@ def register_commands(  # noqa: C901
         dry_run: bool = typer.Option(False, "--dry-run", help="Preview what would be pruned"),
     ) -> None:
         """Prune old backups based on count, age, and size limits."""
-        from ainews_config.backup import prune_backups
+        from ainews_config.backup import BackupError, prune_backups
 
         config = ctx.ensure_loaded()
 
@@ -192,6 +209,8 @@ def register_commands(  # noqa: C901
                 max_total_bytes=max_total_bytes,
                 dry_run=dry_run,
             )
+        except BackupError as e:
+            out.error(f"Prune failed: {e.message}", _backup_error_exit(e))
         except (OSError, ValueError) as e:
             out.error(f"Prune failed: {e}", exit_codes.IO_ERROR)
             return
@@ -233,7 +252,7 @@ def register_commands(  # noqa: C901
         no_lifecycle: bool = typer.Option(False, "--no-lifecycle", help="Skip service stop/start during restore"),
     ) -> None:
         """Restore configuration and/or data from a backup."""
-        from ainews_config.backup import RestoreError, restore_backup
+        from ainews_config.backup import BackupError, RestoreError, restore_backup
 
         config = ctx.ensure_loaded()
 
@@ -271,6 +290,9 @@ def register_commands(  # noqa: C901
                 data_only=data_only,
                 lifecycle=lifecycle,
             )
+        except BackupError as e:
+            out.error(f"Restore failed: {e.message}", _backup_error_exit(e))
+            return
         except RestoreError as e:
             out.error(f"Restore failed: {e.message}", exit_codes.ROLLBACK_ERROR)
             return
@@ -429,13 +451,15 @@ def register_commands(  # noqa: C901
 
 def _show_restore_plan(config: object, backup_id: str, ctx: CLIContext, out: OutputFormatter) -> None:
     """Display the restore plan for a backup (dry-run mode)."""
-    from ainews_config.backup import plan_restore
+    from ainews_config.backup import BackupError, plan_restore
 
     try:
         plan = plan_restore(config.paths, backup_id)  # type: ignore[attr-defined]
     except FileNotFoundError as e:
         out.error(str(e), exit_codes.NOT_FOUND)
         return
+    except BackupError as e:
+        out.error(f"Failed to plan restore: {e.message}", _backup_error_exit(e))
     except (OSError, ValueError) as e:
         out.error(f"Failed to plan restore: {e}", exit_codes.IO_ERROR)
         return
@@ -484,11 +508,35 @@ def _show_restore_plan(config: object, backup_id: str, ctx: CLIContext, out: Out
         out.info("\nDry run — no changes were made.")
 
 
+class _BackupLifecycleAdapter:
+    """Adapt the lifecycle driver to the backup service protocol."""
+
+    def __init__(self, driver: object) -> None:
+        self._driver = driver
+
+    @staticmethod
+    def _ok(result: object) -> bool:
+        if isinstance(result, bool):
+            return result
+        return bool(getattr(result, "success", False))
+
+    def stop_services(self) -> bool:
+        return self._ok(self._driver.stop())  # type: ignore[attr-defined]
+
+    def start_services(self, timeout: int = 120) -> bool:
+        return self._ok(self._driver.start(timeout=timeout))  # type: ignore[attr-defined]
+
+    def check_health(self, timeout: int = 10) -> bool:
+        return self._ok(self._driver.health(timeout=timeout))  # type: ignore[attr-defined]
+
+
 def _get_lifecycle_driver(config: object) -> object:
-    """Get a lifecycle driver for service management."""
+    """Get a lifecycle driver adapted for backup service management."""
     from ainews_cli.lifecycle.docker_compose import DockerComposeDriver
 
-    return DockerComposeDriver(resolved_paths=config.paths)  # type: ignore[attr-defined]
+    return _BackupLifecycleAdapter(
+        DockerComposeDriver(resolved_paths=config.paths)  # type: ignore[attr-defined]
+    )
 
 
 def _format_size(size_bytes: int) -> str:

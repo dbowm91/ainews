@@ -58,7 +58,9 @@ class APIAdapter(BaseSourceAdapter):
                 break
 
             pages_fetched += 1
-            next_url = self._get_next_url(data, cfg.pagination, pages_fetched - 1)
+            if not cfg.pagination.enabled or cfg.pagination.type == "none":
+                break
+            next_url = self._get_next_url(data, cfg.pagination, pages_fetched)
             if next_url:
                 validate_url_safe(next_url)
 
@@ -106,7 +108,11 @@ class APIAdapter(BaseSourceAdapter):
         qs = parse_qs(parsed.query)
 
         page_param = "page" if "page" in qs else "offset"
-        qs[page_param] = [str(page + 1)]
+        try:
+            current = int(qs[page_param][0]) if page_param in qs else page
+        except (ValueError, IndexError):
+            current = page
+        qs[page_param] = [str(current + 1)]
 
         new_query = urlencode(qs, doseq=True)
         return parsed._replace(query=new_query).geturl()

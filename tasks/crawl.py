@@ -47,6 +47,10 @@ def crawl_source(self, source_config: dict, run_id: int, _signature: str | None 
     from tasks.pipeline import _log_pipeline
     from services.pipeline_cancellation import is_pipeline_run_cancelled
 
+    if not verify_invocation("crawl_source", self.request):
+        logger.error("Invalid signature for crawl_source task")
+        raise ValueError("Invalid task signature")
+
     if is_pipeline_run_cancelled(run_id):
         return {"source_id": source_config.get("id"), "cancelled": True}
 
@@ -197,6 +201,14 @@ def crawl_source(self, source_config: dict, run_id: int, _signature: str | None 
         from services.pipeline_monitor import record_stage_result
 
         record_stage_result("crawl", success=False, run_id=run_id, reason="timeout")
+        raise
+    except (ConnectionError, TimeoutError) as e:
+        db.session.rollback()
+        _log_pipeline(run_id, "crawl", "error", "%s: %s", source_id, e)
+        logger.warning("Transient crawl failure for %s: %s", source_id, e)
+        from services.pipeline_monitor import record_stage_result
+
+        record_stage_result("crawl", success=False, run_id=run_id, reason="retry")
         raise
     except Exception as e:
         db.session.rollback()

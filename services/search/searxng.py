@@ -3,7 +3,6 @@ from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from typing import Any
 
-from services.circuit_breaker import circuit_protected
 from services.search.base import (
     BaseSearchProvider,
     SearchResult,
@@ -15,13 +14,12 @@ logger = logging.getLogger(__name__)
 _EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="searxng_search")
 
 
-@circuit_protected("search_searxng")
 def _search_impl(provider: "SearXNGSearchProvider", query: str, max_results: int) -> list[SearchResult]:
     from services.search.session import get_session
     from services.url import validate_url_safe
 
     search_url = f"{provider.host}/search"
-    validate_url_safe(search_url)
+    validate_url_safe(search_url, allow_private=provider.allow_private)
 
     params = {
         "q": query,
@@ -36,6 +34,7 @@ def _search_impl(provider: "SearXNGSearchProvider", query: str, max_results: int
         search_url,
         params=params,
         timeout=15,
+        allow_private=provider.allow_private,
     )
     resp.raise_for_status()
     data = resp.json()
@@ -62,6 +61,7 @@ class SearXNGSearchProvider(BaseSearchProvider):
         self.host = config.get("host", "http://localhost:8888").rstrip("/")
         self.default_engines = config.get("engines", "")
         self.categories = config.get("categories", "general")
+        self.allow_private = bool(config.get("allow_private", True))
 
     def search(self, query: str, max_results: int = 5) -> list[SearchResult]:
         try:
@@ -87,9 +87,11 @@ class SearXNGSearchProvider(BaseSearchProvider):
             from services.url import UnsafeURLError, validate_url_safe
 
             healthz_url = f"{self.host}/healthz"
-            validate_url_safe(healthz_url)
+            validate_url_safe(healthz_url, allow_private=self.allow_private)
 
-            resp = get_session().get(healthz_url, timeout=5)
+            resp = get_session().get(
+                healthz_url, timeout=5, allow_private=self.allow_private,
+            )
             if resp.ok:
                 return {"provider": self.provider_id, "status": "ok", "host": self.host}
             return {

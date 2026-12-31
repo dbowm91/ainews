@@ -166,9 +166,12 @@ def verify_2fa() -> str | Response:
 
 
 @admin_bp.route("/setup-2fa", methods=["GET", "POST"])
-def setup_2fa() -> str | Response:
-    if not session.get("admin"):
-        return redirect(url_for("admin.login"))
+def setup_2fa() -> str | Response | tuple[Response, int]:
+    from routes.decorators import authenticate_request
+
+    auth_result = authenticate_request()
+    if auth_result is not None:
+        return auth_result
 
     admin_user = AdminUser.query.filter_by(username="admin").first()
     if not admin_user:

@@ -5,6 +5,7 @@ import hmac
 import json
 import logging
 import os
+import secrets
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -12,13 +13,21 @@ from typing import Any
 import requests
 from sqlalchemy.exc import SQLAlchemyError
 
-from services.circuit_breaker import circuit_protected
+from services.circuit_breaker import get_breaker
 
 logger = logging.getLogger(__name__)
 
 MAX_RETRIES = 5
 BASE_DELAY_SECONDS = 2
 MAX_DELAY_SECONDS = 300
+REQUEST_TIMEOUT_SECONDS = 30
+WEBHOOK_RETRY_BUDGET_SECONDS = (
+    MAX_RETRIES * REQUEST_TIMEOUT_SECONDS
+    + sum(
+        min(BASE_DELAY_SECONDS * (2**attempt), MAX_DELAY_SECONDS)
+        for attempt in range(MAX_RETRIES - 1)
+    )
+)
 
 _ENCRYPTION_KEY: bytes | None = None
 _FALLBACK_KEYS: list = []
@@ -118,7 +127,38 @@ def _sign_payload(payload: str, secret: str, timestamp: int | None = None) -> st
     ).hexdigest()
 
 
-@circuit_protected("webhook_delivery")
+def create_webhook_secret() -> tuple[str, str]:
+    """Return a new plaintext signing secret and its stored ciphertext."""
+    plaintext = secrets.token_urlsafe(32)
+    return plaintext, _encrypt_secret(plaintext)
+
+
+def decrypt_webhook_secret(secret: str, webhook_id: int | None = None) -> str:
+    """Decrypt a stored webhook secret, accepting legacy storage formats."""
+    if not secret:
+        return ""
+    if secret.startswith("enc:"):
+        inner = secret[4:]
+        try:
+            return _decrypt_secret(inner)
+        except Exception as e:
+            if inner.startswith(("v2:enc:", "v1:enc:")):
+                logger.warning("Failed to decrypt webhook secret for webhook %s", webhook_id)
+                raise WebhookSecretDecryptionError(
+                    f"Failed to decrypt webhook secret for webhook {webhook_id}",
+                ) from e
+            return inner
+    if secret.startswith(("v2:enc:", "v1:enc:")):
+        try:
+            return _decrypt_secret(secret)
+        except Exception as e:
+            logger.warning("Failed to decrypt webhook secret for webhook %s", webhook_id)
+            raise WebhookSecretDecryptionError(
+                f"Failed to decrypt webhook secret for webhook {webhook_id}",
+            ) from e
+    return secret
+
+
 def _send_webhook_with_retry(
     url: str,
     payload: dict[str, Any],
@@ -147,7 +187,7 @@ def _send_webhook_with_retry(
                 url,
                 data=body,
                 headers=headers,
-                timeout=30,
+                timeout=REQUEST_TIMEOUT_SECONDS,
                 allow_redirects=False,
             )
             if 200 <= response.status_code < 300:
@@ -235,9 +275,24 @@ def dispatch_webhook(
     if idempotency_key:
         payload["idempotency_key"] = idempotency_key
 
-    success, error, status_code, response_body, attempt_number = _send_webhook_with_retry(
-        url, payload, secret, event_type,
-    )
+    breaker = get_breaker("webhook_delivery")
+    if breaker.can_execute():
+        try:
+            outcome = _send_webhook_with_retry(url, payload, secret, event_type)
+        except Exception:
+            breaker.record_failure()
+            raise
+        success, error, status_code, response_body, attempt_number = outcome
+        if success or (status_code is not None and status_code < 500):
+            breaker.record_success()
+        else:
+            breaker.record_failure()
+    else:
+        success = False
+        error = f"Circuit webhook_delivery is {breaker.state.value}"
+        status_code = None
+        response_body = None
+        attempt_number = 0
 
     webhook = db.session.get(Webhook, webhook_id)
     if webhook:
@@ -330,22 +385,4 @@ def trigger_event(
 
 def _get_webhook_secret_from_db(secret: str, webhook_id: int | None = None) -> str:
     """Decrypt webhook secret for use in dispatch. Handles versioned and legacy plaintext."""
-    if not secret:
-        return ""
-    if secret.startswith("v2:enc:"):
-        try:
-            return _decrypt_secret(secret)
-        except Exception as e:
-            logger.warning("Failed to decrypt webhook secret for webhook %s", webhook_id)
-            raise WebhookSecretDecryptionError(
-                f"Failed to decrypt webhook secret for webhook {webhook_id}",
-            ) from e
-    if secret.startswith("enc:") or secret.startswith("v1:enc:"):
-        try:
-            return _decrypt_secret(secret)
-        except Exception as e:
-            logger.warning("Failed to decrypt webhook secret for webhook %s", webhook_id)
-            raise WebhookSecretDecryptionError(
-                f"Failed to decrypt webhook secret for webhook {webhook_id}",
-            ) from e
-    return secret
+    return decrypt_webhook_secret(secret, webhook_id=webhook_id)

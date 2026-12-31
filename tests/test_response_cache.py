@@ -81,6 +81,15 @@ class TestResponseCacheGet:
         )
         assert cache.get("key1") == "value"
 
+    def test_l1_hit_does_not_reset_redis_ttl(self, redis_client):
+        from services.cache import ResponseCache
+
+        cache = ResponseCache(redis_client)
+        cache.set("feed", "xml", ttl=600)
+        assert cache.get("feed") == "xml"
+        redis_client.setex.assert_called_once_with(cache._make_key("feed"), 600, '"xml"')
+        redis_client.expire.assert_not_called()
+
 
 class TestResponseCacheSet:
     def test_set_and_get_roundtrip(self, redis_client):
@@ -141,6 +150,31 @@ class TestResponseCacheInvalidate:
         assert cache.get("rss:all:url1") is None
         assert cache.get("rss:topic:url2") is None
         assert cache.get("other:key") == "v"
+
+    def test_invalidate_uses_memory_lock(self, redis_client):
+        import threading
+
+        from services.cache import ResponseCache
+
+        class RecordingLock:
+            def __init__(self):
+                self._lock = threading.Lock()
+                self.entered = False
+
+            def __enter__(self):
+                self.entered = True
+                return self._lock.__enter__()
+
+            def __exit__(self, *exc):
+                return self._lock.__exit__(*exc)
+
+        cache = ResponseCache(redis_client)
+        cache.set("k1", "v1", ttl=120)
+        recording = RecordingLock()
+        cache._memory_lock = recording
+        cache.invalidate("k1")
+        assert recording.entered is True
+        assert cache.get("k1") is None
 
 
 class TestResponseCacheStats:

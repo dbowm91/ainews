@@ -209,6 +209,39 @@ def test_public_api_cursor_order_filters_and_etag(app, client, monkeypatch):
     assert conditional.status_code == 304
 
 
+def test_public_api_impact_cursor_includes_null_scores(app, client, monkeypatch):
+    from sqlalchemy import update
+    with app.app_context():
+        from models import AgentAccessConfig, Article
+        from services.agent_access import create_credential
+        high = _article("High impact story")
+        high.impact_score = 10
+        zero = _article("Zero impact story")
+        zero.impact_score = 0
+        legacy = _article("Legacy null impact story")
+        db.session.flush()
+        db.session.execute(update(Article).where(Article.id == legacy.id).values(impact_score=None))
+        db.session.add(AgentAccessConfig(id=1, public_api_enabled=True, anonymous_enabled=False))
+        _, token = create_credential("impact reader")
+        db.session.commit()
+        legacy_public_id = legacy.public_id
+        monkeypatch.setattr("services.agent_access._quota", lambda identity, limit: (True, limit - 1, 0))
+    headers = {"Authorization": f"Bearer {token}"}
+    seen = []
+    cursor = None
+    for _ in range(3):
+        url = "/api/public/v1/articles?sort=impact&limit=2" + (f"&cursor={cursor}" if cursor else "")
+        response = client.get(url, headers=headers)
+        assert response.status_code == 200
+        seen.extend(item["public_id"] for item in response.json["items"])
+        cursor = response.json["next_cursor"]
+        if not cursor:
+            break
+    assert len(seen) == 3
+    assert len(set(seen)) == 3
+    assert legacy_public_id in seen
+
+
 def test_reader_api_disabled_and_quota_backend_failure_fail_closed(app, client, monkeypatch):
     from models import AgentAccessConfig
     from redis.exceptions import RedisError

@@ -263,7 +263,7 @@ def recalculate_impact_scores(self):
                 clicks = metric.newsletter_clicks or 0
                 loads = metric.page_loads or 0
                 engagement_score = min((clicks * 10 + loads * 2) / 10, 50)
-                if article.impact_score < engagement_score:
+                if (article.impact_score or 0) < engagement_score:
                     article.impact_score = int(engagement_score)
                     updated += 1
 

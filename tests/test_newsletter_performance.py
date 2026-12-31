@@ -221,3 +221,23 @@ class TestNewsletterPerformanceEndpoint:
             assert data["subscriber_counts"]["active"]["ai"] == 3
             assert data["subscriber_counts"]["active"]["security"] == 3
             assert data["subscriber_counts"]["total"]["main"] == 3
+
+    def test_legacy_newsletter_type_is_counted_without_error(self, app, auth_client):
+        with app.app_context():
+            from extensions import db
+            from models import Newsletter
+
+            db.session.add(Newsletter(
+                newsletter_type="retired-topic",
+                subject="Legacy Newsletter",
+                recipients=10,
+                delivered_count=9,
+                generated_at=datetime.now(timezone.utc) - timedelta(days=1),
+                sent_at=datetime.now(timezone.utc) - timedelta(days=1),
+            ))
+            db.session.commit()
+
+            resp = auth_client.get("/api/v1/newsletters/performance?days=7")
+            assert resp.status_code == 200
+            data = resp.get_json()
+            assert data["summary"]["sent_count"] == 1

@@ -101,6 +101,13 @@ class BulkArticleRequest(BaseModel):
     category: Optional[str] = Field(default=None, max_length=64)
     tags: Optional[list[str]] = Field(default=None, max_length=10)
 
+    @field_validator("article_ids", mode="before")
+    @classmethod
+    def reject_boolean_article_ids(cls, v: object) -> object:
+        if isinstance(v, list) and any(isinstance(item, bool) for item in v):
+            raise ValueError("article_ids must contain integers, not booleans")
+        return v
+
     @field_validator("action")
     @classmethod
     def validate_action(cls, v: str) -> str:

@@ -92,7 +92,6 @@ class ResponseCache:
         self._hits = 0
         self._misses = 0
         self._memory_lock = threading.Lock()
-        self._ttl = 120  # Default TTL in seconds
 
     def record_hit(self) -> None:
         """Record a cache hit, using Redis if available, else in-memory."""
@@ -142,10 +141,6 @@ class ResponseCache:
                     self._memory[full_key] = (expires_at, time.monotonic(), raw)
                     self._memory.move_to_end(full_key)
                 self.record_hit()
-                try:
-                    self._redis.expire(full_key, self._ttl)
-                except redis.exceptions.RedisError:
-                    pass
                 return json.loads(raw)
             with self._memory_lock:
                 self._memory.pop(full_key, None)
@@ -244,7 +239,8 @@ class ResponseCache:
     def invalidate(self, key: str) -> None:
         """Remove a specific cache entry."""
         full_key = self._make_key(key)
-        self._memory.pop(full_key, None)
+        with self._memory_lock:
+            self._memory.pop(full_key, None)
         try:
             self._redis.delete(full_key)
         except redis.exceptions.RedisError as e:

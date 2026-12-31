@@ -109,6 +109,29 @@ class TestPublicRoutes:
         assert cached_html.encode() == first.data
         reset_response_cache()
 
+    def test_article_detail_tracks_page_loads_on_cache_hits(self, app, client, create_article):
+        """Every rendered view counts, including responses served from cache."""
+        from extensions import db
+        from models import ArticleMetric
+        from services.cache import get_response_cache, reset_response_cache
+
+        article = create_article(original_title="Cached view article")
+        article_id = article.id
+        app.config["RESPONSE_CACHE_ENABLED"] = True
+        reset_response_cache()
+        cache = get_response_cache()
+        cache.invalidate(f"pub:article_detail:v2:view:page:{article.public_id}")
+
+        first = client.get(f"/article/{article.public_id}")
+        second = client.get(f"/article/{article.public_id}")
+
+        assert first.status_code == 200
+        assert second.status_code == 200
+        db.session.expire_all()
+        metric = ArticleMetric.query.filter_by(article_id=article_id).one()
+        assert metric.page_loads == 2
+        reset_response_cache()
+
     def test_critical_css_import_targets_existing_static_asset(self, client):
         """The fallback palette comes from the app stylesheet, not the critical sheet.
 

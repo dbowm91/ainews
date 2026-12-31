@@ -258,7 +258,7 @@ def manage_newsletter_edition_deliveries(public_id: str):
         return jsonify({"error": "confirm_unknown_retry is required because SMTP outcomes may be ambiguous"}), 400
     allowed_states = {"retry": {"failed"}, "retry_unknown": {"unknown"}, "cancel": {"pending", "failed"}}[action]
     intents = DeliveryIntent.query.filter(DeliveryIntent.edition_id == edition.id, DeliveryIntent.id.in_(intent_ids),
-        DeliveryIntent.state.in_(allowed_states), DeliveryIntent.attempt_count < 5).all()
+        DeliveryIntent.state.in_(allowed_states)).all()
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     for intent in intents:
         if action.startswith("retry"):

@@ -102,7 +102,7 @@ def _decode_cursor(cursor: str | None, filters: dict[str, Any], sort: str) -> di
 
 def _article_sort(sort: str):
     if sort == "impact":
-        return Article.impact_score
+        return func.coalesce(Article.impact_score, 0)
     if sort == "published":
         return func.coalesce(Article.published_at, Article.created_at)
     return Article.created_at

@@ -37,6 +37,7 @@ def article_detail(public_id: str) -> Response:
     if article is None:
         abort(404)
     article_id = article.id
+    track_metric(article_id, ArticleMetric.page_loads)
     cache_key = f"pub:article_detail:v2:view:{_request_variant()}:{public_id}"
     cached = cache.get(cache_key)
     if cached is not None:
@@ -52,8 +53,6 @@ def article_detail(public_id: str) -> Response:
     if article is None:
         abort(404)
     parse_article_json(article)
-
-    track_metric(article_id, ArticleMetric.page_loads)
 
     topics = load_topics().topics
     topic_def = topics.get(article.category) if article.category else None

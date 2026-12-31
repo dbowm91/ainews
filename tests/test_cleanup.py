@@ -68,3 +68,28 @@ class TestCleanupOldPipelineLogs:
 
             assert result == {"deleted": 0}
             assert PipelineLog.query.count() == 1
+
+
+class TestRecalculateImpactScores:
+    def test_null_impact_score_is_treated_as_zero(self, app, create_article):
+        with app.app_context():
+            from sqlalchemy import update
+
+            from extensions import db
+            from models import Article, ArticleMetric
+            from tasks.cleanup import recalculate_impact_scores
+
+            article = create_article(original_title="Engagement story", impact_score=0)
+            article.published_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            db.session.add(ArticleMetric(article_id=article.id, page_loads=10))
+            db.session.commit()
+            db.session.execute(
+                update(Article).where(Article.id == article.id).values(impact_score=None),
+            )
+            db.session.commit()
+
+            result = recalculate_impact_scores()
+
+            assert result == {"updated": 1}
+            db.session.expire_all()
+            assert db.session.get(Article, article.id).impact_score == 2

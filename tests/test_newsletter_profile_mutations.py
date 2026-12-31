@@ -91,3 +91,46 @@ def test_disabling_global_email_cancels_unclaimed_campaigns_permanently(auth_cli
         assert db.session.get(DeliveryIntent, intent_id).state == "cancelled"
         assert db.session.get(NewsletterEdition, edition_id).email_cancelled is True
         assert db.session.get(ScheduledOccurrence, occurrence_id).email_requested is False
+
+
+def test_admin_delivery_actions_allow_intents_at_attempt_limit(auth_client, app):
+    from datetime import datetime, timezone
+
+    with app.app_context():
+        profile = NewsletterProfile(key="ai", scope="category", category="ai", title="AI")
+        subscribers = [
+            Subscriber(email=f"limit-{i}@example.test", newsletter_type="ai",
+                confirmed_at=datetime.now(timezone.utc).replace(tzinfo=None), active=True)
+            for i in range(3)
+        ]
+        db.session.add_all([profile, *subscribers])
+        db.session.flush()
+        edition = NewsletterEdition(profile_id=profile.id, profile_key="ai", profile_title="AI",
+            policy_revision=1, occurrence_key="attempt-limit:edition", status="published",
+            subject="Edition", published_at=datetime.now(timezone.utc).replace(tzinfo=None))
+        db.session.add(edition)
+        db.session.flush()
+        failed = DeliveryIntent(edition_id=edition.id, subscriber_id=subscribers[0].id,
+            state="failed", attempt_count=5)
+        unknown = DeliveryIntent(edition_id=edition.id, subscriber_id=subscribers[1].id,
+            state="unknown", attempt_count=5)
+        pending = DeliveryIntent(edition_id=edition.id, subscriber_id=subscribers[2].id,
+            state="pending", attempt_count=5)
+        db.session.add_all([failed, unknown, pending])
+        db.session.commit()
+        public_id = edition.public_id
+        failed_id, unknown_id, pending_id = failed.id, unknown.id, pending.id
+
+    url = f"/api/v1/newsletter-editions/{public_id}/deliveries"
+    retry = auth_client.post(url, json={"action": "retry", "intent_ids": [failed_id]})
+    assert retry.status_code == 200 and retry.json["updated"] == 1
+    retry_unknown = auth_client.post(url, json={
+        "action": "retry_unknown", "intent_ids": [unknown_id], "confirm_unknown_retry": True,
+    })
+    assert retry_unknown.status_code == 200 and retry_unknown.json["updated"] == 1
+    cancel = auth_client.post(url, json={"action": "cancel", "intent_ids": [pending_id]})
+    assert cancel.status_code == 200 and cancel.json["updated"] == 1
+    with app.app_context():
+        assert db.session.get(DeliveryIntent, failed_id).state == "pending"
+        assert db.session.get(DeliveryIntent, unknown_id).state == "pending"
+        assert db.session.get(DeliveryIntent, pending_id).state == "cancelled"

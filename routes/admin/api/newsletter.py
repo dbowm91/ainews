@@ -192,7 +192,7 @@ def newsletter_performance():
     newsletter_ids_by_type: dict[str, list[int]] = {t: [] for t in all_newsletter_types}
     for nl in newsletters:
         nt = nl.newsletter_type or "main"
-        newsletter_ids_by_type[nt].append(nl.id)
+        newsletter_ids_by_type.setdefault(nt, []).append(nl.id)
 
     all_nl_ids = [nid for nids in newsletter_ids_by_type.values() for nid in nids]
     article_ids_by_nl = _load_article_ids_for_newsletters(all_nl_ids)

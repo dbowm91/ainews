@@ -56,3 +56,20 @@ def test_restore_version_rejects_boolean_version_id(auth_client, app, create_art
         json={"version_id": True},
     )
     assert response.status_code == 400
+
+
+def test_bulk_article_operations_reject_boolean_article_id(auth_client, app, create_article):
+    with app.app_context():
+        from extensions import db
+        article = create_article()
+        db.session.commit()
+        article_id = article.id
+
+    response = auth_client.post(
+        "/api/v1/articles/bulk",
+        json={"action": "delete", "article_ids": [True]},
+    )
+    assert response.status_code == 400
+    with app.app_context():
+        from models import Article
+        assert db.session.get(Article, article_id) is not None

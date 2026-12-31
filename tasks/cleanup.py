@@ -5,7 +5,6 @@ from datetime import datetime, timedelta, timezone
 from billiard.exceptions import SoftTimeLimitExceeded
 from celery import shared_task
 from celery.utils.log import get_task_logger
-import redis.exceptions
 from services.task_security import verify_task
 
 logger = get_task_logger(__name__)
@@ -270,15 +269,9 @@ def recalculate_impact_scores(self):
         if updated > 0:
             db.session.commit()
             logger.info("Recalculated impact scores: updated %d articles", updated)
-            from services.cache import get_response_cache
-            try:
-                cache = get_response_cache()
-                cache.invalidate_prefix("pub:top_impact:")
-                cache.invalidate_prefix("pub:index:")
-                cache.invalidate_prefix("pub:article_detail:")
-                cache.invalidate_prefix("pub:related:")
-            except redis.exceptions.RedisError as e:
-                logger.warning("Failed to invalidate cache: %s", e)
+            from services.publication import invalidate_publication_cache
+
+            invalidate_publication_cache()
         else:
             logger.info("Recalculate impact scores: no articles needed updating")
 

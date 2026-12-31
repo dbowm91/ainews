@@ -9,6 +9,9 @@ from constants import CELERY_TASK_MAX_RETRIES
 
 logger = get_task_logger(__name__)
 
+# Outlives the 360-second task time limit so a lock cannot expire mid-crawl.
+_CRAWL_LOCK_TTL_SECONDS = 420
+
 # Error convention: leaf tasks and pipeline stages re-raise for Celery retry;
 # orchestration tasks (run_all_sources, generate_daily_newsletters) return an
 # error dict with aggregated results.
@@ -71,7 +74,7 @@ def crawl_source(self, source_config: dict, run_id: int, _signature: str | None 
     _crawl_lock = redis_client.register_script(_CRAWL_LOCK_SCRIPT)
 
     try:
-        lock_status = _crawl_lock(keys=[lock_key], args=[task_id, 30])
+        lock_status = _crawl_lock(keys=[lock_key], args=[task_id, _CRAWL_LOCK_TTL_SECONDS])
     except redis.exceptions.RedisError:
         logger.error("Redis unavailable for crawl lock, refusing to proceed")
         raise

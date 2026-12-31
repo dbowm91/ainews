@@ -422,3 +422,56 @@ def test_serialized_newsletter_message_has_rfc8058_headers(monkeypatch):
     assert message["Subject"] == "A safe edition"
     assert message["List-Unsubscribe"] == "<https://news.example.test/unsubscribe/opaque-token>"
     assert message["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
+
+
+class TestSMTPConnectionPool:
+    def test_pool_size_is_enforced(self):
+        from services.email import SMTPConnectionPool
+
+        pool = SMTPConnectionPool(pool_size=2)
+        servers = [MagicMock() for _ in range(3)]
+        for server in servers:
+            pool.return_connection(server)
+
+        assert len(pool._pool) == 2
+        servers[2].quit.assert_called_once()
+
+    def test_return_connection_handles_timeout(self):
+        from services.email import SMTPConnectionPool
+
+        pool = SMTPConnectionPool(pool_size=2)
+        server = MagicMock()
+        server.noop.side_effect = TimeoutError("noop timed out")
+        server.quit.side_effect = TimeoutError("quit timed out")
+
+        pool.return_connection(server)
+
+        assert len(pool._pool) == 0
+        server.noop.assert_called_once()
+        server.quit.assert_called_once()
+
+    def test_send_smtp_succeeds_when_return_health_check_times_out(self, monkeypatch):
+        from services.email import SMTPConnectionPool, _send_smtp
+
+        pool = SMTPConnectionPool(pool_size=2)
+        server = MagicMock()
+        server.noop.side_effect = TimeoutError("noop timed out")
+        server.quit.side_effect = TimeoutError("quit timed out")
+        monkeypatch.setattr(pool, "get_connection", lambda: server)
+        monkeypatch.setattr("services.email._get_smtp_pool", lambda: pool)
+        monkeypatch.setattr(
+            "services.email.get_smtp_config",
+            lambda: {
+                "host": "smtp.example.test",
+                "port": 587,
+                "user": "",
+                "password": "",
+                "from_addr": "news@example.test",
+                "use_tls": False,
+            },
+        )
+
+        _send_smtp("reader@example.test", "Subject", "<p>Body</p>")
+
+        server.sendmail.assert_called_once()
+        assert len(pool._pool) == 0

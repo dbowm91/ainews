@@ -190,6 +190,46 @@ class TestCrawlSource:
         assert result["skipped"] is True
         assert result["reason"] == "locked"
 
+    @patch("extensions.get_redis")
+    def test_crawl_lock_ttl_outlives_task_time_limit(
+        self, mock_get_redis, app, create_source
+    ):
+        captured = {}
+        mock_redis = MagicMock()
+
+        def register_script(_script):
+            def script(keys, args):
+                if len(args) == 2:
+                    captured["keys"] = keys
+                    captured["args"] = args
+                return 2
+
+            return script
+
+        mock_redis.register_script.side_effect = register_script
+        mock_get_redis.return_value = mock_redis
+
+        with app.app_context():
+            create_source(source_key="src_ttl")
+            cfg = {
+                "id": "src_ttl",
+                "name": "TTL Source",
+                "type": "rss",
+                "config": {"feed_url": "https://example.com/feed"},
+                "schedule_minutes": 5,
+            }
+            adapter_instance = MagicMock()
+            adapter_instance.adapter_config = None
+            with patch(
+                "adapters.base.get_adapter_class",
+                return_value=lambda c: adapter_instance,
+            ), patch("services.crawling.should_skip_source", return_value=True):
+                result = _call_crawl(cfg)
+
+        assert result["skipped"] is True
+        assert captured["keys"] == ["ainews:crawl_lock:src_ttl"]
+        assert captured["args"][1] >= 360
+
 
 class TestRunAllSources:
     @patch.dict("os.environ", {"CELERY_TASK_SECRET": "test-secret-key-at-least-32-chars-long"})

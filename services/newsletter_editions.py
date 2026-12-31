@@ -121,8 +121,16 @@ def create_edition(profile_key: str, articles: list[Article] | None = None, *, o
     if existing:
         return existing
     selected: list[Article] = articles if articles is not None else select_articles(profile_key, limit=profile.max_articles)
-    selected = [a for a in selected[:MAX_EDITION_ITEMS]
-                if a.publicly_visible and a.pipeline_status == "done" and a.final_article and a.final_article.strip()]
+    eligible = [
+        a for a in selected
+        if (
+            a.publicly_visible
+            and a.pipeline_status == "done"
+            and a.final_article
+            and a.final_article.strip()
+        )
+    ]
+    selected = eligible[:MAX_EDITION_ITEMS]
     if not selected:
         return None  # deterministic no-edition result for empty windows
     edition = NewsletterEdition(profile_id=profile.id, profile_key=profile_key, occurrence_key=occurrence_key,

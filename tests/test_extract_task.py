@@ -198,3 +198,32 @@ class TestProcessItem:
             article = _create_article_record(validated, source, "body", None)
 
             assert article.original_published_at == datetime(2026, 1, 1, 10, 0, 0)
+
+
+class TestDedupMetric:
+    def test_sqlalchemy_error_records_counter(self, monkeypatch):
+        from types import SimpleNamespace
+
+        from sqlalchemy.exc import SQLAlchemyError
+
+        from services.metrics import MetricsCollector
+        from tasks.extract import _find_duplicate_for_item
+
+        collector = MetricsCollector()
+        monkeypatch.setattr("services.metrics.get_metrics", lambda: collector)
+        monkeypatch.setattr(
+            "tasks.extract._find_duplicate_article",
+            MagicMock(side_effect=SQLAlchemyError("database unavailable")),
+        )
+        validated = SimpleNamespace(
+            url="https://example.com/article",
+            title="Dedup metric",
+            source_key="src-1",
+        )
+
+        result = _find_duplicate_for_item(validated, lambda value: value)
+
+        assert result is None
+        assert collector.get_metrics()["counters"][
+            "pipeline.dedup_check_failed{source=src-1}"
+        ] == 1

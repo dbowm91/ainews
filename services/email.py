@@ -15,7 +15,7 @@ class SMTPConnectionPool:
     """Pool of reusable SMTP connections."""
 
     def __init__(self, pool_size: int = 5):
-        self._pool_size = pool_size
+        self._pool_size = max(1, int(pool_size))
         self._pool: deque[smtplib.SMTP] = deque()
         self._lock = threading.Lock()
         self._closed = False
@@ -56,8 +56,15 @@ class SMTPConnectionPool:
         try:
             server.noop()
             return True
-        except smtplib.SMTPException:
+        except (smtplib.SMTPException, OSError):
             return False
+
+    @staticmethod
+    def _quit_quietly(server: smtplib.SMTP) -> None:
+        try:
+            server.quit()
+        except (smtplib.SMTPException, OSError):
+            pass
 
     def get_connection(self) -> smtplib.SMTP:
         with self._lock:
@@ -77,37 +84,25 @@ class SMTPConnectionPool:
                 server = self._pool.popleft()
                 if self._is_healthy(server):
                     return server
-                try:
-                    server.quit()
-                except smtplib.SMTPException:
-                    pass
+                self._quit_quietly(server)
 
             return self._create_connection(cfg)
 
     def return_connection(self, server: smtplib.SMTP):
         with self._lock:
-            if self._closed:
-                try:
-                    server.quit()
-                except smtplib.SMTPException:
-                    pass
+            if self._closed or len(self._pool) >= self._pool_size:
+                self._quit_quietly(server)
                 return
             if self._is_healthy(server):
                 self._pool.append(server)
             else:
-                try:
-                    server.quit()
-                except smtplib.SMTPException:
-                    pass
+                self._quit_quietly(server)
 
     def _close_all_unsafe(self):
         """Close all pooled connections; caller must hold the lock."""
         while self._pool:
             server = self._pool.popleft()
-            try:
-                server.quit()
-            except smtplib.SMTPException:
-                pass
+            self._quit_quietly(server)
 
     def close_all(self):
         with self._lock:

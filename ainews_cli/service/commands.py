@@ -11,7 +11,7 @@ import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 import typer
 
@@ -305,30 +305,46 @@ def _check_health_after_install(scope: str) -> bool:
     return all_healthy
 
 
+def _lifecycle_command_kwargs(handler: Any, *, json_output: bool) -> dict[str, Any]:
+    """Resolve Typer defaults when invoking a lifecycle command directly."""
+    import inspect
+
+    from typer.models import OptionInfo
+
+    kwargs: dict[str, Any] = {}
+    for name, parameter in inspect.signature(handler).parameters.items():
+        if parameter.kind not in (
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            inspect.Parameter.KEYWORD_ONLY,
+        ):
+            continue
+        default = parameter.default
+        if default is inspect.Parameter.empty:
+            continue
+        if isinstance(default, OptionInfo):
+            default = default.default
+        kwargs[name] = json_output if name == "json_output" else default
+    return kwargs
+
+
 def _try_lifecycle_fallback(operation: str, service: str | None = None) -> bool:
     """Fall back to the lifecycle driver; return True when it handled the action."""
     try:
-        from ainews_cli.lifecycle.commands import (
-            lifecycle_start,
-            lifecycle_stop,
-            lifecycle_restart,
-            lifecycle_status,
-        )
+        from ainews_cli.lifecycle.commands import restart, start, status, stop
+
+        handlers: dict[str, Any] = {
+            "status": status,
+            "restart": restart,
+            "start": start,
+            "stop": stop,
+        }
+        handler = handlers.get(operation)
+        if handler is None:
+            return False
 
         _out.info(f"Falling back to lifecycle driver for {operation}...")
-
-        if operation == "status":
-            lifecycle_status()
-            return True
-        elif operation == "restart":
-            lifecycle_restart()
-            return True
-        elif operation == "start":
-            lifecycle_start()
-            return True
-        elif operation == "stop":
-            lifecycle_stop()
-            return True
+        handler(**_lifecycle_command_kwargs(handler, json_output=bool(_ctx.json_output)))
+        return True
     except (ImportError, RuntimeError, OSError, ValueError) as e:
         _out.warning(f"Lifecycle driver not available: {e}")
 

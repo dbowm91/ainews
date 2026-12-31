@@ -93,3 +93,35 @@ class TestRecalculateImpactScores:
             assert result == {"updated": 1}
             db.session.expire_all()
             assert db.session.get(Article, article.id).impact_score == 2
+
+    def test_invalidates_topic_and_tag_cache_keys(self, app, create_article, monkeypatch):
+        with app.app_context():
+            from extensions import db
+            from models import ArticleMetric
+            from tasks.cleanup import recalculate_impact_scores
+
+            article = create_article(original_title="Impact cache story", impact_score=0)
+            article.published_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            db.session.add(ArticleMetric(article_id=article.id, page_loads=10))
+            db.session.commit()
+
+            class _PrefixCache:
+                def __init__(self):
+                    self.keys = {
+                        "pub:topic:v2:ai:page:1",
+                        "pub:tag:v2:llm:page:1",
+                        "pub:index:v2:view:page:1",
+                        "articles:list:page:1",
+                        "topic_note:ai:none",
+                    }
+
+                def invalidate_prefix(self, prefix):
+                    self.keys = {key for key in self.keys if not key.startswith(prefix)}
+
+            cache = _PrefixCache()
+            monkeypatch.setattr("services.cache.get_response_cache", lambda: cache)
+
+            result = recalculate_impact_scores()
+
+            assert result == {"updated": 1}
+            assert cache.keys == {"topic_note:ai:none"}

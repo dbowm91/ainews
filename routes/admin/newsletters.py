@@ -186,7 +186,7 @@ def newsletter_dry_run():
             details={"task_id": result.id, "test_email": test_email},
             category="pipeline",
         )
-        msg = f"Dry run started — will send to {test_email}"
+        msg = f"Dry run started for {test_email} — preview only; no email will be sent"
         if is_htmx:
             return (
                 f'<span class="health-dot green"></span> <span class="form-hint">{msg}</span>',

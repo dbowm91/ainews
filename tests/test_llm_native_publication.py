@@ -442,3 +442,27 @@ def test_reconcile_requested_editions_skips_planned_cancelled_and_empty(app):
         assert reconcile_requested_editions(limit=1) == 1
         assert DeliveryIntent.query.filter_by(edition_id=pending.id).count() == 1
         assert DeliveryIntent.query.filter_by(edition_id=planned.id).count() == 1
+
+
+def test_edition_item_limit_counts_only_eligible_articles(app):
+    with app.app_context():
+        articles = [_article("Hidden first", visible=False)]
+        articles.extend(_article(f"Eligible story {index}") for index in range(20))
+        profile = NewsletterProfile(
+            key="eligible-limit",
+            scope="category",
+            category="ai",
+            title="Eligible limit",
+        )
+        db.session.add(profile)
+        db.session.commit()
+
+        edition = create_edition(
+            "eligible-limit",
+            articles,
+            occurrence_key="eligible-limit:once",
+            publish=False,
+        )
+
+        assert edition is not None
+        assert len(edition.items) == 20

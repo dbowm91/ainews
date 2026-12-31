@@ -441,9 +441,9 @@ def _find_duplicate_for_item(validated, truncate_for_log):
         try:
             from services.metrics import get_metrics
 
-            get_metrics().increment(
+            get_metrics().counter_inc(
                 "pipeline.dedup_check_failed",
-                tags={"source": validated.source_key},
+                labels={"source": validated.source_key},
             )
         except Exception as metric_error:  # noqa: BLE001 - metrics failure is non-critical
             logger.debug("Failed to increment dedup_check_failed metric: %s", metric_error)

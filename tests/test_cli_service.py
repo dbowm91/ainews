@@ -204,19 +204,19 @@ class TestServiceStatus:
         mock_config = _make_mock_config(tmp_path)
         with patch("ainews_cli.service.commands._ctx") as mock_ctx, \
              patch("ainews_cli.service.commands._check_systemctl", return_value=False), \
-             patch("ainews_cli.service.state.load_installed_units", return_value=[]):
+             patch("ainews_cli.service.state.load_installed_units", return_value=[]), \
+             patch("ainews_cli.service.commands._try_lifecycle_fallback", return_value=False):
             mock_ctx.ensure_loaded.return_value = mock_config
             mock_ctx.json_output = False
             result = runner.invoke(app, ["status"])
-            # With lifecycle fallback, this may succeed or fail depending on availability
-            # The key is that it doesn't crash
             assert result.exit_code in (0, exit_codes.NOT_FOUND)
 
     def test_status_no_units(self, tmp_path):
         mock_config = _make_mock_config(tmp_path)
         with patch("ainews_cli.service.commands._ctx") as mock_ctx, \
              patch("ainews_cli.service.commands._check_systemctl", return_value=True), \
-             patch("ainews_cli.service.state.load_installed_units", return_value=[]):
+             patch("ainews_cli.service.state.load_installed_units", return_value=[]), \
+             patch("ainews_cli.service.commands._try_lifecycle_fallback", return_value=False):
             mock_ctx.ensure_loaded.return_value = mock_config
             mock_ctx.json_output = False
             result = runner.invoke(app, ["status"])
@@ -227,7 +227,8 @@ class TestServiceStatus:
         mock_config = _make_mock_config(tmp_path)
         with patch("ainews_cli.service.commands._ctx") as mock_ctx, \
              patch("ainews_cli.service.commands._check_systemctl", return_value=True), \
-             patch("ainews_cli.service.state.load_installed_units", return_value=[]):
+             patch("ainews_cli.service.state.load_installed_units", return_value=[]), \
+             patch("ainews_cli.service.commands._try_lifecycle_fallback", return_value=False):
             mock_ctx.ensure_loaded.return_value = mock_config
             mock_ctx.json_output = True
             result = runner.invoke(app, ["status", "--json"])
@@ -236,10 +237,30 @@ class TestServiceStatus:
             assert data.get("success") is True
             assert data.get("units") == []
 
+    def test_status_falls_back_to_lifecycle_command(self, tmp_path, monkeypatch):
+        from ainews_cli.lifecycle import commands as lifecycle_commands
+
+        lifecycle_calls = []
+
+        def fake_status(json_output=False):
+            lifecycle_calls.append(json_output)
+
+        monkeypatch.setattr(lifecycle_commands, "status", fake_status)
+        mock_config = _make_mock_config(tmp_path)
+        with patch("ainews_cli.service.commands._ctx") as mock_ctx, \
+             patch("ainews_cli.service.commands._check_systemctl", return_value=True), \
+             patch("ainews_cli.service.state.load_installed_units", return_value=[]):
+            mock_ctx.ensure_loaded.return_value = mock_config
+            mock_ctx.json_output = False
+            result = runner.invoke(app, ["status"])
+            assert result.exit_code == 0
+            assert lifecycle_calls == [False]
+
 
 class TestServiceRestart:
     def test_restart_no_systemctl(self):
-        with patch("ainews_cli.service.commands._check_systemctl", return_value=False):
+        with patch("ainews_cli.service.commands._check_systemctl", return_value=False), \
+             patch("ainews_cli.service.commands._try_lifecycle_fallback", return_value=False):
             result = runner.invoke(app, ["restart"])
             assert result.exit_code != 0
 
@@ -247,7 +268,8 @@ class TestServiceRestart:
         mock_config = _make_mock_config(tmp_path)
         with patch("ainews_cli.service.commands._ctx") as mock_ctx, \
              patch("ainews_cli.service.commands._check_systemctl", return_value=True), \
-             patch("ainews_cli.service.state.load_installed_units", return_value=[]):
+             patch("ainews_cli.service.state.load_installed_units", return_value=[]), \
+             patch("ainews_cli.service.commands._try_lifecycle_fallback", return_value=False):
             mock_ctx.ensure_loaded.return_value = mock_config
             mock_ctx.json_output = False
             result = runner.invoke(app, ["restart"])
@@ -731,36 +753,70 @@ class TestCheckHealthAfterInstall:
 
 
 class TestTryLifecycleFallback:
-    def test_status_fallback(self):
+    @pytest.mark.parametrize(
+        ("operation", "function_name"),
+        [
+            ("status", "status"),
+            ("restart", "restart"),
+            ("start", "start"),
+            ("stop", "stop"),
+        ],
+    )
+    def test_fallback_dispatches_operation(self, monkeypatch, operation, function_name):
+        from ainews_cli.lifecycle import commands as lifecycle_commands
         from ainews_cli.service.commands import _try_lifecycle_fallback
 
-        mock_status = MagicMock()
-        with patch.dict("sys.modules", {"ainews_cli.lifecycle.commands": MagicMock(lifecycle_status=mock_status)}):
-            result = _try_lifecycle_fallback("status")
-            assert result is True
-            mock_status.assert_called_once()
+        mock_fn = MagicMock()
+        monkeypatch.setattr(lifecycle_commands, function_name, mock_fn)
 
-    def test_restart_fallback(self):
-        from ainews_cli.service.commands import _try_lifecycle_fallback
+        result = _try_lifecycle_fallback(operation)
 
-        mock_restart = MagicMock()
-        with patch.dict("sys.modules", {"ainews_cli.lifecycle.commands": MagicMock(lifecycle_restart=mock_restart)}):
-            result = _try_lifecycle_fallback("restart")
-            assert result is True
-            mock_restart.assert_called_once()
+        assert result is True
+        mock_fn.assert_called_once_with()
 
     def test_import_error_returns_false(self):
         from ainews_cli.service.commands import _try_lifecycle_fallback
 
         with patch.dict("sys.modules", {"ainews_cli.lifecycle.commands": None}):
             result = _try_lifecycle_fallback("status")
-            assert result is False
+        assert result is False
 
     def test_unknown_operation_returns_false(self):
         from ainews_cli.service.commands import _try_lifecycle_fallback
 
         result = _try_lifecycle_fallback("unknown_op")
         assert result is False
+
+    def test_lifecycle_command_defaults_are_resolved(self):
+        from typer.models import OptionInfo
+
+        from ainews_cli.lifecycle.commands import restart, start, status, stop
+        from ainews_cli.service.commands import _lifecycle_command_kwargs
+
+        for handler in (status, restart, start):
+            kwargs = _lifecycle_command_kwargs(handler, json_output=True)
+            assert kwargs["json_output"] is True
+            assert not any(isinstance(value, OptionInfo) for value in kwargs.values())
+
+        restart_kwargs = _lifecycle_command_kwargs(restart, json_output=True)
+        assert restart_kwargs["skip_doctor"] is False
+        assert restart_kwargs["timeout"] == 120
+        assert _lifecycle_command_kwargs(stop, json_output=True) == {}
+
+    def test_fallback_passes_json_output(self, monkeypatch):
+        from ainews_cli.lifecycle import commands as lifecycle_commands
+        from ainews_cli.service import commands as service_commands
+
+        calls = []
+
+        def fake_status(json_output=False):
+            calls.append(json_output)
+
+        monkeypatch.setattr(lifecycle_commands, "status", fake_status)
+        monkeypatch.setattr(service_commands._ctx, "json_output", True)
+
+        assert service_commands._try_lifecycle_fallback("status") is True
+        assert calls == [True]
 
 
 class TestGetComposeValidationChecks:

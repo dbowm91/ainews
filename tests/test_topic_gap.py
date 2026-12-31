@@ -149,6 +149,80 @@ class TestTopicGapService:
             assert reports[0].topic == "ai"
 
 
+    def test_active_sources_counts_distinct_sources(self, app, create_source, create_article):
+        with app.app_context():
+            primary = create_source(source_key="multi-gap", name="Multi Gap", active=True)
+            secondary = create_source(source_key="single-gap", name="Single Gap", active=True)
+            for i in range(3):
+                create_article(
+                    source=primary,
+                    original_title=f"Multi Topic Article {i}",
+                    topics=["privacy"],
+                    published_at=datetime.now(timezone.utc) - timedelta(days=1),
+                )
+            create_article(
+                source=secondary,
+                original_title="Single Topic Article",
+                topics=["privacy"],
+                published_at=datetime.now(timezone.utc) - timedelta(days=2),
+            )
+
+            from services.topic_gap import get_topic_gap_report
+
+            reports = get_topic_gap_report(topics=["privacy"], days=30)
+            assert reports[0].active_sources == 2
+
+    def test_reason_reports_only_actual_signals(self, app, create_source, create_article):
+        with app.app_context():
+            source = create_source(source_key="reason-gap", name="Reason Gap", active=True)
+            now = datetime.now(timezone.utc)
+            for i in range(6):
+                create_article(
+                    source=source,
+                    original_title=f"Healthy Volume Article {i}",
+                    topics=["hardware"],
+                    published_at=now - timedelta(days=i),
+                    impact_score=10,
+                )
+
+            from services.topic_gap import get_topic_gap_report
+
+            reason = get_topic_gap_report(topics=["hardware"], days=30)[0].reason.lower()
+            assert "limited source coverage" in reason
+            assert "high search demand" not in reason
+            assert "low recent publication volume" not in reason
+
+    def test_gap_score_stays_non_negative_for_short_windows(self, app, create_source, create_article):
+        with app.app_context():
+            source = create_source(source_key="short-window", name="Short Window", active=True)
+            now = datetime.now(timezone.utc)
+            for i in range(3):
+                create_article(
+                    source=source,
+                    original_title=f"Fresh Article {i}",
+                    topics=["ai"],
+                    published_at=now - timedelta(hours=2),
+                )
+            for i in range(7):
+                create_article(
+                    source=source,
+                    original_title=f"Older Article {i}",
+                    topics=["ai"],
+                    published_at=now - timedelta(days=3),
+                )
+
+            from services.topic_gap import get_topic_gap_report
+
+            report = get_topic_gap_report(topics=["ai"], days=1)[0]
+            assert 0.0 <= report.gap_score <= 1.0
+
+    def test_gap_score_clamps_extreme_velocity(self):
+        from services.topic_gap import _compute_gap_score
+
+        score = _compute_gap_score(0, 0, 10.0, 0.0, 0, 0, 0)
+        assert 0.0 <= score <= 1.0
+
+
 class TestTopicGapAPI:
     def test_topic_gap_reports_requires_auth(self, client):
         response = client.get("/api/v1/topic-gap/reports")

@@ -9,6 +9,7 @@ import logging
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from sqlalchemy import Column, select
@@ -93,10 +94,15 @@ def track_metric(article_id: int, column: Column) -> None:
 
     column_key = column.key
     current_col = getattr(ArticleMetric, column_key)
-    stmt = sqlite_insert(ArticleMetric).values(article_id=article_id, **{column_key: 1})
+    now = datetime.now(timezone.utc)
+    stmt = sqlite_insert(ArticleMetric).values(
+        article_id=article_id,
+        updated_at=now,
+        **{column_key: 1},
+    )
     stmt = stmt.on_conflict_do_update(
         index_elements=["article_id"],
-        set_={column_key: current_col + 1},
+        set_={column_key: current_col + 1, "updated_at": now},
     )
     try:
         db.session.execute(stmt)

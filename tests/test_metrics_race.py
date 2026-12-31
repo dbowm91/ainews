@@ -118,3 +118,31 @@ class TestTrackMetric:
                 article_id=article_with_source
             ).count()
             assert count == 1
+
+    def test_upsert_refreshes_updated_at(self, app, article_with_source):
+        from datetime import datetime, timedelta, timezone
+
+        from sqlalchemy import update
+
+        with app.app_context():
+            track_metric(article_with_source, ArticleMetric.page_loads)
+            old = datetime.now(timezone.utc) - timedelta(days=10)
+            db.session.execute(
+                update(ArticleMetric)
+                .where(ArticleMetric.article_id == article_with_source)
+                .values(updated_at=old)
+            )
+            db.session.commit()
+            db.session.expire_all()
+
+            track_metric(article_with_source, ArticleMetric.page_loads)
+            db.session.expire_all()
+            refreshed = ArticleMetric.query.filter_by(
+                article_id=article_with_source
+            ).first()
+
+            assert refreshed.page_loads == 2
+            updated = refreshed.updated_at
+            if updated.tzinfo is None:
+                updated = updated.replace(tzinfo=timezone.utc)
+            assert updated > old + timedelta(minutes=1)

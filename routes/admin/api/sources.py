@@ -137,7 +137,6 @@ def get_source(source_id: int) -> tuple[Response, int]:
             "active": source.active,
             "last_crawled": source.last_crawled.isoformat() if source.last_crawled else None,
             "created_at": source.created_at.isoformat() if source.created_at else None,
-            "updated_at": source.updated_at.isoformat() if source.updated_at else None,
             "consecutive_failures": source.consecutive_failures or 0,
             "consecutive_successes": source.consecutive_successes or 0,
             "last_success_at": (
@@ -231,8 +230,13 @@ def update_source_partial(source_id: int) -> tuple[Response, int] | Response:
     if not data:
         return api_response(error="Invalid JSON body", status=400)
 
-    if "source_key" in data:
-        new_key = data["source_key"]
+    try:
+        validated = UpdateSourceRequest(**data)
+    except ValidationError as e:
+        return api_response(error=str(e), status=400)
+
+    if validated.source_key is not None:
+        new_key = validated.source_key
         existing = Source.query.filter(
             Source.source_key == new_key,
             Source.id != source_id,
@@ -241,28 +245,27 @@ def update_source_partial(source_id: int) -> tuple[Response, int] | Response:
             return api_response(error=f"source_key '{new_key}' already exists", status=409)
         source.source_key = new_key
 
-    if "name" in data:
-        source.name = data["name"]
+    if validated.name is not None:
+        source.name = validated.name
 
-    if "url" in data:
-        new_url = data["url"]
-        if new_url:
+    if validated.url is not None:
+        if validated.url:
             try:
                 from services.url import validate_url_safe
-                validate_url_safe(new_url)
+                validate_url_safe(validated.url)
             except (UnsafeURLError, ValueError) as e:
                 logger.debug("Invalid source URL in PATCH: %s", e)
                 return api_response(error=f"Invalid URL: {e}", status=400)
-        source.url = new_url or None
+        source.url = validated.url or None
 
-    if "feed_url" in data:
-        source.feed_url = data["feed_url"] or None
+    if validated.feed_url is not None:
+        source.feed_url = validated.feed_url or None
 
-    if "source_type" in data:
-        source.source_type = data["source_type"]
+    if validated.source_type is not None:
+        source.source_type = validated.source_type
 
-    if "active" in data:
-        source.active = data["active"]
+    if validated.active is not None:
+        source.active = validated.active
 
     error = commit(db, "Failed to update source via PATCH")
     if error:
@@ -296,7 +299,6 @@ def update_source_partial(source_id: int) -> tuple[Response, int] | Response:
             "active": source.active,
             "last_crawled": source.last_crawled.isoformat() if source.last_crawled else None,
             "created_at": source.created_at.isoformat() if source.created_at else None,
-            "updated_at": source.updated_at.isoformat() if source.updated_at else None,
             "consecutive_failures": source.consecutive_failures or 0,
             "consecutive_successes": source.consecutive_successes or 0,
             "last_success_at": source.last_success_at.isoformat() if source.last_success_at else None,

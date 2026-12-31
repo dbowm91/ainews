@@ -57,7 +57,8 @@ def _get_article_counts_by_topic(
 def _get_publication_velocity(topics: list[str], days: int = 30) -> dict[str, float]:
     now = datetime.now(timezone.utc)
     week_ago = now - timedelta(days=7)
-    month_ago = now - timedelta(days=days)
+    # Keep the reference window at least as long as the 7-day numerator window.
+    month_ago = now - timedelta(days=max(days, 7))
 
     velocities = {}
     for topic in topics:
@@ -129,7 +130,7 @@ def _get_active_source_counts(topics: list[str]) -> dict[str, int]:
     counts = {}
     for topic in topics:
         count = (
-            db.session.query(func.count(Source.id))
+            db.session.query(func.count(func.distinct(Source.id)))
             .join(Article, Article.source_id == Source.id)
             .filter(
                 Source.active.is_(True),
@@ -178,12 +179,12 @@ def _compute_gap_score(
 
     gap_base = demand_signals / (demand_signals + supply_signals + 1)
 
-    velocity_factor = 1.0 - (velocity * 0.5)
+    velocity_factor = max(0.0, 1.0 - (velocity * 0.5))
 
     impact_factor = min(avg_impact / 50.0, 1.0) if avg_impact > 0 else 0.5
 
     gap_score = (gap_base * 0.4) + (velocity_factor * 0.3) + (impact_factor * 0.3)
-    return round(min(gap_score, 1.0), 2)
+    return round(max(0.0, min(gap_score, 1.0)), 2)
 
 
 def _generate_reason(
@@ -211,9 +212,8 @@ def _generate_reason(
 
     if not reasons:
         return "Moderate coverage balance."
-    return "High search demand and trend memory, low recent publication volume." + (
-        " " + "; ".join(reasons) if reasons else ""
-    )
+    sentence = "; ".join(reasons)
+    return sentence[0].upper() + sentence[1:] + "."
 
 
 def get_topic_gap_report(

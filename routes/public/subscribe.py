@@ -233,6 +233,8 @@ def verify(token: str) -> str:
     expiry = current_app.config.get("VERIFICATION_EXPIRY_SECONDS", 3600)
     cutoff = datetime.now(timezone.utc) - timedelta(seconds=expiry)
     subscribed_at = subscriber.subscribed_at
+    if subscribed_at is None:
+        return render_template("verify.html", found=False)
     if subscribed_at.tzinfo is None:
         subscribed_at = subscribed_at.replace(tzinfo=timezone.utc)
     if subscribed_at < cutoff:

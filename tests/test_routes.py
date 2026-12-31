@@ -279,6 +279,29 @@ class TestPublicRoutes:
         assert resp.status_code == 200
         assert b"expired" in resp.data or b"Invalid" in resp.data
 
+    def test_verify_null_subscribed_at_is_not_found(self, client, app, create_subscriber):
+        import secrets
+
+        from extensions import db
+        from models import Subscriber
+
+        with app.app_context():
+            token = secrets.token_urlsafe(32)
+            sub = create_subscriber(
+                email="null-subscribed@example.com",
+                confirmed_at=None,
+                verification_token=token,
+            )
+            sub.subscribed_at = None
+            db.session.commit()
+            sub_id = sub.id
+
+        resp = client.get(f"/verify/{token}")
+        assert resp.status_code == 200
+        assert b"Invalid" in resp.data or b"expired" in resp.data.lower()
+        with app.app_context():
+            assert db.session.get(Subscriber, sub_id).confirmed_at is None
+
     def test_resubscribe_unconfirmed_refreshes_verification_expiry(
         self, client, app, create_subscriber
     ):

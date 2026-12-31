@@ -220,6 +220,102 @@ class TestSourceIntelligenceService:
             assert coverage["ai"]["avg_impact_score"] == 65.0
 
 
+    def test_selection_counts_post_selection_statuses(
+        self, app, create_source, create_article
+    ):
+        with app.app_context():
+            source = create_source(
+                source_key="post-selection", name="Post Selection", active=True
+            )
+            from extensions import db
+
+            statuses = [
+                "selected",
+                "researching",
+                "writing",
+                "written",
+                "editing",
+                "review",
+                "done",
+            ]
+            for status in statuses:
+                create_article(
+                    source=source, pipeline_status=status, impact_score=40
+                )
+            db.session.commit()
+
+            from services.source_intelligence import get_source_performance
+
+            result = next(
+                x for x in get_source_performance(days=7)
+                if x.source_key == "post-selection"
+            )
+            assert result.selected == len(statuses)
+            assert result.selection_rate == 1.0
+
+    def test_published_source_is_not_flagged_for_low_selection(
+        self, app, create_source, create_article
+    ):
+        with app.app_context():
+            source = create_source(
+                source_key="published-healthy", name="Published Healthy", active=True
+            )
+            from extensions import db
+
+            for _ in range(10):
+                create_article(source=source, pipeline_status="done", impact_score=40)
+            db.session.commit()
+
+            from services.source_intelligence import (
+                get_source_performance,
+                get_source_recommendations,
+            )
+
+            performance = next(
+                x for x in get_source_performance(days=7)
+                if x.source_key == "published-healthy"
+            )
+            assert performance.selected == 10
+            assert performance.selection_rate == 1.0
+            assert "low_selection_rate" not in performance.recommendations
+
+            recs = [
+                r for r in get_source_recommendations(days=30)
+                if r.source_key == "published-healthy"
+            ]
+            assert not any(
+                r.recommendation == "review_selector_criteria" for r in recs
+            )
+
+    def test_topic_coverage_ranks_top_sources_by_volume(
+        self, app, create_source, create_article
+    ):
+        with app.app_context():
+            heavy = create_source(source_key="heavy-src", name="Heavy Source")
+            for _ in range(4):
+                create_article(source=heavy, topics=["ai"], impact_score=10)
+            for i in range(6):
+                light = create_source(
+                    source_key=f"light-src-{i}", name=f"Light Source {i}"
+                )
+                create_article(source=light, topics=["ai"], impact_score=10)
+            from extensions import db
+
+            db.session.commit()
+
+            from services.source_intelligence import get_topic_coverage
+
+            coverage = get_topic_coverage(days=7)
+            assert coverage["ai"]["source_count"] == 7
+            assert coverage["ai"]["top_sources"] == [
+                "heavy-src",
+                "light-src-0",
+                "light-src-1",
+                "light-src-2",
+                "light-src-3",
+            ]
+
+
 class TestSourceIntelligenceAPI:
 
     def test_sources_performance_requires_auth(self, client):

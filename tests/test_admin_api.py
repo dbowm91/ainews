@@ -305,6 +305,83 @@ class TestCreateSourceTypes:
 
 
 
+class TestSourceDetail:
+    def test_get_source_detail(self, auth_client, create_source, app):
+        from extensions import db
+
+        with app.app_context():
+            source = create_source(
+                source_key="detail-source", name="Detail Source", source_type="rss"
+            )
+            source_id = source.id
+            db.session.commit()
+
+        resp = auth_client.get(f"/api/v1/sources/{source_id}")
+        assert resp.status_code == 200
+        data = resp.get_json()
+        assert data["data"]["id"] == source_id
+        assert data["data"]["source_key"] == "detail-source"
+
+
+class TestSourcePatchValidation:
+    def test_patch_rejects_unimplemented_source_type(
+        self, auth_client, create_source, app
+    ):
+        from extensions import db
+        from models import Source
+
+        with app.app_context():
+            source = create_source(
+                source_key="patch-bad-type", name="Patch Bad Type", source_type="rss"
+            )
+            source_id = source.id
+            db.session.commit()
+
+        resp = auth_client.patch(
+            f"/api/v1/sources/{source_id}", json={"source_type": "bogus"}
+        )
+        assert resp.status_code == 400
+        with app.app_context():
+            assert db.session.get(Source, source_id).source_type == "rss"
+
+    def test_patch_rejects_malformed_source_key(self, auth_client, create_source, app):
+        from extensions import db
+        from models import Source
+
+        with app.app_context():
+            source = create_source(source_key="patch-good-key", name="Patch Good Key")
+            source_id = source.id
+            db.session.commit()
+
+        resp = auth_client.patch(
+            f"/api/v1/sources/{source_id}", json={"source_key": "Bad Key!"}
+        )
+        assert resp.status_code == 400
+        with app.app_context():
+            assert db.session.get(Source, source_id).source_key == "patch-good-key"
+
+    def test_patch_valid_partial_update(self, auth_client, create_source, app):
+        from extensions import db
+        from models import Source
+
+        with app.app_context():
+            source = create_source(
+                source_key="patch-valid", name="Patch Valid", source_type="rss"
+            )
+            source_id = source.id
+            db.session.commit()
+
+        resp = auth_client.patch(
+            f"/api/v1/sources/{source_id}",
+            json={"name": "Renamed Source", "active": False},
+        )
+        assert resp.status_code == 200
+        with app.app_context():
+            updated = db.session.get(Source, source_id)
+            assert updated.name == "Renamed Source"
+            assert updated.active is False
+
+
 class TestArticleEdit:
     def test_edit_requires_auth(self, client):
         resp = client.get("/admin/articles/1/edit")

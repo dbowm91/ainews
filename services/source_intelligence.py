@@ -7,7 +7,20 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+from constants import PipelineStatus
 from models import Article, Source
+
+_POST_SELECTION_STATUSES = frozenset(
+    {
+        PipelineStatus.SELECTED,
+        PipelineStatus.RESEARCHING,
+        PipelineStatus.WRITING,
+        PipelineStatus.WRITTEN,
+        PipelineStatus.EDITING,
+        PipelineStatus.REVIEW,
+        PipelineStatus.DONE,
+    }
+)
 
 
 @dataclass
@@ -82,7 +95,9 @@ def get_source_performance(
         )
 
         articles_created = len(articles)
-        selected = sum(1 for a in articles if a.pipeline_status == "selected")
+        selected = sum(
+            1 for a in articles if a.pipeline_status in _POST_SELECTION_STATUSES
+        )
         published = sum(1 for a in articles if a.pipeline_status == "done")
         review = sum(1 for a in articles if a.pipeline_status == "review")
         skipped = sum(1 for a in articles if a.pipeline_status == "skipped")
@@ -191,25 +206,30 @@ def get_topic_coverage(days: int = 7) -> dict:
             if topic not in topic_data:
                 topic_data[topic] = {
                     "article_count": 0,
-                    "source_keys": set(),
+                    "source_counts": {},
                     "total_impact": 0,
                     "avg_impact": 0.0,
                 }
 
             topic_data[topic]["article_count"] += 1
-            topic_data[topic]["source_keys"].add(source_key)
+            source_counts = topic_data[topic]["source_counts"]
+            source_counts[source_key] = source_counts.get(source_key, 0) + 1
             topic_data[topic]["total_impact"] += article.impact_score or 0
 
     result = {}
     for topic, data in topic_data.items():
         count = data["article_count"]
+        source_counts = data["source_counts"]
+        ranked_sources = sorted(
+            source_counts.items(), key=lambda item: (-item[1], item[0])
+        )
         result[topic] = {
             "article_count": count,
-            "source_count": len(data["source_keys"]),
+            "source_count": len(source_counts),
             "avg_impact_score": (
                 round(data["total_impact"] / count, 1) if count > 0 else 0.0
             ),
-            "top_sources": list(data["source_keys"])[:5],
+            "top_sources": [key for key, _ in ranked_sources[:5]],
         }
 
     return result
@@ -232,7 +252,9 @@ def get_source_recommendations(days: int = 30) -> list[SourceRecommendation]:
         )
 
         articles_created = len(articles)
-        selected = sum(1 for a in articles if a.pipeline_status == "selected")
+        selected = sum(
+            1 for a in articles if a.pipeline_status in _POST_SELECTION_STATUSES
+        )
         published = sum(1 for a in articles if a.pipeline_status == "done")
         failed = sum(1 for a in articles if a.pipeline_status == "failed")
 

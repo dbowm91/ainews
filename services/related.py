@@ -20,7 +20,7 @@ def find_related_articles_cached(article, limit: int = 5) -> list:
     from models import Article
 
     cache = get_response_cache()
-    cache_key = f"pub:related:v2:{article.id}"
+    cache_key = f"pub:related:v2:{article.id}:limit:{limit}"
 
     cached = cache.get(cache_key)
     if cached is not None:
@@ -39,7 +39,7 @@ def find_related_articles_cached(article, limit: int = 5) -> list:
             .all()
         )
         id_to_article = {a.id: a for a in articles}
-        return [id_to_article[i] for i in article_ids if i in id_to_article]
+        return [id_to_article[i] for i in article_ids if i in id_to_article][:limit]
 
     result = find_related_articles(article, limit)
     article_ids = [a.id for a in result]

@@ -347,6 +347,243 @@ def _redact_url(url: str) -> str:
         return "<redacted>"
 
 
+@dataclass
+class _FetchState:
+    """Mutable fetch context shared with per-hop helpers."""
+
+    error_type: str | None = None
+    content_type: str | None = None
+
+
+@dataclass
+class _HopResult:
+    """Outcome of one HTTP hop: a redirect target or the final response."""
+
+    status: int
+    body: bytes
+    final_url: str
+    headers: dict[str, str]
+    next_url: str | None
+
+
+def _resolve_hop(current_url: str, state: _FetchState) -> tuple[str, list[str]]:
+    """Validate and resolve the next hop URL, recording the failure category."""
+    try:
+        validated_url, ips = _validate_and_resolve(current_url)
+    except UnsafeFetchError:
+        state.error_type = "ssrf"
+        raise
+    except Exception as exc:
+        state.error_type = "other"
+        raise SafeFetchError(f"Failed to resolve {current_url!r}") from exc
+    return validated_url, ips
+
+
+def _read_limited_body(
+    response: requests.Response,
+    limits: SafeFetchLimits,
+    start: float,
+) -> bytes:
+    """Stream the response body while enforcing byte and total-time limits."""
+    chunks: list[bytes] = []
+    total_bytes = 0
+    for chunk in response.iter_content(chunk_size=8192):
+        _check_timeout(start, limits.total_timeout, "streaming")
+        total_bytes += len(chunk)
+        if total_bytes > limits.max_bytes:
+            raise SafeFetchTooLargeError(
+                f"Response exceeded {limits.max_bytes} bytes"
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _handle_hop_response(
+    response: requests.Response,
+    current_url: str,
+    limits: SafeFetchLimits,
+    start: float,
+    state: _FetchState,
+) -> _HopResult:
+    """Classify one response as redirect, error, or complete body."""
+    status = response.status_code
+
+    if status in _REDIRECT_STATUSES:
+        location = response.headers.get("Location")
+        if not location:
+            state.error_type = "other"
+            _log_rejection(current_url, "redirect with no Location header")
+            raise SafeFetchError(
+                f"Redirect {status} without Location header"
+            )
+
+        next_url = urljoin(current_url, location)
+        try:
+            validate_url_safe(next_url)
+        except UnsafeURLError as exc:
+            state.error_type = "ssrf"
+            _log_rejection(next_url, f"unsafe redirect: {exc}")
+            raise UnsafeFetchError(
+                f"Unsafe redirect to {next_url}: {exc}"
+            ) from exc
+
+        return _HopResult(
+            status=status,
+            body=b"",
+            final_url=current_url,
+            headers={},
+            next_url=next_url,
+        )
+
+    if not (200 <= status < 300):
+        state.error_type = "other"
+        _log_rejection(current_url, f"HTTP {status}")
+        raise SafeFetchError(f"HTTP {status} for {current_url}")
+
+    state.content_type = response.headers.get("Content-Type")
+    try:
+        _check_content_type(state.content_type, limits.allowed_content_types)
+    except SafeFetchContentTypeError:
+        state.error_type = "content_type"
+        _log_rejection(current_url, f"content-type {state.content_type!r}")
+        raise
+
+    try:
+        body = _read_limited_body(response, limits, start)
+    except SafeFetchTooLargeError:
+        state.error_type = "too_large"
+        _log_rejection(current_url, f"body exceeded {limits.max_bytes} bytes")
+        raise
+
+    return _HopResult(
+        status=status,
+        body=body,
+        final_url=response.url or current_url,
+        headers=dict(response.headers),
+        next_url=None,
+    )
+
+
+def _fetch_single_hop(
+    current_url: str,
+    selected_ip: str,
+    timeout: tuple[float, float],
+    limits: SafeFetchLimits,
+    start: float,
+    state: _FetchState,
+) -> _HopResult:
+    """Fetch one hop with a fresh pinned session and always close resources."""
+    parsed_current = urllib.parse.urlparse(current_url)
+    adapter = PinnedIPAdapter(
+        pinned_ip=selected_ip,
+        original_host=parsed_current.hostname or "",
+        original_port=parsed_current.port,
+        scheme=parsed_current.scheme or "https",
+    )
+
+    # Fresh session per hop to avoid cross-hop state leakage
+    session = requests.Session()
+    session.trust_env = False
+    session.mount(f"{parsed_current.scheme}://", adapter)
+    response = None
+
+    try:
+        try:
+            response = session.get(
+                current_url,
+                headers=_HEADERS,
+                timeout=timeout,
+                allow_redirects=False,
+                cookies={},
+                proxies={},
+                stream=True,
+            )
+            return _handle_hop_response(
+                response, current_url, limits, start, state
+            )
+        except requests.Timeout as exc:
+            state.error_type = "timeout"
+            _log_rejection(current_url, "timeout")
+            raise SafeFetchTimeoutError(
+                f"Request timed out: {current_url}"
+            ) from exc
+        except requests.ConnectionError as exc:
+            state.error_type = "connection"
+            _log_rejection(current_url, f"connection error: {exc}")
+            raise SafeFetchError(
+                f"Connection failed: {current_url}"
+            ) from exc
+        except requests.RequestException as exc:
+            state.error_type = "other"
+            _log_rejection(current_url, f"request error: {exc}")
+            raise SafeFetchError(
+                f"Request failed: {current_url}"
+            ) from exc
+    finally:
+        if response is not None:
+            response.close()
+        session.close()
+
+
+def _fetch_following_redirects(
+    url: str,
+    limits: SafeFetchLimits,
+    start: float,
+    state: _FetchState,
+) -> SafeFetchResult:
+    """Follow redirects until a complete response or an error is reached."""
+    timeout = _timeout_tuple(limits)
+    redirect_chain: list[str] = []
+    all_resolved_ips: list[str] = []
+    all_selected_ips: list[str] = []
+    current_url = url
+
+    for _ in range(limits.max_redirects + 1):
+        _check_timeout(start, limits.total_timeout, "pre-request")
+
+        current_url, ips = _resolve_hop(current_url, state)
+        _check_timeout(start, limits.total_timeout, "dns-resolution")
+
+        all_resolved_ips.extend(ips)
+        selected_ip = ips[0]
+        all_selected_ips.append(selected_ip)
+
+        hop = _fetch_single_hop(
+            current_url, selected_ip, timeout, limits, start, state
+        )
+        if hop.next_url is not None:
+            redirect_chain.append(current_url)
+            current_url = hop.next_url
+            _check_timeout(start, limits.total_timeout, "redirect")
+            continue
+
+        charset = _extract_charset(state.content_type) or "utf-8"
+        text = hop.body.decode(charset, errors="replace")
+        logger.info(
+            "safe_fetch ok url=%s status=%d duration=%.3fs content_type=%s",
+            _redact_url(current_url),
+            hop.status,
+            time.monotonic() - start,
+            state.content_type or "none",
+        )
+        return SafeFetchResult(
+            final_url=hop.final_url,
+            status_code=hop.status,
+            headers=hop.headers,
+            body=hop.body,
+            text=text,
+            content_type=state.content_type,
+            redirect_chain=tuple(redirect_chain),
+            resolved_ips=tuple(all_resolved_ips),
+            selected_ips=tuple(all_selected_ips),
+        )
+
+    state.error_type = "other"
+    raise SafeFetchError(
+        f"Too many redirects (exceeded {limits.max_redirects})"
+    )
+
+
 def safe_fetch_url(
     url: str,
     *,
@@ -364,172 +601,21 @@ def safe_fetch_url(
     if limits is None:
         limits = SafeFetchLimits()
 
-    _start = time.monotonic()
-    _error_type: str | None = None
-    _success = False
-    _content_type_hdr: str | None = None
-
+    start = time.monotonic()
+    state = _FetchState()
+    result: SafeFetchResult | None = None
     try:
-        timeout = _timeout_tuple(limits)
-        redirect_chain: list[str] = []
-        all_resolved_ips: list[str] = []
-        all_selected_ips: list[str] = []
-        current_url = url
-
-        for _ in range(limits.max_redirects + 1):
-            _check_timeout(_start, limits.total_timeout, "pre-request")
-
-            try:
-                validated_url, ips = _validate_and_resolve(current_url)
-            except UnsafeFetchError:
-                _error_type = "ssrf"
-                raise
-            except Exception as exc:
-                _error_type = "other"
-                raise SafeFetchError(
-                    f"Failed to resolve {current_url!r}"
-                ) from exc
-
-            _check_timeout(_start, limits.total_timeout, "dns-resolution")
-
-            all_resolved_ips.extend(ips)
-            selected_ip = ips[0]
-            all_selected_ips.append(selected_ip)
-            current_url = validated_url
-
-            parsed_current = urllib.parse.urlparse(current_url)
-            adapter = PinnedIPAdapter(
-                pinned_ip=selected_ip,
-                original_host=parsed_current.hostname or "",
-                original_port=parsed_current.port,
-                scheme=parsed_current.scheme or "https",
-            )
-
-            # Fresh session per hop to avoid cross-hop state leakage
-            session = requests.Session()
-            session.trust_env = False
-            session.mount(f"{parsed_current.scheme}://", adapter)
-
-            try:
-                try:
-                    response = session.get(
-                        current_url,
-                        headers=_HEADERS,
-                        timeout=timeout,
-                        allow_redirects=False,
-                        cookies={},
-                        proxies={},
-                    )
-                except requests.Timeout as exc:
-                    _error_type = "timeout"
-                    _log_rejection(current_url, "timeout")
-                    raise SafeFetchTimeoutError(
-                        f"Request timed out: {current_url}"
-                    ) from exc
-                except requests.ConnectionError as exc:
-                    _error_type = "connection"
-                    _log_rejection(current_url, f"connection error: {exc}")
-                    raise SafeFetchError(
-                        f"Connection failed: {current_url}"
-                    ) from exc
-            finally:
-                session.close()
-
-            status = response.status_code
-
-            if status in _REDIRECT_STATUSES:
-                location = response.headers.get("Location")
-                if not location:
-                    _error_type = "other"
-                    _log_rejection(current_url, "redirect with no Location header")
-                    raise SafeFetchError(
-                        f"Redirect {status} without Location header"
-                    )
-
-                next_url = urljoin(current_url, location)
-
-                try:
-                    validate_url_safe(next_url)
-                except UnsafeURLError as exc:
-                    _error_type = "ssrf"
-                    _log_rejection(next_url, f"unsafe redirect: {exc}")
-                    raise UnsafeFetchError(
-                        f"Unsafe redirect to {next_url}: {exc}"
-                    ) from exc
-
-                redirect_chain.append(current_url)
-                current_url = next_url
-                _check_timeout(_start, limits.total_timeout, "redirect")
-                continue
-
-            break
-        else:
-            _error_type = "other"
-            raise SafeFetchError(
-                f"Too many redirects (exceeded {limits.max_redirects})"
-            )
-
-        if not (200 <= status < 300):
-            _error_type = "other"
-            _log_rejection(current_url, f"HTTP {status}")
-            raise SafeFetchError(f"HTTP {status} for {current_url}")
-
-        _content_type_hdr = response.headers.get("Content-Type")
-        try:
-            _check_content_type(_content_type_hdr, limits.allowed_content_types)
-        except SafeFetchContentTypeError:
-            _error_type = "content_type"
-            _log_rejection(current_url, f"content-type {_content_type_hdr!r}")
-            raise
-
-        chunks: list[bytes] = []
-        total_bytes = 0
-        for chunk in response.iter_content(chunk_size=8192):
-            _check_timeout(_start, limits.total_timeout, "streaming")
-            total_bytes += len(chunk)
-            if total_bytes > limits.max_bytes:
-                _error_type = "too_large"
-                _log_rejection(current_url, f"body exceeded {limits.max_bytes} bytes")
-                raise SafeFetchTooLargeError(
-                    f"Response exceeded {limits.max_bytes} bytes"
-                )
-            chunks.append(chunk)
-
-        body = b"".join(chunks)
-
-        charset = _extract_charset(_content_type_hdr) or "utf-8"
-        text = body.decode(charset, errors="replace")
-
-        resp_headers: dict[str, str] = dict(response.headers)
-
-        _success = True
-        logger.info(
-            "safe_fetch ok url=%s status=%d duration=%.3fs content_type=%s",
-            _redact_url(current_url),
-            status,
-            time.monotonic() - _start,
-            _content_type_hdr or "none",
-        )
-        return SafeFetchResult(
-            final_url=response.url or current_url,
-            status_code=status,
-            headers=resp_headers,
-            body=body,
-            text=text,
-            content_type=_content_type_hdr,
-            redirect_chain=tuple(redirect_chain),
-            resolved_ips=tuple(all_resolved_ips),
-            selected_ips=tuple(all_selected_ips),
-        )
-
+        result = _fetch_following_redirects(url, limits, start, state)
+        return result
     except SafeFetchError:
         logger.warning(
             "safe_fetch fail url=%s error=%s duration=%.3fs",
             _redact_url(url),
-            _error_type or "other",
-            time.monotonic() - _start,
+            state.error_type or "other",
+            time.monotonic() - start,
         )
         raise
-
     finally:
-        _record_fetch_metrics(_success, _error_type, time.monotonic() - _start)
+        _record_fetch_metrics(
+            result is not None, state.error_type, time.monotonic() - start
+        )

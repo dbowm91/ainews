@@ -72,8 +72,15 @@ def plan_edition_deliveries(edition_id: int) -> int:
 
 def reconcile_requested_editions(limit: int = 100) -> int:
     """Materialize durable recipient intents for explicit send requests."""
+    has_intent = select(DeliveryIntent.id).where(DeliveryIntent.edition_id == NewsletterEdition.id).exists()
+    has_recipient = select(Subscriber.id).where(
+        Subscriber.newsletter_type == NewsletterEdition.profile_key,
+        Subscriber.deleted_at.is_(None), Subscriber.active.is_(True),
+        Subscriber.confirmed_at.is_not(None),
+    ).exists()
     rows: list[int] = list(db.session.scalars(select(NewsletterEdition.id).where(
-        NewsletterEdition.status == "published", NewsletterEdition.email_requested.is_(True)
+        NewsletterEdition.status == "published", NewsletterEdition.email_requested.is_(True),
+        NewsletterEdition.email_cancelled.is_(False), ~has_intent, has_recipient,
     ).order_by(NewsletterEdition.id).limit(max(1, min(limit, 1000)))).all())
     return sum(plan_edition_deliveries(int(edition_id)) for edition_id in rows)
 

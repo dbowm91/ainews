@@ -33,19 +33,9 @@ def _invalidate_public_cache(article) -> None:
     Missing a prefix leaves the article invisible on that page until expiry.
     """
     try:
-        from services.cache import get_response_cache
+        from services.publication import invalidate_publication_cache
 
-        cache = get_response_cache()
-        for prefix in (
-            "pub:index",
-            "pub:topic",
-            "pub:tag",
-            "pub:article_detail",
-            "pub:top_impact",
-            "pub:rss_feed",
-            "pub:sitemap",
-        ):
-            cache.invalidate_prefix(prefix)
+        invalidate_publication_cache()
     except Exception as e:  # noqa: BLE001
         logger.warning("Failed to invalidate the article cache: %s", e)
 

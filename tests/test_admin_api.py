@@ -460,3 +460,82 @@ class TestNewsletterPreview:
     def test_preview_no_articles(self, auth_client, app):
         resp = auth_client.post("/api/v1/newsletter/preview")
         assert resp.status_code == 400
+
+
+class TestBulkFormSubmissions:
+    def test_repeated_article_ids_process_all_rows(
+        self, auth_client, create_article, create_source, app
+    ):
+        from extensions import db
+        from models import Article
+        from werkzeug.datastructures import MultiDict
+
+        with app.app_context():
+            source = create_source(source_key="bulk-form-source")
+            first = create_article(source=source).id
+            second = create_article(source=source).id
+            db.session.commit()
+        response = auth_client.post(
+            "/api/v1/articles/bulk",
+            data=MultiDict([
+                ("article_ids", str(first)),
+                ("article_ids", str(second)),
+                ("action", "delete"),
+            ]),
+        )
+        assert response.status_code == 200
+        with app.app_context():
+            assert db.session.get(Article, first) is None
+            assert db.session.get(Article, second) is None
+
+    def test_malformed_article_id_returns_validation_error(self, auth_client, create_article, app):
+        from extensions import db
+
+        with app.app_context():
+            aid = create_article().id
+            db.session.commit()
+        response = auth_client.post(
+            "/api/v1/articles/bulk",
+            data={"article_ids": f"{aid},not-a-number", "action": "delete"},
+        )
+        assert response.status_code == 400
+        assert "integers" in response.get_json()["error"]
+
+
+class TestArticleMutationCacheInvalidation:
+    def test_update_and_delete_invalidate_public_cache(self, auth_client, create_article, app, monkeypatch):
+        from extensions import db
+
+        invalidations = []
+        monkeypatch.setattr(
+            "routes.admin.api.articles.invalidate_publication_cache",
+            lambda: invalidations.append("called"),
+        )
+        with app.app_context():
+            aid = create_article().id
+            db.session.commit()
+        response = auth_client.put(f"/api/v1/articles/{aid}", json={"title": "Updated"})
+        assert response.status_code == 200
+        assert invalidations
+        invalidations.clear()
+        response = auth_client.delete(f"/api/v1/articles/{aid}")
+        assert response.status_code == 200
+        assert invalidations
+
+    def test_bulk_set_status_invalidates_public_cache(self, auth_client, create_article, app, monkeypatch):
+        from extensions import db
+
+        invalidations = []
+        monkeypatch.setattr(
+            "routes.admin.api.articles.invalidate_publication_cache",
+            lambda: invalidations.append("called"),
+        )
+        with app.app_context():
+            aid = create_article(pipeline_status="pending").id
+            db.session.commit()
+        response = auth_client.post(
+            "/api/v1/articles/bulk",
+            json={"article_ids": [aid], "action": "set_status", "status": "researching"},
+        )
+        assert response.status_code == 200
+        assert invalidations

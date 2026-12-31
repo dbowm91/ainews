@@ -65,7 +65,7 @@ def _context_tool_get_related_articles(
             if not articles:
                 return "No related articles found."
             return "\n".join(
-                f"- {a['title']}: {a.get('summary_snippet', '')[:100]}" for a in articles
+                f"- {a['title']}: {a.get('snippet', '')[:100]}" for a in articles
             )
         except (SQLAlchemyError, KeyError, AttributeError) as e:
             logger.error("Tool get_related_articles failed: %s", e)

@@ -372,15 +372,11 @@ def _process_edit_form(article, form_data, original_fa):
     return fa, new_category, new_status
 
 
-def _invalidate_article_caches(article_id):
+def _invalidate_article_caches():
     try:
-        from services.cache import get_response_cache
+        from services.publication import invalidate_publication_cache
 
-        cache = get_response_cache()
-        cache.invalidate_prefix("pub:index")
-        cache.invalidate_prefix("pub:topic")
-        cache.invalidate_prefix("pub:rss_feed")
-        cache.invalidate(f"pub:article_detail:{article_id}")
+        invalidate_publication_cache()
     except Exception as e:  # noqa: BLE001
         logger.warning("Failed to invalidate article cache: %s", e)
 
@@ -448,7 +444,7 @@ def edit_article(article_id):
         from services.tts.jobs import ensure_after_publication
         ensure_after_publication(article, kind="article")
 
-        _invalidate_article_caches(article.id)
+        _invalidate_article_caches()
 
         return redirect(url_for("admin.articles"))
 

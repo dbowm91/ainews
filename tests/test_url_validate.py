@@ -121,3 +121,24 @@ class TestValidateUrlSafe:
         result = validate_url_safe("http://EXAMPLE.COM/")
         assert result == "http://EXAMPLE.COM/"
         mock_resolve.assert_called_once()
+
+
+class TestDnsCacheScoping:
+    @patch("services.url.socket.getaddrinfo")
+    def test_allow_private_cache_does_not_leak_to_strict_validation(self, mock_resolve):
+        mock_resolve.return_value = [
+            (socket.AF_INET, socket.SOCK_STREAM, 0, "", ("127.0.0.1", 0))
+        ]
+        assert validate_url_safe("http://localhost/", allow_private=True) == "http://localhost/"
+        with pytest.raises(UnsafeURLError, match="private/reserved"):
+            validate_url_safe("http://localhost/")
+
+
+class TestMalformedUrlInputs:
+    @pytest.mark.parametrize(
+        "url",
+        ["http://example.com:99999/", "http://example.com:notaport/", "http://[::1/"],
+    )
+    def test_malformed_url_raises_unsafe_url_error(self, url):
+        with pytest.raises(UnsafeURLError):
+            validate_url_safe(url)

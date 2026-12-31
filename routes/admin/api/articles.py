@@ -14,9 +14,29 @@ from routes.admin import admin_api_bp, require_auth
 from routes.admin.api.utils import api_response
 from routes.decorators import csrf_for_session_auth
 from schemas.admin import ArticleIdsParams, BulkArticleRequest
+from services.publication import invalidate_publication_cache
 from services.task_security import get_signed_kwargs
 
 logger = logging.getLogger(__name__)
+
+
+def _parse_form_article_ids(raw) -> list[int]:
+    """Flatten repeated or comma-separated form article IDs into integers."""
+    if isinstance(raw, str):
+        raw = [raw]
+    if not isinstance(raw, list):
+        raise ValueError("article_ids must be a list of integers")
+    article_ids: list[int] = []
+    for item in raw:
+        for token in str(item).split(","):
+            token = token.strip()
+            if not token:
+                continue
+            try:
+                article_ids.append(int(token))
+            except (TypeError, ValueError) as exc:
+                raise ValueError("article_ids must contain integers") from exc
+    return article_ids
 
 
 def _query_looks_like_url(q_str):
@@ -194,9 +214,6 @@ def _bulk_set_category(articles, validated, db) -> tuple[Response, int] | Respon
     try:
         from sqlalchemy import update
 
-        from services.cache import get_response_cache
-
-        cache = get_response_cache()
         article_ids = [a.id for a in articles]
         stmt = update(Article).where(Article.id.in_(article_ids)).values(category=new_category)
         db.session.execute(stmt)
@@ -205,12 +222,7 @@ def _bulk_set_category(articles, validated, db) -> tuple[Response, int] | Respon
         db.session.rollback()
         return api_response(error="Failed to update articles", status=500)
 
-    for article in articles:
-        cache.invalidate(f"pub:article_detail:{article.id}")
-    cache.invalidate_prefix("pub:index")
-    cache.invalidate_prefix("pub:topic")
-    cache.invalidate_prefix("articles:list")
-    cache.invalidate_prefix("pub:related")
+    invalidate_publication_cache()
     try:
         log_admin_action(
             "article_bulk_set_category",
@@ -230,10 +242,7 @@ def _bulk_set_category(articles, validated, db) -> tuple[Response, int] | Respon
 def _bulk_reprocess(articles, db) -> tuple[Response, int] | Response:
     from models import Article
     from services.audit import log_admin_action
-    from services.cache import get_response_cache
     from tasks.select import select_article
-
-    cache = get_response_cache()
 
     try:
         from sqlalchemy import update
@@ -273,12 +282,7 @@ def _bulk_reprocess(articles, db) -> tuple[Response, int] | Response:
     except redis.exceptions.RedisError:
         logger.warning("Failed to clear stage failure keys during reprocess")
 
-    for article in articles:
-        cache.invalidate(f"pub:article_detail:{article.id}")
-    cache.invalidate_prefix("pub:index")
-    cache.invalidate_prefix("pub:topic")
-    cache.invalidate_prefix("articles:list")
-    cache.invalidate_prefix("pub:related")
+    invalidate_publication_cache()
 
     dispatched = 0
     failed_ids = []
@@ -343,8 +347,6 @@ def _bulk_add_tags(articles, validated, db) -> tuple[Response, int] | Response:
         return api_response(error="tags must be a non-empty list", status=400)
 
     try:
-        from services.cache import get_response_cache
-        cache = get_response_cache()
         _assign_tags(articles, tag_names, db)
         db.session.commit()
     except SQLAlchemyError as e:
@@ -352,13 +354,7 @@ def _bulk_add_tags(articles, validated, db) -> tuple[Response, int] | Response:
         db.session.rollback()
         return api_response(error="Failed to add tags", status=500)
 
-    for article in articles:
-        cache.invalidate(f"pub:article_detail:{article.id}")
-    cache.invalidate_prefix("pub:index")
-    cache.invalidate_prefix("pub:topic")
-    cache.invalidate_prefix("articles:list")
-    cache.invalidate_prefix("pub:related")
-
+    invalidate_publication_cache()
     clear_tag_cache()
     try:
         log_admin_action(
@@ -391,13 +387,8 @@ def _bulk_delete(articles, article_ids, db) -> tuple[Response, int] | Response:
         return api_response(error="Failed to delete articles", status=500)
     try:
         from services.audit import log_admin_action
-        from services.cache import get_response_cache
 
-        cache = get_response_cache()
-        for article in articles:
-            cache.invalidate(f"pub:article_detail:{article.id}")
-        cache.invalidate_prefix("articles:list")
-        cache.invalidate_prefix("pub:related")
+        invalidate_publication_cache()
         log_admin_action(
             "article_bulk_delete",
             target_type="article",
@@ -440,13 +431,8 @@ def _bulk_set_status(articles, validated, article_ids, db) -> tuple[Response, in
         ensure_after_publication(article, kind="article")
     try:
         from services.audit import log_admin_action
-        from services.cache import get_response_cache
 
-        cache = get_response_cache()
-        for article in articles:
-            cache.invalidate(f"pub:article_detail:{article.id}")
-        cache.invalidate_prefix("articles:list")
-        cache.invalidate_prefix("pub:related")
+        invalidate_publication_cache()
         log_admin_action(
             "article_bulk_set_status",
             target_type="article",
@@ -493,20 +479,17 @@ def bulk_article_operations() -> tuple[Response, int] | Response:
     data = request.get_json(silent=True)
     if data is None:
         # Allow form-encoded HTMX submissions for the bulk-action UI.
+        form_ids = request.form.getlist("article_ids") + request.form.getlist("article_ids[]")
         data = request.form.to_dict()
+        if form_ids:
+            data["article_ids"] = form_ids
+        if "article_ids" in data:
+            try:
+                data["article_ids"] = _parse_form_article_ids(data["article_ids"])
+            except ValueError as exc:
+                return api_response(error=str(exc), status=400)
     if not data:
         return api_response(error="Invalid request body", status=400)
-
-    # HTMX submissions encode article_ids as repeated fields or comma-separated.
-    if "article_ids" in data and isinstance(data["article_ids"], str):
-        raw = data["article_ids"]
-        if "," in raw:
-            data["article_ids"] = [int(x) for x in raw.split(",") if x.strip()]
-        else:
-            try:
-                data["article_ids"] = [int(raw)]
-            except (TypeError, ValueError):
-                data["article_ids"] = []
 
     try:
         validated = BulkArticleRequest(**data)
@@ -669,6 +652,7 @@ def update_article(article_id: int) -> tuple[Response, int] | Response:
         db.session.rollback()
         return api_response(error=str(e), status=500)
 
+    invalidate_publication_cache()
     from services.tts.jobs import ensure_after_publication
     ensure_after_publication(article, kind="article")
 
@@ -713,6 +697,7 @@ def delete_article(article_id: int) -> tuple[Response, int] | Response:
         db.session.rollback()
         return api_response(error=str(e), status=500)
 
+    invalidate_publication_cache()
     try:
         from services.audit import log_admin_action
 

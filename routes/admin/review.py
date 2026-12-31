@@ -7,7 +7,6 @@ from sqlalchemy.orm import joinedload
 from constants import PER_PAGE_ADMIN_ARTICLES, PipelineStatus
 from routes.admin import admin_bp, require_auth
 from routes.decorators import validate_csrf_token
-from services.cache import get_response_cache
 from services.audit import log_admin_action
 
 logger = logging.getLogger(__name__)
@@ -122,10 +121,9 @@ def reject_article(article_id):
     )
 
     try:
-        cache = get_response_cache()
-        cache.invalidate_prefix("pub:index")
-        cache.invalidate_prefix("pub:topic")
-        cache.invalidate_prefix("pub:rss_feed")
+        from services.publication import invalidate_publication_cache
+
+        invalidate_publication_cache()
     except Exception as e:  # noqa: BLE001
         logger.warning("Failed to invalidate article cache: %s", e)
 

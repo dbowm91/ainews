@@ -154,7 +154,8 @@ def _resolve_and_check(hostname: str, *, allow_private: bool = False) -> list[st
             network check is relaxed, and only for a caller that has
             explicitly declared the endpoint local.
     """
-    cached = _get_dns_cache().get(hostname)
+    cache_key = f"{hostname}:allow_private={int(allow_private)}"
+    cached = _get_dns_cache().get(cache_key)
     if cached is not None:
         return cached
 
@@ -195,7 +196,7 @@ def _resolve_and_check(hostname: str, *, allow_private: bool = False) -> list[st
                     )
         safe_ips.append(str(ip_str))
 
-    _get_dns_cache().set(hostname, safe_ips)
+    _get_dns_cache().set(cache_key, safe_ips)
     return safe_ips
 
 
@@ -220,11 +221,14 @@ def validate_url_safe(url: str, *, allow_private: bool = False) -> str:
     if not url:
         raise UnsafeURLError("Empty URL")
 
-    parsed = urlparse(url)
+    try:
+        parsed = urlparse(url)
+        hostname = parsed.hostname
+        parsed.port
+    except ValueError as exc:
+        raise UnsafeURLError(f"Invalid URL: {exc}") from exc
     if parsed.scheme not in ("http", "https"):
         raise UnsafeURLError(f"Unsupported URL scheme: {parsed.scheme!r}")
-
-    hostname = parsed.hostname
     if not hostname:
         raise UnsafeURLError("URL has no hostname")
 

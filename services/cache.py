@@ -218,11 +218,23 @@ class ResponseCache:
                     cached = self.get(key)
                     if cached is not None:
                         return cached
-                    pubsub.get_message(timeout=ttl)
-                    return self.get(key)
+                    deadline = time.monotonic() + ttl
+                    while True:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            break
+                        message = pubsub.get_message(timeout=min(remaining, 1.0))
+                        if message and message.get("type") == "message":
+                            break
+                    cached = self.get(key)
+                    if cached is not None:
+                        return cached
                 finally:
                     pubsub.unsubscribe(done_channel)
                     pubsub.close()
+                value = loader_fn()
+                self.set(key, value, ttl)
+                return value
         except redis.exceptions.RedisError as e:
             logger.warning("Failed to acquire cache lock for %s: %s", lock_key, e)
             value = loader_fn()

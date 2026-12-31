@@ -246,3 +246,111 @@ class TestTwoFactorSetupQr:
         assert 'xmlns="http://www.w3.org/2000/svg"' in svg
         root = ET.fromstring(svg)
         assert root.tag == "{http://www.w3.org/2000/svg}svg"
+
+
+class TestAdminLockoutAndSessions:
+    def test_lockout_blocks_password_verification(self, client, app, mock_redis_with_eval):
+        app.config["ADMIN_PASSWORD"] = "scrypt:dummy:hash:for:testing"
+        with patch("routes.admin.auth._verify_password", return_value=False):
+            for _ in range(_LOGIN_MAX_ATTEMPTS):
+                client.post("/admin/login", data={"password": "wrong"})
+        with patch("routes.admin.auth._verify_password", return_value=True) as verifier:
+            response = client.post("/admin/login", data={"password": "correct"})
+        assert response.status_code == 429
+        verifier.assert_not_called()
+        with client.session_transaction() as sess:
+            assert "admin" not in sess
+
+    def test_pending_2fa_login_clears_prior_session(self, client, app):
+        from extensions import db
+        from models import AdminUser
+
+        app.config["ADMIN_PASSWORD"] = "scrypt:dummy:hash:for:testing"
+        with app.app_context():
+            db.session.add(
+                AdminUser(username="admin", password_hash="x", totp_enabled=True, totp_secret="SECRET")
+            )
+            db.session.commit()
+        with client.session_transaction() as sess:
+            sess["stale"] = "value"
+        with patch("routes.admin.auth._verify_password", return_value=True):
+            response = client.post(
+                "/admin/login", data={"password": "correct"}, headers={"User-Agent": "TestBrowser/1.0"}
+            )
+        assert response.status_code == 302
+        with client.session_transaction() as sess:
+            assert sess.get("partial_login") is True
+            assert "stale" not in sess
+            assert sess.get("ip")
+            assert sess.get("user_agent") == "TestBrowser/1.0"
+
+    def test_verify_2fa_preserves_ip_and_user_agent(self, client, app):
+        from extensions import db
+        from models import AdminUser
+
+        with app.app_context():
+            db.session.add(
+                AdminUser(username="admin", password_hash="x", totp_enabled=True, totp_secret="SECRET")
+            )
+            db.session.commit()
+        with client.session_transaction() as sess:
+            sess["partial_login"] = True
+            sess["ip"] = "203.0.113.7"
+            sess["user_agent"] = "TestBrowser/1.0"
+        with patch("routes.admin.auth.verify_token", return_value=True):
+            response = client.post("/admin/verify-2fa", data={"token": "123456"})
+        assert response.status_code == 302
+        with client.session_transaction() as sess:
+            assert sess["admin"] is True
+            assert sess["ip"] == "203.0.113.7"
+            assert sess["user_agent"] == "TestBrowser/1.0"
+
+    def test_invalid_backup_code_error_is_not_overwritten(self, client, app):
+        from extensions import db
+        from models import AdminUser
+
+        with app.app_context():
+            db.session.add(
+                AdminUser(
+                    username="admin",
+                    password_hash="x",
+                    totp_enabled=True,
+                    totp_secret="SECRET",
+                    backup_codes=["code"],
+                )
+            )
+            db.session.commit()
+        with client.session_transaction() as sess:
+            sess["partial_login"] = True
+        with (
+            patch("routes.admin.auth.verify_token", return_value=False),
+            patch("routes.admin.auth.verify_backup_code", return_value=False),
+        ):
+            response = client.post(
+                "/admin/verify-2fa", data={"token": "bad", "backup_code": "wrong"}
+            )
+        html = response.get_data(as_text=True)
+        assert "Invalid backup code" in html
+        assert "Invalid 2FA token" not in html
+
+    def test_logout_clears_all_session_keys(self, client, app):
+        with client.session_transaction() as sess:
+            sess["admin"] = True
+            sess["ip"] = "1.2.3.4"
+            sess["user_agent"] = "TestBrowser/1.0"
+            sess["partial_login"] = True
+        response = client.post("/admin/logout")
+        assert response.status_code == 302
+        with client.session_transaction() as sess:
+            assert dict(sess) == {}
+
+
+class TestSafeRedirectUrl:
+    def test_rejects_backslash_and_control_characters(self, app):
+        from routes.admin.auth import _safe_redirect_url
+
+        with app.test_request_context("/admin/login"):
+            dashboard = _safe_redirect_url("")
+            assert _safe_redirect_url("/admin/articles") == "/admin/articles"
+            for target in ("/\\evil.com", "/\t/evil.com", "//evil.com", "https://evil.com", "admin"):
+                assert _safe_redirect_url(target) == dashboard

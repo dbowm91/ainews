@@ -1636,3 +1636,93 @@ class TestHttpsConnectionLayerPinning:
         )
 
         assert adapter._host_header() == "example.com:8443"
+
+
+class _FakeStreamResponse:
+    status_code = 200
+    headers = {"Content-Type": "text/plain", "Content-Length": "11"}
+    url = "http://example.com/"
+
+    def __init__(self):
+        self.closed = False
+
+    def iter_content(self, chunk_size=8192):
+        yield b"hello"
+        yield b" world"
+
+    def close(self):
+        self.closed = True
+
+
+class _FakeSession:
+    instances: list["_FakeSession"] = []
+
+    def __init__(self):
+        self.trust_env = True
+        self.mounted: list[str] = []
+        self.closed = False
+        self.get_kwargs: dict | None = None
+        self.response = _FakeStreamResponse()
+        _FakeSession.instances.append(self)
+
+    def mount(self, prefix, adapter):
+        self.mounted.append(prefix)
+
+    def get(self, url, **kwargs):
+        self.get_kwargs = kwargs
+        return self.response
+
+    def close(self):
+        self.closed = True
+
+
+class TestStreamingResponseHandling:
+    def test_fetches_with_stream_and_closes_response(self):
+        _FakeSession.instances.clear()
+        with (
+            patch("services.safe_fetch.requests.Session", _FakeSession),
+            patch(
+                "services.safe_fetch._validate_and_resolve",
+                return_value=("http://example.com/", ["93.184.216.34"]),
+            ),
+        ):
+            result = safe_fetch_url("http://example.com/", limits=_make_limits())
+        session = _FakeSession.instances[-1]
+        assert session.get_kwargs is not None
+        assert session.get_kwargs["stream"] is True
+        assert result.text == "hello world"
+        assert session.response.closed
+        assert session.closed
+
+    def test_stream_read_error_is_wrapped(self):
+        import requests as _requests
+
+        class _BrokenResponse(_FakeStreamResponse):
+            def iter_content(self, chunk_size=8192):
+                raise _requests.exceptions.ChunkedEncodingError("truncated")
+
+        class _BrokenSession(_FakeSession):
+            def __init__(self):
+                super().__init__()
+                self.response = _BrokenResponse()
+
+        _FakeSession.instances.clear()
+        with (
+            patch("services.safe_fetch.requests.Session", _BrokenSession),
+            patch(
+                "services.safe_fetch._validate_and_resolve",
+                return_value=("http://example.com/", ["93.184.216.34"]),
+            ),
+        ):
+            with pytest.raises(SafeFetchError, match="Request failed"):
+                safe_fetch_url("http://example.com/", limits=_make_limits())
+
+
+class TestMalformedURLInputs:
+    @pytest.mark.parametrize(
+        "url",
+        ["http://example.com:99999/", "http://example.com:notaport/", "http://[::1/"],
+    )
+    def test_malformed_url_raises_unsafe_fetch_error(self, url):
+        with pytest.raises(UnsafeFetchError):
+            safe_fetch_url(url, limits=_make_limits())

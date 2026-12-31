@@ -64,8 +64,8 @@ def invalidate_publication_cache() -> None:
     try:
         from services.cache import get_response_cache
         cache = get_response_cache()
-        for prefix in ("pub:index", "pub:topic", "pub:tag", "pub:article_detail", "pub:top_impact", "pub:rss_feed", "pub:sitemap", "pub:newsletter", "pub:edition"):
-            cache.invalidate_prefix(prefix)
+        cache.invalidate_prefix("pub:")
+        cache.invalidate_prefix("articles:list")
     except Exception:  # cache invalidation must not break publication
         import logging
         logging.getLogger(__name__).exception("Failed to invalidate public publication cache")

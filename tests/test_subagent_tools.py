@@ -297,8 +297,8 @@ class TestBuiltInToolsExtended:
 
             with patch("services.context_service.get_related_articles_for_edit") as mock_get:
                 mock_get.return_value = [
-                    {"title": "Article 1", "summary_snippet": "Summary 1"},
-                    {"title": "Article 2", "summary_snippet": "Summary 2"},
+                    {"title": "Article 1", "snippet": "Summary 1"},
+                    {"title": "Article 2", "snippet": "Summary 2"},
                 ]
                 result = tool.fn(topics=["AI"], exclude_id=5, limit=2)
                 assert "Article 1" in result

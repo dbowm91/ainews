@@ -11,6 +11,7 @@ from routes import limit_content_length
 from routes.admin import (
     _check_and_record_attempt,
     _clear_attempts,
+    _is_locked_out,
     _verify_password,
     admin_bp,
 )
@@ -33,6 +34,8 @@ def _safe_redirect_url(next_url: str) -> str:
     """
     if not next_url:
         return url_for("admin.dashboard")
+    if "\\" in next_url or any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in next_url):
+        return url_for("admin.dashboard")
     parsed = urlparse(next_url)
     if parsed.scheme or parsed.netloc:
         return url_for("admin.dashboard")
@@ -52,12 +55,23 @@ def login() -> str | Response:
 
     error = None
     if request.method == "POST":
+        if _is_locked_out(ip):
+            error = "Too many failed attempts. Try again later."
+            try:
+                from services.audit import log_admin_action
+
+                log_admin_action("admin_login_failed_locked", user="admin", details={"ip": ip})
+            except (SQLAlchemyError, RuntimeError) as e:
+                logger.error("Failed to log admin login lockout: %s", e)
+            return render_template("admin/login.html", error=error), 429  # type: ignore[return-value]
+
         password = request.form.get("password", "")
         admin_password = current_app.config.get("ADMIN_PASSWORD", "")
         if admin_password and _verify_password(admin_password, password):
             _clear_attempts(ip)
             admin_user = AdminUser.query.filter_by(username="admin").first()
             if admin_user and admin_user.totp_enabled:
+                session.clear()
                 session["partial_login"] = True
                 session["ip"] = ip
                 session["user_agent"] = request.headers.get("User-Agent", "")
@@ -110,12 +124,14 @@ def verify_2fa() -> str | Response:
     if request.method == "POST":
         token = request.form.get("token", "")
         backup_code = request.form.get("backup_code", "")
+        stored_ip = session.get("ip")
+        stored_user_agent = session.get("user_agent")
 
         if admin_user and admin_user.totp_secret and verify_token(admin_user.totp_secret, token):
             session.clear()
             session["admin"] = True
-            session["ip"] = session.get("ip")
-            session["user_agent"] = session.get("user_agent")
+            session["ip"] = stored_ip
+            session["user_agent"] = stored_user_agent
             try:
                 from services.audit import log_admin_action
 
@@ -134,8 +150,8 @@ def verify_2fa() -> str | Response:
                     db.session.commit()
                 session.clear()
                 session["admin"] = True
-                session["ip"] = session.get("ip")
-                session["user_agent"] = session.get("user_agent")
+                session["ip"] = stored_ip
+                session["user_agent"] = stored_user_agent
                 try:
                     from services.audit import log_admin_action
 
@@ -144,8 +160,8 @@ def verify_2fa() -> str | Response:
                     logger.error("Failed to log admin backup code login: %s", e)
                 return redirect(url_for("admin.dashboard"))
             error = "Invalid backup code"
-
-        error = "Invalid 2FA token"
+        else:
+            error = "Invalid 2FA token"
     return render_template("admin/verify_2fa.html", error=error)
 
 
@@ -203,5 +219,5 @@ def logout() -> Response:
         log_admin_action("admin_logout", user="admin")
     except Exception as e:  # noqa: BLE001
         logger.error("Failed to log admin logout action: %s", e)
-    session.pop("admin", None)
+    session.clear()
     return redirect("/")

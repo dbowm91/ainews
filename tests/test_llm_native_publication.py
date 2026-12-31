@@ -359,3 +359,53 @@ def test_one_click_unsubscribe_requires_exact_form_and_deactivates(app, client):
     assert response.status_code == 200
     with app.app_context():
         assert db.session.get(Subscriber, subscriber_id).active is False
+
+
+def test_reconcile_requested_editions_skips_planned_cancelled_and_empty(app):
+    from services.distribution.dispatch import plan_edition_deliveries, reconcile_requested_editions
+    from services.newsletter_editions import ensure_profile
+
+    with app.app_context():
+        article = _article("Reconciliation story")
+        profile = NewsletterProfile(
+            key="reconcile",
+            scope="category",
+            category="ai",
+            title="Reconcile",
+            enabled=True,
+            email_enabled=True,
+        )
+        subscriber = Subscriber(
+            email="reconcile@example.test",
+            newsletter_type="reconcile",
+            confirmed_at=datetime.now(timezone.utc).replace(tzinfo=None),
+            active=True,
+        )
+        empty_profile = ensure_profile("empty-reconcile", title="Empty")
+        empty_profile.email_enabled = True
+        db.session.add_all(
+            [profile, subscriber, NewsletterDeliveryConfig(id=1, email_enabled=True)]
+        )
+        db.session.commit()
+        planned = create_edition(
+            "reconcile", [article], occurrence_key="reconcile:planned", send_email=True
+        )
+        assert planned is not None
+        assert plan_edition_deliveries(planned.id) == 1
+        cancelled = create_edition(
+            "reconcile", [article], occurrence_key="reconcile:cancelled", send_email=True
+        )
+        assert cancelled is not None
+        cancelled.email_cancelled = True
+        empty = create_edition(
+            "empty-reconcile", [article], occurrence_key="reconcile:empty", send_email=True
+        )
+        assert empty is not None
+        pending = create_edition(
+            "reconcile", [article], occurrence_key="reconcile:pending", send_email=True
+        )
+        assert pending is not None
+        db.session.commit()
+        assert reconcile_requested_editions(limit=1) == 1
+        assert DeliveryIntent.query.filter_by(edition_id=pending.id).count() == 1
+        assert DeliveryIntent.query.filter_by(edition_id=planned.id).count() == 1

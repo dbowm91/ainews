@@ -194,3 +194,86 @@ class TestResponseCacheKeyHashing:
         cache.set(long_key, "val", ttl=120)
         hashed = hashlib.sha256(long_key.encode()).hexdigest()
         assert f"ainews:cache:{hashed}" in cache._memory
+
+
+class _FakePubSub:
+    def __init__(self, on_message=None):
+        self._messages = []
+        self._on_message = on_message
+
+    def subscribe(self, channel):
+        self._messages.append({"type": "subscribe", "channel": channel})
+        if self._on_message is not None:
+            self._messages.append({"type": "message", "channel": channel, "data": b"1"})
+
+    def get_message(self, timeout=None):
+        if not self._messages:
+            return None
+        message = self._messages.pop(0)
+        if message["type"] == "message" and self._on_message is not None:
+            self._on_message()
+        return message
+
+    def unsubscribe(self, channel):
+        pass
+
+    def close(self):
+        pass
+
+
+class TestResponseCacheFollower:
+    def test_subscribe_confirmation_does_not_return_none(self):
+        import json
+
+        from services.cache import ResponseCache
+
+        store = {}
+        redis = MagicMock()
+        redis.get.side_effect = store.get
+        redis.set.return_value = False
+        cache = ResponseCache(redis)
+        full_key = cache._make_key("shared")
+
+        def deliver():
+            store[full_key] = json.dumps("leader-value")
+
+        redis.pubsub.return_value = _FakePubSub(deliver)
+        loader = MagicMock(return_value="fallback")
+        result = cache.get_or_set("shared", loader, ttl=1)
+        assert result == "leader-value"
+        loader.assert_not_called()
+
+    def test_timeout_falls_back_to_loader(self):
+        from services.cache import ResponseCache
+
+        redis = MagicMock()
+        redis.get.return_value = None
+        redis.set.return_value = False
+        redis.pubsub.return_value = _FakePubSub()
+        cache = ResponseCache(redis)
+        loader = MagicMock(return_value="fallback")
+        result = cache.get_or_set("shared", loader, ttl=0.01)
+        assert result == "fallback"
+        loader.assert_called_once()
+
+
+def test_invalidate_publication_cache_clears_public_keys(monkeypatch):
+    from services import publication
+
+    class _PrefixCache:
+        def __init__(self):
+            self.keys = {
+                "pub:article_detail:v2:view:page:abc123",
+                "pub:related:v2:42:limit:5",
+                "pub:index:v2:view:page:page:1",
+                "articles:list:page:1",
+                "topic_note:ai:none",
+            }
+
+        def invalidate_prefix(self, prefix):
+            self.keys = {key for key in self.keys if not key.startswith(prefix)}
+
+    cache = _PrefixCache()
+    monkeypatch.setattr("services.cache.get_response_cache", lambda: cache)
+    publication.invalidate_publication_cache()
+    assert cache.keys == {"topic_note:ai:none"}

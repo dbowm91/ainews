@@ -17,6 +17,23 @@ def _passing_quality_report():
     return result
 
 
+def _enable_auto_review(monkeypatch):
+    from types import SimpleNamespace
+
+    from services import auto_review
+
+    monkeypatch.setattr(auto_review, "is_auto_approve_enabled", lambda: True)
+    monkeypatch.setattr(auto_review, "_invalidate_public_cache", lambda _article: None)
+    monkeypatch.setattr(
+        "services.editorial_eligibility.require_eligible",
+        lambda _article: SimpleNamespace(eligible=True, reason_codes=[]),
+    )
+    monkeypatch.setattr(
+        "services.pipeline_degradation.post_finalize_article",
+        lambda _article, **_kwargs: True,
+    )
+
+
 class TestExecuteEditorWork:
     @pytest.fixture(autouse=True)
     def _editorial_dependencies(self, monkeypatch):
@@ -228,6 +245,74 @@ class TestExecuteEditorWork:
             assert article.last_error.startswith("Quality report unavailable:")
             mock_finalize.assert_not_called()
 
+    @pytest.mark.parametrize("failure_mode", ["quality_gate", "report_unavailable"])
+    def test_auto_review_review_branches_return_done(
+        self, app, create_article, monkeypatch, failure_mode,
+    ):
+        monkeypatch.setenv("CELERY_TASK_SECRET", "test-secret-key-at-least-32-characters-long")
+        _enable_auto_review(monkeypatch)
+        with app.app_context():
+            from tasks.edit import _execute_editor_work
+
+            article = create_article(pipeline_status="editing")
+            article.draft_article = json.dumps({"headline": "Draft"})
+            article.topics = []
+
+            provider = MagicMock()
+            result_model = MagicMock()
+            result_model.model_dump_json.return_value = json.dumps({
+                "headline": "Edited", "body": "Body", "tags": [],
+                "original_attribution": {"source": "test"},
+                "citations": [], "key_points": [],
+            })
+            result_model.tags = []
+            provider.chat_structured.return_value = result_model
+
+            quality_result = MagicMock()
+            quality_result.passed = True
+            quality_result.needsreview = True
+            quality_result.overall_score = 0.3
+            quality_result.citation_score = 0.2
+            quality_result.claim_score = 0.1
+            quality_result.findings = [MagicMock(message="needs review")]
+
+            report_patch = (
+                patch("services.quality_report.build_quality_report", side_effect=RuntimeError("boom"))
+                if failure_mode == "report_unavailable"
+                else patch("services.quality_report.build_quality_report", return_value=quality_result)
+            )
+
+            with (
+                patch("tasks.edit._get_cached_tag_names", return_value=[]),
+                patch("tasks.edit._gather_editor_context", return_value=""),
+                patch("services.prompts.sliding_window_truncate", side_effect=lambda text, **kw: text),
+                patch("schemas.pipeline.get_role_config") as mock_rc,
+                patch("services.editor.build_editor_prompt_with_context", return_value="prompt"),
+                patch("services.editor.get_editor_system_prompt", return_value="system"),
+                patch("services.article.create_article_version"),
+                patch("services.article.sanitize_final_article", side_effect=lambda x: x),
+                patch("tasks.edit._handle_validation_and_routing", return_value=None),
+                report_patch,
+                patch("services.quality_report.persist_quality_report"),
+                patch("tasks.pipeline._dispatch_next") as mock_dispatch,
+                patch("tasks.pipeline._log_pipeline") as mock_log,
+                patch("tasks.pipeline._assign_tags"),
+                patch("extensions.db") as mock_db,
+            ):
+                mock_rc.return_value = MagicMock(max_tags=3, temperature=0.7)
+                mock_db.session.commit = MagicMock()
+
+                result = _execute_editor_work(
+                    article, provider, "gpt-4", 4000, article.id, run_id=99,
+                )
+
+            assert result == {"article_id": article.id, "status": "done"}
+            assert article.pipeline_status == "done"
+            assert article.publicly_visible is True
+            assert article.last_error is None
+            mock_dispatch.assert_not_called()
+            assert "auto-published" in mock_log.call_args[0][3].lower()
+
     def test_shadow_quality_assessment_logs_on_success(self, app, create_article, monkeypatch):
         monkeypatch.setenv("CELERY_TASK_SECRET", "test-secret-key-at-least-32-characters-long")
         with app.app_context():
@@ -349,6 +434,60 @@ class TestHandleValidationAndRoutingAdditional:
                 result = _handle_validation_and_routing(article, mock_db, run_id=42)
 
             assert result == {"article_id": article.id, "status": "review"}
+
+    def test_should_route_to_review_auto_publishes_and_returns_done(
+        self, app, create_article, monkeypatch,
+    ):
+        monkeypatch.setenv("CELERY_TASK_SECRET", "test-secret-key-at-least-32-characters-long")
+        _enable_auto_review(monkeypatch)
+        with app.app_context():
+            from extensions import db
+            from tasks.edit import _handle_validation_and_routing
+
+            article = create_article(pipeline_status="editing")
+            article.final_article = '{"headline": "Test"}'
+
+            with (
+                patch("services.article_validation.validate_and_raise"),
+                patch("tasks.pipeline._should_route_to_review", return_value=True),
+                patch("tasks.pipeline._dispatch_next") as mock_dispatch,
+                patch("tasks.pipeline._log_pipeline") as mock_log,
+            ):
+                result = _handle_validation_and_routing(article, db, run_id=42)
+
+            assert result == {"article_id": article.id, "status": "done"}
+            assert article.pipeline_status == "done"
+            assert article.publicly_visible is True
+            assert article.last_error is None
+            mock_dispatch.assert_not_called()
+            assert "auto-published" in mock_log.call_args[0][3].lower()
+
+    def test_validation_failure_auto_publishes_and_returns_done(
+        self, app, create_article, monkeypatch,
+    ):
+        monkeypatch.setenv("CELERY_TASK_SECRET", "test-secret-key-at-least-32-characters-long")
+        _enable_auto_review(monkeypatch)
+        with app.app_context():
+            from extensions import db
+            from services.article_validation import ValidationError
+            from tasks.edit import _handle_validation_and_routing
+
+            article = create_article(pipeline_status="editing")
+            article.final_article = '{"headline": "Test"}'
+
+            with (
+                patch("services.article_validation.validate_and_raise", side_effect=ValidationError("bad")),
+                patch("tasks.pipeline._dispatch_next") as mock_dispatch,
+                patch("tasks.pipeline._log_pipeline") as mock_log,
+            ):
+                result = _handle_validation_and_routing(article, db, run_id=42)
+
+            assert result == {"article_id": article.id, "status": "done"}
+            assert article.pipeline_status == "done"
+            assert article.publicly_visible is True
+            assert article.last_error is None
+            mock_dispatch.assert_not_called()
+            assert "auto-published" in mock_log.call_args[0][3].lower()
 
     def test_returns_none_when_no_review_needed(self, app, create_article, monkeypatch):
         monkeypatch.setenv("CELERY_TASK_SECRET", "test-secret-key-at-least-32-characters-long")

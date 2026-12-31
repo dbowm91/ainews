@@ -159,14 +159,16 @@ def _send_webhook_with_retry(
                 response.status_code,
             )
             if response.status_code >= 500:
-                delay = min(BASE_DELAY_SECONDS * (2**attempt), MAX_DELAY_SECONDS)
-                time.sleep(delay)
+                if attempt + 1 < MAX_RETRIES:
+                    delay = min(BASE_DELAY_SECONDS * (2**attempt), MAX_DELAY_SECONDS)
+                    time.sleep(delay)
                 continue
             return False, f"HTTP {response.status_code}: {response.text[:200]}", response.status_code, response.text[:5000], attempt + 1
         except requests.exceptions.Timeout:
             logger.warning("Webhook timeout for %s (attempt %d)", url, attempt + 1)
-            delay = min(BASE_DELAY_SECONDS * (2**attempt), MAX_DELAY_SECONDS)
-            time.sleep(delay)
+            if attempt + 1 < MAX_RETRIES:
+                delay = min(BASE_DELAY_SECONDS * (2**attempt), MAX_DELAY_SECONDS)
+                time.sleep(delay)
         except requests.exceptions.RequestException as e:
             logger.warning(
                 "Webhook request error for %s (attempt %d): %s",
@@ -174,8 +176,9 @@ def _send_webhook_with_retry(
                 attempt + 1,
                 e,
             )
-            delay = min(BASE_DELAY_SECONDS * (2**attempt), MAX_DELAY_SECONDS)
-            time.sleep(delay)
+            if attempt + 1 < MAX_RETRIES:
+                delay = min(BASE_DELAY_SECONDS * (2**attempt), MAX_DELAY_SECONDS)
+                time.sleep(delay)
 
     return False, "Max retries exceeded", None, None, MAX_RETRIES
 

@@ -141,14 +141,14 @@ def get_cost_summary() -> CostSummary:  # noqa: C901
     for model_key, mc in model_costs.items():
         rate = rates.get(model_key)
 
-        if mc.input_tokens > 0 and mc.output_tokens > 0:
+        if mc.input_tokens > 0 or mc.output_tokens > 0:
             mc.total_tokens = mc.input_tokens + mc.output_tokens
             if rate:
                 input_cost = mc.input_tokens / 1_000_000 * rate["input"]
                 output_cost = mc.output_tokens / 1_000_000 * rate["output"]
                 mc.estimated_cost_usd = round(input_cost + output_cost, 4)
-                summary.input_tokens += mc.input_tokens
-                summary.output_tokens += mc.output_tokens
+            summary.input_tokens += mc.input_tokens
+            summary.output_tokens += mc.output_tokens
         elif mc.total_tokens > 0:
             if rate:
                 blended = rate["input"] * input_ratio + rate["output"] * output_ratio

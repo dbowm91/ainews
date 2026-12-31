@@ -126,6 +126,42 @@ def get_provider_chain(role: str):
         )
 
 
+def _token_count(value: Any) -> int:
+    """Return a non-negative token count, ignoring non-numeric values."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0
+    return max(0, int(value))
+
+
+def record_token_usage(
+    provider_id: str,
+    model: str,
+    stage: str = "",
+    input_tokens: int = 0,
+    output_tokens: int = 0,
+    cached_tokens: int = 0,
+    tokens_used: int = 0,
+) -> None:
+    """Record token usage counters for an LLM call."""
+    from services.metrics import get_metrics
+
+    input_count = _token_count(input_tokens)
+    output_count = _token_count(output_tokens)
+    cached_count = _token_count(cached_tokens)
+    total_count = _token_count(tokens_used)
+    labels = {"provider": provider_id, "model": model, "stage": stage, "status": "success"}
+    metrics = get_metrics()
+
+    if input_count > 0:
+        metrics.counter_inc("llm.input_tokens", value=input_count, labels=labels)
+    if output_count > 0:
+        metrics.counter_inc("llm.output_tokens", value=output_count, labels=labels)
+    if cached_count > 0:
+        metrics.counter_inc("llm.cached_tokens", value=cached_count, labels=labels)
+    if total_count > 0 and input_count == 0 and output_count == 0:
+        metrics.counter_inc("llm.tokens", value=total_count, labels=labels)
+
+
 def record_provider_success(
     provider_id: str,
     model: str,
@@ -145,20 +181,20 @@ def record_provider_success(
     breaker.record_success()
 
     labels = {"provider": provider_id, "model": model, "stage": stage, "status": "success"}
-    get_metrics().counter_inc("llm.calls", labels=labels)
+    metrics = get_metrics()
+    metrics.counter_inc("llm.calls", labels=labels)
+    record_token_usage(
+        provider_id,
+        model,
+        stage=stage,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        cached_tokens=cached_tokens,
+        tokens_used=tokens_used,
+    )
 
-    if input_tokens > 0:
-        get_metrics().counter_inc("llm.input_tokens", value=input_tokens, labels=labels)
-    if output_tokens > 0:
-        get_metrics().counter_inc("llm.output_tokens", value=output_tokens, labels=labels)
-    if cached_tokens > 0:
-        get_metrics().counter_inc("llm.cached_tokens", value=cached_tokens, labels=labels)
-
-    if latency_ms > 0:
-        get_metrics().histogram_observe("llm.latency_ms", latency_ms, labels=labels)
-
-    if tokens_used > 0 and input_tokens == 0 and output_tokens == 0:
-        get_metrics().counter_inc("llm.tokens", value=tokens_used, labels=labels)
+    if isinstance(latency_ms, (int, float)) and not isinstance(latency_ms, bool) and latency_ms > 0:
+        metrics.histogram_observe("llm.latency_ms", latency_ms, labels=labels)
 
 
 def record_provider_failure(

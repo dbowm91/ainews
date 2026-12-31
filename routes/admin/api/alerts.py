@@ -28,7 +28,7 @@ def list_alerts() -> tuple[Response, int]:
 
     return api_response(
         data={
-            "alerts": alerts,
+            "alerts": [alert.to_dict() for alert in alerts],
             "by_severity": by_severity,
             "total": len(alerts),
         }

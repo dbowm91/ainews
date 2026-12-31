@@ -340,32 +340,30 @@ class TestCheckEstimatedCost:
     def test_cost_above_threshold_returns_info_alert(self, app):
         with app.app_context():
             from services.alerts import _check_estimated_cost
-            with patch("services.metrics.get_metrics") as mock_get_metrics:
-                mock_metrics = MagicMock()
-                mock_metrics.get_metrics.return_value = {
-                    "counters": {"llm.cost.dollars": 150.0},
-                    "gauges": {},
-                    "histograms": {},
-                }
-                mock_get_metrics.return_value = mock_metrics
-                alert = _check_estimated_cost(window_hours=1, threshold=50.0)
-                assert alert is not None
-                assert alert.code == "ESTIMATED_COST_ABOVE_THRESHOLD"
-                assert alert.severity == "info"
+            from services.metrics import get_metrics
+
+            labels = {"provider": "openai", "model": "gpt-4o", "stage": "writer", "status": "success"}
+            get_metrics().counter_inc("llm.input_tokens", value=2_000_000, labels=labels)
+            get_metrics().counter_inc("llm.output_tokens", value=1_000_000, labels=labels)
+            get_metrics().counter_inc("llm.calls", labels=labels)
+
+            alert = _check_estimated_cost(window_hours=1, threshold=10.0)
+            assert alert is not None
+            assert alert.code == "ESTIMATED_COST_ABOVE_THRESHOLD"
+            assert alert.severity == "info"
+            assert alert.metadata["cost"] == 15.0
 
     def test_cost_below_threshold_returns_none(self, app):
         with app.app_context():
             from services.alerts import _check_estimated_cost
-            with patch("services.metrics.get_metrics") as mock_get_metrics:
-                mock_metrics = MagicMock()
-                mock_metrics.get_metrics.return_value = {
-                    "counters": {"llm.cost.dollars": 10.0},
-                    "gauges": {},
-                    "histograms": {},
-                }
-                mock_get_metrics.return_value = mock_metrics
-                alert = _check_estimated_cost(window_hours=1, threshold=100.0)
-                assert alert is None
+            from services.metrics import get_metrics
+
+            labels = {"provider": "openai", "model": "gpt-4o", "stage": "writer", "status": "success"}
+            get_metrics().counter_inc("llm.input_tokens", value=100_000, labels=labels)
+            get_metrics().counter_inc("llm.calls", labels=labels)
+
+            alert = _check_estimated_cost(window_hours=1, threshold=100.0)
+            assert alert is None
 
 
 class TestGetActiveAlerts:

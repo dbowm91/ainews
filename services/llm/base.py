@@ -169,6 +169,25 @@ class BaseLLMProvider(BaseProvider, abc.ABC):
             article_id=article_id,
         )
 
+    def _record_token_usage(
+        self,
+        model: str,
+        *,
+        stage: str = "",
+        input_tokens: int = 0,
+        output_tokens: int = 0,
+        cached_tokens: int = 0,
+    ) -> None:
+        from services.llm import record_token_usage
+        record_token_usage(
+            self.provider_id,
+            model,
+            stage=stage,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cached_tokens=cached_tokens,
+        )
+
     def _record_failure(self, model: str, stage: str = "", article_id: int | None = None) -> None:
         from services.llm import record_provider_failure
         record_provider_failure(self.provider_id, model, stage, article_id=article_id)
@@ -204,6 +223,7 @@ class BaseLLMProvider(BaseProvider, abc.ABC):
         system: Optional[str] = None,
         temperature: float = 0.0,
         max_tokens: int = 4096,
+        stage: str = "",
         **kwargs: Any,
     ) -> LLMResponse:
         """Basic chat completion, returns raw text."""
@@ -257,7 +277,7 @@ class BaseLLMProvider(BaseProvider, abc.ABC):
         t0 = time.monotonic()
         resp = self._chat_with_schema(
             messages, response_model, system, temperature, max_tokens, schema,
-            model=model, reasoning_effort=reasoning_effort,
+            model=model, reasoning_effort=reasoning_effort, stage=stage,
         )
         latency_ms = (time.monotonic() - t0) * 1000
         try:
@@ -314,6 +334,7 @@ class BaseLLMProvider(BaseProvider, abc.ABC):
                     schema,
                     model=model,
                     reasoning_effort=reasoning_effort,
+                    stage=stage,
                 )
                 resp = extract_json(resp)
                 result = response_model.model_validate_json(resp)
@@ -395,6 +416,7 @@ class BaseLLMProvider(BaseProvider, abc.ABC):
         schema: dict,
         model: Optional[str] = None,
         reasoning_effort: Optional[str] = None,
+        stage: str = "",
     ) -> str:
         """Provider-specific schema-guided chat, returns raw JSON string."""
         ...

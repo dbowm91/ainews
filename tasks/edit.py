@@ -216,15 +216,54 @@ def _gather_editor_context(article, _existing_tags: list[str]) -> str:
     return context_result.synthesis
 
 
+def _route_edit_to_review(
+    article, db, run_id: int | None, *,
+    level: str,
+    review_message: str,
+    published_message: str,
+    extra_args: tuple = (),
+    error_message: str | None = None,
+) -> dict:
+    """Commit a review transition, reporting auto-review publication when it occurs."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from constants import PipelineStatus, truncate_for_log
+    from tasks.pipeline import _dispatch_next, _log_pipeline, _transition_article_status
+
+    if error_message is not None:
+        article.last_error = error_message
+    _transition_article_status(article, PipelineStatus.REVIEW)
+    if error_message is not None and article.pipeline_status != PipelineStatus.DONE:
+        article.last_error = error_message
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        raise
+
+    published = article.pipeline_status == PipelineStatus.DONE
+    if run_id:
+        message = published_message if published else review_message
+        _log_pipeline(
+            run_id,
+            "edit",
+            level,
+            message,
+            *extra_args,
+            truncate_for_log(article.original_title),
+            article_id=article.id,
+        )
+    if not published:
+        _dispatch_next(article.id, run_id=run_id, next_status=PipelineStatus.REVIEW)
+    return {"article_id": article.id, "status": "done" if published else "review"}
+
+
 def _handle_validation_and_routing(
     article, db, run_id: int | None = None,
 ) -> dict | None:
     """Return a routing status dict when validation reroutes, else None."""
-    from sqlalchemy.exc import SQLAlchemyError
-
-    from constants import PipelineStatus, truncate_for_log
     from services.article_validation import ValidationError, validate_and_raise
-    from tasks.pipeline import _dispatch_next, _log_pipeline, _transition_article_status
+    from tasks.pipeline import _should_route_to_review
 
     try:
         validate_and_raise(article.final_article)
@@ -234,45 +273,21 @@ def _handle_validation_and_routing(
             e,
             extra={"article_id": article.id},
         )
-        _transition_article_status(article, PipelineStatus.REVIEW)
-        article.last_error = f"Content validation failed: {e}"
-        try:
-            db.session.commit()
-        except SQLAlchemyError:
-            db.session.rollback()
-            raise
-        if run_id:
-            _log_pipeline(
-                run_id,
-                "edit",
-                "info",
-                "Validation failed, queued for review: %s",
-                truncate_for_log(article.original_title),
-                article_id=article.id,
-            )
-        _dispatch_next(article.id, run_id=run_id, next_status=PipelineStatus.REVIEW)
-        return {"article_id": article.id, "status": "review"}
-
-    from tasks.pipeline import _dispatch_next, _should_route_to_review, _transition_article_status
+        return _route_edit_to_review(
+            article, db, run_id,
+            level="info",
+            review_message="Validation failed, queued for review: %s",
+            published_message="Validation failed, auto-published: %s",
+            error_message=f"Content validation failed: {e}",
+        )
 
     if _should_route_to_review(article):
-        _transition_article_status(article, PipelineStatus.REVIEW)
-        try:
-            db.session.commit()
-        except SQLAlchemyError:
-            db.session.rollback()
-            raise
-        if run_id:
-            _log_pipeline(
-                run_id,
-                "edit",
-                "info",
-                "Queued for review: %s",
-                truncate_for_log(article.original_title),
-                article_id=article.id,
-            )
-        _dispatch_next(article.id, run_id=run_id, next_status=PipelineStatus.REVIEW)
-        return {"article_id": article.id, "status": "review"}
+        return _route_edit_to_review(
+            article, db, run_id,
+            level="info",
+            review_message="Queued for review: %s",
+            published_message="Auto-published: %s",
+        )
 
     return None
 
@@ -486,9 +501,7 @@ def _execute_editor_work(article, provider, model, max_tokens, article_id: int, 
     if routing_result:
         return routing_result
 
-    from constants import PipelineStatus, truncate_for_log
     from services.quality_report import build_quality_report, persist_quality_report
-    from tasks.pipeline import _dispatch_next, _log_pipeline, _transition_article_status
 
     try:
         quality_result = build_quality_report(article)
@@ -497,24 +510,13 @@ def _execute_editor_work(article, provider, model, max_tokens, article_id: int, 
         persist_quality_report(article, quality_result, stage="edit")
     except Exception as e:
         logger.exception("Quality report unavailable for article %s", article.id)
-        _transition_article_status(article, PipelineStatus.REVIEW)
-        article.last_error = f"Quality report unavailable: {str(e)[:300]}"
-        try:
-            db.session.commit()
-        except SQLAlchemyError:
-            db.session.rollback()
-            raise
-        if run_id:
-            _log_pipeline(
-                run_id,
-                "edit",
-                "warning",
-                "Quality report unavailable; queued for review: %s",
-                truncate_for_log(article.original_title),
-                article_id=article.id,
-            )
-        _dispatch_next(article.id, run_id=run_id, next_status=PipelineStatus.REVIEW)
-        return {"article_id": article_id, "status": "review"}
+        return _route_edit_to_review(
+            article, db, run_id,
+            level="warning",
+            review_message="Quality report unavailable; queued for review: %s",
+            published_message="Quality report unavailable; auto-published: %s",
+            error_message=f"Quality report unavailable: {str(e)[:300]}",
+        )
 
     logger.info(
         "Quality report: article_id=%s passed=%s needs_review=%s overall=%.3f citation=%.3f claim=%.3f findings=%d",
@@ -527,31 +529,20 @@ def _execute_editor_work(article, provider, model, max_tokens, article_id: int, 
         len(quality_result.findings),
     )
     if not quality_result.passed or quality_result.needsreview:
-        _transition_article_status(article, PipelineStatus.REVIEW)
         finding_message = (
             quality_result.findings[0].message
             if quality_result.findings
             else "quality report requires manual review"
         )
         gate_status = "failed" if not quality_result.passed else "requires review"
-        article.last_error = f"Quality gate {gate_status}: {finding_message}"
-        try:
-            db.session.commit()
-        except SQLAlchemyError:
-            db.session.rollback()
-            raise
-        if run_id:
-            _log_pipeline(
-                run_id,
-                "edit",
-                "info",
-                "Quality gate %s, queued for review: %s",
-                gate_status,
-                truncate_for_log(article.original_title),
-                article_id=article.id,
-            )
-        _dispatch_next(article.id, run_id=run_id, next_status=PipelineStatus.REVIEW)
-        return {"article_id": article.id, "status": "review"}
+        return _route_edit_to_review(
+            article, db, run_id,
+            level="info",
+            review_message="Quality gate %s, queued for review: %s",
+            published_message="Quality gate %s, auto-published: %s",
+            extra_args=(gate_status,),
+            error_message=f"Quality gate {gate_status}: {finding_message}",
+        )
 
     article.last_error = None
     if not _post_finalize_article(article, run_id):

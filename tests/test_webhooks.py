@@ -147,7 +147,7 @@ class TestWebhooks:
     def test_webhook_retry_on_failure(self, app):
         from services.webhooks import _send_webhook_with_retry
 
-        with patch("requests.post") as mock_post, patch("time.sleep"):
+        with patch("requests.post") as mock_post, patch("time.sleep") as mock_sleep:
             mock_response = MagicMock()
             mock_response.status_code = 503
             mock_response.text = "Service Unavailable"
@@ -162,6 +162,26 @@ class TestWebhooks:
 
             assert success is False
             assert attempts == 5, "Should retry all 5 attempts for 5xx error"
+            assert mock_sleep.call_count == 4
+            assert "Max retries exceeded" in error
+
+    def test_webhook_timeout_does_not_sleep_after_final_attempt(self, app):
+        import requests
+
+        from services.webhooks import _send_webhook_with_retry
+
+        with patch("requests.post", side_effect=requests.exceptions.Timeout("slow")) as mock_post, patch("time.sleep") as mock_sleep:
+            success, error, status_code, response_body, attempts = _send_webhook_with_retry(
+                url="https://example.com/webhook",
+                payload={"event": "test"},
+                secret="test-secret",
+                event_type="test",
+            )
+
+            assert success is False
+            assert attempts == 5
+            assert mock_post.call_count == 5
+            assert mock_sleep.call_count == 4
             assert "Max retries exceeded" in error
 
     def test_webhook_no_retry_on_4xx(self, app):

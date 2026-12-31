@@ -116,12 +116,23 @@ class AnthropicProvider(BaseLLMProvider):
         system: Optional[str] = None,
         temperature: float = 0.0,
         max_tokens: int = 4096,
+        stage: str = "",
         **kwargs: Any,
     ) -> LLMResponse:
-        return cast(LLMResponse, self._retry_with_backoff(
+        response = cast(LLMResponse, self._retry_with_backoff(
             self._do_chat, model,
             messages=messages, system=system, temperature=temperature, max_tokens=max_tokens, **kwargs,
         ))
+        self._record_success(
+            response.model or model or self.default_model,
+            tokens_used=response.tokens_used,
+            stage=stage,
+            input_tokens=response.input_tokens,
+            output_tokens=response.output_tokens,
+            cached_tokens=response.cached_tokens,
+            latency_ms=response.latency_ms,
+        )
+        return response
 
     def chat_streaming(
         self,
@@ -181,6 +192,7 @@ class AnthropicProvider(BaseLLMProvider):
         max_tokens: int,
         schema: dict,
         model: Optional[str] = None,
+        stage: str = "",
     ) -> str:
         model = model or self.default_model
         call_kwargs: dict[str, Any] = {
@@ -199,6 +211,15 @@ class AnthropicProvider(BaseLLMProvider):
         except (ImportError, httpx.HTTPError, ConnectionError,
                 TimeoutError, ValueError, Exception) as e:
             raise _handle_anthropic_error(e) from e
+        usage = resp.usage if resp.usage else None
+        cache_metrics = getattr(usage, "cacheMetrics", None) if usage else None
+        self._record_token_usage(
+            model,
+            stage=stage,
+            input_tokens=getattr(usage, "input_tokens", 0) if usage else 0,
+            output_tokens=getattr(usage, "output_tokens", 0) if usage else 0,
+            cached_tokens=getattr(cache_metrics, "input_tokens", 0) if cache_metrics else 0,
+        )
         if not resp.content:
             raise RuntimeError(f"Anthropic returned empty content for model {model}")
         return str(resp.content[0].text)
@@ -213,11 +234,13 @@ class AnthropicProvider(BaseLLMProvider):
         schema: dict,
         model: Optional[str] = None,
         reasoning_effort: Optional[str] = None,
+        stage: str = "",
     ) -> str:
         return cast(str, self._retry_with_backoff(
             self._do_chat_with_schema, model,
             messages=messages, response_model=response_model, system=system,
             temperature=temperature, max_tokens=max_tokens, schema=schema,
+            stage=stage,
         ))
 
     @circuit_protected("llm_anthropic")

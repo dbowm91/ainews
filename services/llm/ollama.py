@@ -108,12 +108,23 @@ class OllamaProvider(BaseLLMProvider):
         system: Optional[str] = None,
         temperature: float = 0.0,
         max_tokens: int = 4096,
+        stage: str = "",
         **kwargs: Any,
     ) -> LLMResponse:
-        return cast(LLMResponse, self._retry_with_backoff(
+        response = cast(LLMResponse, self._retry_with_backoff(
             self._do_chat, model,
             messages=messages, system=system, temperature=temperature, max_tokens=max_tokens, **kwargs,
         ))
+        self._record_success(
+            response.model or model or self.default_model,
+            tokens_used=response.tokens_used,
+            stage=stage,
+            input_tokens=response.input_tokens,
+            output_tokens=response.output_tokens,
+            cached_tokens=response.cached_tokens,
+            latency_ms=response.latency_ms,
+        )
+        return response
 
     def chat_streaming(
         self,
@@ -171,6 +182,7 @@ class OllamaProvider(BaseLLMProvider):
         max_tokens: int,
         schema: dict,
         model: Optional[str] = None,
+        stage: str = "",
     ) -> str:
         model = model or self.default_model
         msgs = self._build_messages(messages, system)
@@ -185,6 +197,12 @@ class OllamaProvider(BaseLLMProvider):
             raise
         except Exception as e:
             raise _handle_ollama_error(e) from e
+        self._record_token_usage(
+            model,
+            stage=stage,
+            input_tokens=resp.get("prompt_eval_count", 0),
+            output_tokens=resp.get("eval_count", 0),
+        )
         return self._extract_text(resp)
 
     def _chat_with_schema(
@@ -197,11 +215,13 @@ class OllamaProvider(BaseLLMProvider):
         schema: dict,
         model: Optional[str] = None,
         reasoning_effort: Optional[str] = None,
+        stage: str = "",
     ) -> str:
         return cast(str, self._retry_with_backoff(
             self._do_chat_with_schema, model,
             messages=messages, response_model=response_model, system=system,
             temperature=temperature, max_tokens=max_tokens, schema=schema,
+            stage=stage,
         ))
 
     @circuit_protected("llm_ollama")

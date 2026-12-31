@@ -126,3 +126,38 @@ class TestGetCostSummary:
         assert (
             summary.models[0].estimated_cost_usd >= summary.models[1].estimated_cost_usd
         )
+
+    def test_unpriced_model_keeps_split_token_totals(self):
+        mock_metrics = MagicMock()
+        mock_metrics.get_metrics.return_value = {
+            "counters": {
+                "llm.input_tokens{model=new-model,provider=new-provider,stage=writer,status=success}": 1200,
+                "llm.output_tokens{model=new-model,provider=new-provider,stage=writer,status=success}": 300,
+                "llm.calls{model=new-model,provider=new-provider,stage=writer,status=success}": 2,
+            }
+        }
+        with patch("services.metrics.get_metrics") as mock_get:
+            mock_get.return_value = mock_metrics
+            summary = get_cost_summary()
+
+        assert summary.total_tokens == 1500
+        assert summary.input_tokens == 1200
+        assert summary.output_tokens == 300
+        assert summary.total_cost_usd == 0
+
+    def test_one_sided_token_counter_is_counted_and_priced(self):
+        mock_metrics = MagicMock()
+        mock_metrics.get_metrics.return_value = {
+            "counters": {
+                "llm.input_tokens{model=gpt-4o,provider=openai}": 1_000_000,
+                "llm.calls{model=gpt-4o,provider=openai}": 1,
+            }
+        }
+        with patch("services.metrics.get_metrics") as mock_get:
+            mock_get.return_value = mock_metrics
+            summary = get_cost_summary()
+
+        assert summary.total_tokens == 1_000_000
+        assert summary.input_tokens == 1_000_000
+        assert summary.output_tokens == 0
+        assert summary.total_cost_usd == 2.5

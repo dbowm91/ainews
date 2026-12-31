@@ -307,6 +307,35 @@ def test_email_channel_uses_frozen_snapshot_and_one_click_headers(app, monkeypat
         assert captured["headers"]["List-Unsubscribe"].startswith(f"<{trusted_site}/unsubscribe/")
 
 
+def test_non_https_unsubscribe_origin_is_permanent_delivery_failure(app, monkeypatch):
+    from services.distribution.dispatch import deliver_intent, plan_edition_deliveries
+
+    smtp_calls = []
+
+    def smtp_sink(*args, **kwargs):
+        smtp_calls.append((args, kwargs))
+
+    monkeypatch.setattr("services.email._send_smtp", smtp_sink)
+    monkeypatch.setitem(app.config, "NEWSLETTER_SITE_URL", "http://newsletter.example.test")
+    with app.app_context():
+        article = _article("Plain HTTP unsubscribe story")
+        profile = NewsletterProfile(key="http-origin", scope="category", category="ai", title="HTTP origin", email_enabled=True)
+        subscriber = Subscriber(email="http@example.test", newsletter_type="http-origin",
+            confirmed_at=datetime.now(timezone.utc).replace(tzinfo=None), active=True)
+        db.session.add_all([profile, subscriber, NewsletterDeliveryConfig(id=1, email_enabled=True)])
+        db.session.commit()
+        edition = create_edition("http-origin", [article], occurrence_key="http-origin:edition", send_email=True)
+        assert edition is not None and plan_edition_deliveries(edition.id) == 1
+        intent = DeliveryIntent.query.filter_by(edition_id=edition.id).one()
+        intent_id = intent.id
+        assert deliver_intent(intent_id) == "permanent_failure"
+        db.session.refresh(intent)
+        assert intent.state == "permanent_failure"
+        assert intent.error_code == "invalid_message"
+        assert intent.next_attempt_at is None
+        assert smtp_calls == []
+
+
 def test_delivery_task_suppresses_unconfirmed_and_retries_only_temporary_intent(app, monkeypatch):
     from services.distribution.base import DeliveryOutcome
     from services.distribution.dispatch import plan_edition_deliveries

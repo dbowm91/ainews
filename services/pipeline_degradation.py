@@ -134,6 +134,7 @@ def _apply_degrade_config(article, config: dict, run_id, stage="unknown"):
             STAGE_STATUS_MAP.get(config["next_status"], config["next_status"]),
             "warning",
             config["log_message"],
+            truncate_for_log(article.original_title),
             article_id=article.id,
         )
     _dispatch_next(article.id, run_id=run_id, next_status=config["next_status"])
@@ -173,6 +174,7 @@ def _degrade_edit_stage(article, run_id):
                 "warning",
                 "Degraded to review (degradation_count=%s): %s",
                 article.degradation_count,
+                truncate_for_log(article.original_title),
                 article_id=article.id,
             )
         return
@@ -184,16 +186,32 @@ def _degrade_edit_stage(article, run_id):
     except SQLAlchemyError:
         db.session.rollback()
         raise
-    post_finalize_article(article, run_id=run_id)
+    published = post_finalize_article(article, run_id=run_id)
+    title = truncate_for_log(article.original_title)
     if run_id:
-        _log_pipeline(
-            run_id,
-            "edit",
-            "warning",
-            "Degraded draft held for editorial review: %s",
-            article_id=article.id,
-        )
-    logger.warning("Article %s held with degraded content", article.id)
+        if published:
+            _log_pipeline(
+                run_id,
+                "edit",
+                "info",
+                "Degraded draft published: %s",
+                title,
+                article_id=article.id,
+            )
+        else:
+            _log_pipeline(
+                run_id,
+                "edit",
+                "warning",
+                "Degraded draft held for editorial review: %s",
+                title,
+                article_id=article.id,
+            )
+    logger.warning(
+        "Article %s %s with degraded content",
+        article.id,
+        "published" if published else "held",
+    )
 
 
 def _degrade_and_advance(article, failed_stage: str, run_id=None):

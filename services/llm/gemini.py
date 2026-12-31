@@ -127,12 +127,23 @@ class GeminiProvider(BaseLLMProvider):
         system: Optional[str] = None,
         temperature: float = 0.0,
         max_tokens: int = 4096,
+        stage: str = "",
         **kwargs: Any,
     ) -> LLMResponse:
-        return cast(LLMResponse, self._retry_with_backoff(
+        response = cast(LLMResponse, self._retry_with_backoff(
             self._do_chat, model,
             messages=messages, system=system, temperature=temperature, max_tokens=max_tokens, **kwargs,
         ))
+        self._record_success(
+            response.model or model or self.default_model,
+            tokens_used=response.tokens_used,
+            stage=stage,
+            input_tokens=response.input_tokens,
+            output_tokens=response.output_tokens,
+            cached_tokens=response.cached_tokens,
+            latency_ms=response.latency_ms,
+        )
+        return response
 
     def chat_streaming(
         self,
@@ -193,6 +204,7 @@ class GeminiProvider(BaseLLMProvider):
         max_tokens: int,
         schema: dict,
         model: Optional[str] = None,
+        stage: str = "",
     ) -> str:
         model = model or self.default_model
         contents, system_instruction = self._build_contents(messages, system)
@@ -212,6 +224,13 @@ class GeminiProvider(BaseLLMProvider):
             raise
         except Exception as e:
             raise _handle_gemini_error(e) from e
+        usage = getattr(resp, "usage_metadata", None)
+        self._record_token_usage(
+            model,
+            stage=stage,
+            input_tokens=getattr(usage, "prompt_token_count", 0) if usage else 0,
+            output_tokens=getattr(usage, "candidates_token_count", 0) if usage else 0,
+        )
         return resp.text or "{}"
 
     def _chat_with_schema(
@@ -224,11 +243,13 @@ class GeminiProvider(BaseLLMProvider):
         schema: dict,
         model: Optional[str] = None,
         reasoning_effort: Optional[str] = None,
+        stage: str = "",
     ) -> str:
         return cast(str, self._retry_with_backoff(
             self._do_chat_with_schema, model,
             messages=messages, response_model=response_model, system=system,
             temperature=temperature, max_tokens=max_tokens, schema=schema,
+            stage=stage,
         ))
 
     @circuit_protected("llm_gemini")

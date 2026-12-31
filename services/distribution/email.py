@@ -50,5 +50,8 @@ class EmailChannel:
             return DeliveryOutcome("unknown", "smtp_outcome_unknown")
         except smtplib.SMTPException:
             return DeliveryOutcome("temporary_failure", "smtp_temporary")
+        except ValueError:
+            # Message validation fails before SMTP; retrying the same payload cannot succeed.
+            return DeliveryOutcome("permanent_failure", "invalid_message")
         except Exception:  # noqa: BLE001 - an unexpected failure after transport entry is ambiguous
             return DeliveryOutcome("unknown", "transport_error")

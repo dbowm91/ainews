@@ -196,12 +196,23 @@ class OpenAIProvider(BaseLLMProvider):
         system: Optional[str] = None,
         temperature: float = 0.0,
         max_tokens: int = 4096,
+        stage: str = "",
         **kwargs: Any,
     ) -> LLMResponse:
-        return cast(LLMResponse, self._retry_with_backoff(
+        response = cast(LLMResponse, self._retry_with_backoff(
             self._do_chat, model,
             messages=messages, system=system, temperature=temperature, max_tokens=max_tokens, **kwargs,
         ))
+        self._record_success(
+            response.model or model or self.default_model,
+            tokens_used=response.tokens_used,
+            stage=stage,
+            input_tokens=response.input_tokens,
+            output_tokens=response.output_tokens,
+            cached_tokens=response.cached_tokens,
+            latency_ms=response.latency_ms,
+        )
+        return response
 
     def chat_streaming(
         self,
@@ -267,6 +278,7 @@ class OpenAIProvider(BaseLLMProvider):
         schema: dict,
         model: Optional[str] = None,
         reasoning_effort: Optional[str] = None,
+        stage: str = "",
     ) -> str:
         model = model or self.default_model
         msgs = self._build_messages(messages, system)
@@ -293,6 +305,14 @@ class OpenAIProvider(BaseLLMProvider):
         except (ImportError, httpx.HTTPError, ConnectionError,
                 TimeoutError, ValueError, Exception) as e:
             raise _handle_openai_error(e) from e
+        usage = resp.usage if resp.usage else None
+        self._record_token_usage(
+            model,
+            stage=stage,
+            input_tokens=getattr(usage, "prompt_tokens", 0) if usage else 0,
+            output_tokens=getattr(usage, "completion_tokens", 0) if usage else 0,
+            cached_tokens=getattr(usage, "cached_tokens", 0) if usage else 0,
+        )
         if not resp.choices:
             raise RuntimeError(f"OpenAI returned empty choices for model {model}")
         choice = resp.choices[0]
@@ -323,12 +343,13 @@ class OpenAIProvider(BaseLLMProvider):
         schema: dict,
         model: Optional[str] = None,
         reasoning_effort: Optional[str] = None,
+        stage: str = "",
     ) -> str:
         return cast(str, self._retry_with_backoff(
             self._do_chat_with_schema, model,
             messages=messages, response_model=response_model, system=system,
             temperature=temperature, max_tokens=max_tokens, schema=schema,
-            reasoning_effort=reasoning_effort,
+            reasoning_effort=reasoning_effort, stage=stage,
         ))
 
     @circuit_protected("llm_openai")

@@ -103,3 +103,112 @@ class TestEditStage:
                     _degrade_and_advance(article, "edit")
 
             assert article.pipeline_status == "review"
+
+
+    def test_degrade_to_review_logs_formatted_message_without_raising(self, app, create_article):
+        with app.app_context():
+            from extensions import db
+            from models import PipelineLog, PipelineRun
+            from services.pipeline_degradation import degrade_stage
+
+            run = PipelineRun(task_id="degrade-review-log", run_type="crawl", status="running")
+            article = create_article(
+                pipeline_status="editing", original_title="Degraded review title",
+            )
+            article.degradation_count = 1
+            article.draft_article = '{"headline": "Draft"}'
+            db.session.add(run)
+            db.session.commit()
+
+            with patch("services.pipeline_degradation._should_route_to_review", return_value=True):
+                degrade_stage(article, "edit", run_id=run.id)
+
+            logs = PipelineLog.query.filter_by(article_id=article.id).all()
+            assert any(
+                "Degraded to review" in log.message
+                and "Degraded review title" in log.message
+                and "%s" not in log.message
+                for log in logs
+            )
+
+    def test_held_degraded_draft_log_includes_title(self, app, create_article):
+        with app.app_context():
+            from extensions import db
+            from models import PipelineLog, PipelineRun
+            from services.pipeline_degradation import degrade_stage
+
+            run = PipelineRun(task_id="degrade-held-log", run_type="crawl", status="running")
+            article = create_article(
+                pipeline_status="editing", original_title="Held degraded title",
+            )
+            article.draft_article = '{"headline": "Draft"}'
+            db.session.add(run)
+            db.session.commit()
+
+            with (
+                patch("services.pipeline_degradation._should_route_to_review", return_value=False),
+                patch("services.pipeline_degradation.post_finalize_article", return_value=False),
+            ):
+                degrade_stage(article, "edit", run_id=run.id)
+
+            logs = PipelineLog.query.filter_by(article_id=article.id).all()
+            assert any(
+                "held for editorial review" in log.message
+                and "Held degraded title" in log.message
+                and "%s" not in log.message
+                for log in logs
+            )
+
+    def test_published_degraded_draft_log_says_published(self, app, create_article):
+        with app.app_context():
+            from extensions import db
+            from models import PipelineLog, PipelineRun
+            from services.pipeline_degradation import degrade_stage
+
+            run = PipelineRun(task_id="degrade-published-log", run_type="crawl", status="running")
+            article = create_article(
+                pipeline_status="editing", original_title="Published degraded title",
+            )
+            article.draft_article = '{"headline": "Draft"}'
+            db.session.add(run)
+            db.session.commit()
+
+            with (
+                patch("services.pipeline_degradation._should_route_to_review", return_value=False),
+                patch("services.pipeline_degradation.post_finalize_article", return_value=True),
+            ):
+                degrade_stage(article, "edit", run_id=run.id)
+
+            logs = PipelineLog.query.filter_by(article_id=article.id).all()
+            assert any(
+                "published" in log.message.lower()
+                and "Published degraded title" in log.message
+                and "%s" not in log.message
+                for log in logs
+            )
+            assert not any("held for editorial review" in log.message for log in logs)
+
+    def test_stage_degrade_log_includes_title_without_placeholder(self, app, create_article):
+        with app.app_context():
+            from extensions import db
+            from models import PipelineLog, PipelineRun
+            from services.pipeline_degradation import degrade_stage
+
+            run = PipelineRun(task_id="degrade-write-log", run_type="crawl", status="running")
+            article = create_article(
+                pipeline_status="writing", original_title="Write degraded title",
+            )
+            db.session.add(run)
+            db.session.commit()
+
+            with patch("services.pipeline_degradation._dispatch_next") as mock_dispatch:
+                degrade_stage(article, "write", run_id=run.id)
+
+            logs = PipelineLog.query.filter_by(article_id=article.id).all()
+            assert any(
+                "minimal draft" in log.message
+                and "Write degraded title" in log.message
+                and "%s" not in log.message
+                for log in logs
+            )
+            mock_dispatch.assert_called_once()

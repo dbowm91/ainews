@@ -64,3 +64,41 @@ def test_pipeline_sla_p95_selects_highest_of_two_samples(auth_client, app, creat
     assert response.status_code == 200
     sla = response.get_json()["data"]["sla"]
     assert sla["crawl_to_publish_p95"] == 7200.0
+
+
+def test_pipeline_stats_sums_labeled_degradation_counters(auth_client, app):
+    from unittest.mock import patch
+
+    from services.metrics import get_metrics
+
+    with app.app_context():
+        get_metrics().counter_inc(
+            "pipeline.degradation",
+            labels={"stage": "edit", "reason": "edit_stage_failed"},
+        )
+        get_metrics().counter_inc(
+            "pipeline.degradation",
+            labels={"stage": "write", "reason": "minimal draft"},
+            value=2,
+        )
+
+    stats = {"stages": {"edit": {"success": 4, "failure": 0}}}
+    with patch("services.pipeline_monitor.get_all_stages_stats", return_value=stats):
+        response = auth_client.get("/api/v1/pipeline/stats")
+
+    assert response.status_code == 200
+    degradation = response.get_json()["data"]["degradation"]
+    assert degradation["total_degradations"] == 3
+    assert degradation["rate_percent"] == 75.0
+
+
+def test_pipeline_sla_returns_e2e_duration_histogram(auth_client, app):
+    from services.metrics import get_metrics
+
+    with app.app_context():
+        get_metrics().histogram_observe("pipeline.e2e_duration_seconds", 120.0)
+
+    response = auth_client.get("/api/v1/pipeline/sla?days=7")
+    assert response.status_code == 200
+    histogram = response.get_json()["data"]["histogram"]
+    assert histogram.get("count") == 1

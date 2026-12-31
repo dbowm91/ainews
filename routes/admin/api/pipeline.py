@@ -33,10 +33,16 @@ def pipeline_stats() -> tuple[Response, int]:
     stats = get_all_stages_stats(minutes)
 
     metrics = get_metrics().get_metrics()
-    degradation_count = metrics.get("counters", {}).get("pipeline.degradation", 0)
-    multi_stage_count = metrics.get("counters", {}).get(
-        "pipeline.multi_stage_degradation", 0,
-    )
+    counters = metrics.get("counters", {})
+
+    def _counter_total(name: str) -> float:
+        return sum(
+            value for key, value in counters.items()
+            if key == name or key.startswith(f"{name}{{")
+        )
+
+    degradation_count = _counter_total("pipeline.degradation")
+    multi_stage_count = _counter_total("pipeline.multi_stage_degradation")
     total_stage_completions = sum(
         s.get("success", 0) + s.get("failure", 0)
         for s in stats.get("stages", {}).values()
@@ -265,7 +271,7 @@ def pipeline_sla() -> tuple[Response, int]:
                 "crawl_to_publish_p95": c2p["p95"],
             },
             "histogram": get_metrics().get_metrics().get("histograms", {}).get(
-                "pipeline_sla_seconds", {},
+                "pipeline.e2e_duration_seconds", {},
             ),
         },
     )

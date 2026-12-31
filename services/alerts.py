@@ -286,29 +286,24 @@ def _check_estimated_cost(
     try:
         threshold_val = threshold if threshold is not None else _DEFAULT_THRESHOLDS.estimated_cost_threshold
         window = window_hours if window_hours is not None else _DEFAULT_THRESHOLDS.estimated_cost_window_hours
-        from services.metrics import get_metrics
-        metrics = get_metrics()
-        all_metrics = metrics.get_metrics()
-        cost_key = None
-        for key in all_metrics.get("counters", {}):
-            if "cost" in key.lower() or "spend" in key.lower():
-                cost_key = key
-                break
-        if cost_key is None:
-            return None
-        total_cost = all_metrics["counters"].get(cost_key, 0)
+        from services.cost_tracker import get_cost_summary
+
+        total_cost = get_cost_summary().total_cost_usd
         if total_cost > threshold_val:
             return Alert(
                 code="ESTIMATED_COST_ABOVE_THRESHOLD",
                 severity="info",
                 title=f"Estimated cost above threshold (${total_cost:.2f})",
-                message=f"Cost ${total_cost:.2f} exceeds threshold ${threshold_val:.2f} in last {window}h window.",
+                message=(
+                    f"Cumulative estimated LLM cost ${total_cost:.2f} exceeds "
+                    f"threshold ${threshold_val:.2f}."
+                ),
                 source="metrics",
                 metadata={
                     "cost": total_cost,
                     "threshold": threshold_val,
                     "window_hours": window,
-                    "metric_key": cost_key,
+                    "metric_key": "cost_tracker.total_cost_usd",
                 },
             )
     except Exception:

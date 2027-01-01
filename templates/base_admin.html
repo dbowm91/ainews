@@ -98,6 +98,7 @@
       <a href="/admin/webhooks" {% if request.path.startswith('/admin/webhooks') %}class="active"{% endif %}>webhooks</a>
       <a href="/admin/dead-letters" {% if request.path.startswith('/admin/dead-letters') %}class="active"{% endif %}>dead letters</a>
       <a href="/admin/pipeline-audit" {% if request.path.startswith('/admin/pipeline-audit') or '/audit' in request.path %}class="active"{% endif %}>pipeline audit</a>
+      <a href="/admin/themes" {% if request.path.startswith('/admin/themes') %}class="active"{% endif %}>themes</a>
       <a href="/admin/settings" {% if request.path.startswith('/admin/settings') %}class="active"{% endif %}>settings</a>
       <form method="POST" action="/admin/logout" class="inline" hx-boost="false">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

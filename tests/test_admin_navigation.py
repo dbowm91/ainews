@@ -46,6 +46,7 @@ class TestAdminNavLinksResolve:
             "/admin/topic-notes",
             "/admin/webhooks",
             "/admin/dead-letters",
+            "/admin/themes",
         }
         links = set(_admin_nav_hrefs())
         missing = sorted(sections - links)
@@ -102,6 +103,7 @@ class TestAdminPagesRender:
             "/admin/topic-notes",
             "/admin/webhooks",
             "/admin/dead-letters",
+            "/admin/themes",
         ],
     )
     def test_admin_page_returns_200(self, app, auth_client, path):
@@ -339,3 +341,23 @@ class TestAdminDashboardSources:
         json.dumps(stats)
         entry = next(item for item in stats["sources"] if item["id"] == source.id)
         assert entry["last_crawled"] == "Jan 15 09:30"
+
+class TestAdminSettingsSectionNav:
+    """Settings is one long page; the jump nav must cover every section."""
+
+    def test_every_settings_section_has_id_and_nav_link(self, auth_client):
+        response = auth_client.get("/admin/settings")
+        assert response.status_code == 200
+        html = response.get_data(as_text=True)
+
+        section_ids = re.findall(r'<section[^>]*\bid="([^"]+)"', html)
+        nav_match = re.search(
+            r'<nav class="settings-nav"[^>]*>(.*?)</nav>',
+            html,
+            re.DOTALL,
+        )
+        assert nav_match, "the settings jump nav is missing"
+        nav_hrefs = re.findall(r'href="#([^"]+)"', nav_match.group(1))
+
+        assert section_ids
+        assert nav_hrefs == section_ids

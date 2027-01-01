@@ -601,6 +601,15 @@ class TestAdminFilterButtons:
         assert "}, true);" in handler
 
 
+class TestAdminSettingsNavigation:
+    def test_settings_jump_nav_is_sticky(self):
+        css = _strip_comments(_read(CSS_DIR / "pages.css"))
+        nav = _css_rule(css, ".settings-nav")
+        assert "position: sticky" in nav
+        section = _css_rule(css, ".settings-section")
+        assert "scroll-margin-top" in section
+
+
 class TestStickyRailLayout:
     def test_desktop_rail_sticks_within_the_viewport(self):
         css = _strip_comments(_read(CSS_DIR / "pages.css"))

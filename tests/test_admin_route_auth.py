@@ -89,6 +89,7 @@ ADMIN_ROUTES = {
     "admin.pipeline_audit",
     "admin.article_audit",
     "admin.settings",
+    "admin.themes",
     "admin.update_tts_settings",
     "admin.issue_tts_worker_token",
     "admin.revoke_tts_worker_token",

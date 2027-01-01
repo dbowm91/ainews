@@ -297,6 +297,9 @@ from routes.admin import (  # noqa: E402
     subscribers as subscribers,
 )
 from routes.admin import (  # noqa: E402
+    themes as themes,
+)
+from routes.admin import (  # noqa: E402
     topic_notes as topic_notes,
 )
 from routes.admin import (  # noqa: E402

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from services.themes.colors import contrast_ratio, parse_hex_color
 from services.themes.errors import (
     THEME_DIAGNOSTIC_CODES,
@@ -868,3 +870,40 @@ class TestDiagnosticsRegistryFieldPresence:
             registry = data["data"]["registry"]
             for field in ("default_id", "default_dark_id", "default_light_id"):
                 assert isinstance(registry[field], str), f"{field} should be str"
+
+class TestAdminThemesPage:
+    """The admin themes page summarizes the registry without leaking internals."""
+
+    def test_page_requires_auth(self, client):
+        resp = client.get("/admin/themes")
+        assert resp.status_code in (302, 401, 403)
+
+    def test_page_renders_registry_summary_and_swatches(self, auth_client):
+        resp = auth_client.get("/admin/themes")
+        assert resp.status_code == 200
+        html = resp.get_data(as_text=True)
+        assert "Registered themes" in html
+        assert "theme-swatch" in html
+        assert "--swatch-bg:" in html
+        assert "default dark" in html
+        assert "default light" in html
+        assert "themes-issues" in html
+        assert "translate.default" in html
+
+    def test_page_does_not_expose_paths_toml_or_css(self, auth_client):
+        resp = auth_client.get("/admin/themes")
+        text = resp.get_data(as_text=True)
+        for marker in ("/home/", "/usr/", "/var/", "[general]", ":root {", "--bg-primary:"):
+            assert marker not in text
+        assert not re.search(r'style="[^"]*color:\s*#[0-9a-fA-F]', text)
+
+    def test_page_survives_unavailable_registry(self, auth_client):
+        from unittest.mock import patch
+
+        with (
+            patch("services.themes.loader.get_app_registry", return_value=None),
+            patch("services.themes.loader.get_diagnostics", return_value=None),
+        ):
+            resp = auth_client.get("/admin/themes")
+        assert resp.status_code == 200
+        assert "registry unavailable" in resp.get_data(as_text=True)

@@ -1,0 +1,154 @@
+{% extends "base_admin.html" %}
+
+{% block title %}ainews// admin — themes{% endblock %}
+
+{% block breadcrumbs %}
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+  <a href="/admin/">dashboard</a>
+  <span class="breadcrumb-separator">›</span>
+  <span class="breadcrumb-current">themes</span>
+</nav>
+{% endblock %}
+
+{% block content %}
+<div class="dashboard">
+  <h1 class="dashboard-title">themes</h1>
+
+  {% if not overview %}
+  <section class="dash-card dash-card-full">
+    <h2 class="dash-card-title">registry unavailable</h2>
+    <p class="form-hint">The theme registry is not available in this process.</p>
+  </section>
+  {% else %}
+  {% set reg = overview.registry %}
+  {% set diag = overview.diagnostics %}
+  <section class="dash-card dash-card-full" aria-label="Theme registry summary">
+    <h2 class="dash-card-title">registry</h2>
+    <div class="stat-grid stat-grid-fit">
+      <div class="stat-item">
+        <span class="stat-value">{{ reg.theme_count_total }}</span>
+        <span class="stat-label">themes</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-value">{{ reg.theme_count_bundled }}</span>
+        <span class="stat-label">built-in</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-value">{{ reg.theme_count_custom }}</span>
+        <span class="stat-label">custom</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-value">{{ diag.errors }}</span>
+        <span class="stat-label">errors</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-value">{{ diag.warnings }}</span>
+        <span class="stat-label">warnings</span>
+      </div>
+    </div>
+    <dl class="themes-registry-meta">
+      <div>
+        <dt>default dark</dt>
+        <dd>{{ theme_names.get(reg.default_dark_id, reg.default_dark_id) }} <span class="themes-id">{{ reg.default_dark_id }}</span></dd>
+      </div>
+      <div>
+        <dt>default light</dt>
+        <dd>{{ theme_names.get(reg.default_light_id, reg.default_light_id) }} <span class="themes-id">{{ reg.default_light_id }}</span></dd>
+      </div>
+      <div>
+        <dt>built at</dt>
+        <dd>{{ reg.built_at or 'unknown' }}</dd>
+      </div>
+      <div>
+        <dt>emergency fallback</dt>
+        <dd>{{ 'active' if reg.emergency_fallback_active else 'inactive' }}</dd>
+      </div>
+    </dl>
+  </section>
+
+  {% if registry_diagnostics %}
+  <section class="dash-card dash-card-full" aria-label="Registry diagnostics">
+    <h2 class="dash-card-title">registry diagnostics</h2>
+    <ul class="themes-diagnostics">
+      {% for item in registry_diagnostics %}
+      <li class="themes-diagnostic themes-diagnostic--{{ item.severity }}">
+        <span class="themes-severity">{{ item.severity }}</span>
+        <code>{{ item.code }}</code>
+        <span>{{ item.description }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  <section class="dash-card dash-card-full" aria-label="Registered themes">
+    <h2 class="dash-card-title">themes <span class="stat-value ml-05">{{ overview.themes|length }}</span></h2>
+    <p class="form-hint">Warnings include advisory contrast checks; they do not block startup.</p>
+    <div class="table-responsive">
+    <table class="dash-table themes-table" aria-label="Registered themes">
+      <thead>
+        <tr>
+          <th>preview</th>
+          <th>theme</th>
+          <th>appearance</th>
+          <th>origin</th>
+          <th>status</th>
+          <th>issues</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for t in overview.themes %}
+        <tr>
+          <td>
+            {% if t.palette %}
+            <span class="theme-swatch"
+                  style="--swatch-bg: {{ t.palette.get('bg_primary', '') }}; --swatch-fg: {{ t.palette.get('text_primary', '') }}; --swatch-accent: {{ t.palette.get('accent', '') }}; --swatch-border: {{ t.palette.get('border', '') }};"
+                  aria-hidden="true">
+              <span class="theme-swatch-bar"></span>
+              <span class="theme-swatch-aa">Aa</span>
+            </span>
+            {% else %}
+            <span class="theme-swatch theme-swatch-empty" aria-hidden="true"></span>
+            {% endif %}
+          </td>
+          <td>
+            <span class="themes-name">{{ t.display_name }}</span>
+            <span class="themes-id">{{ t.id }}</span>
+            {% if t.get('overrides_bundled') %}<span class="themes-badge">overrides built-in</span>{% endif %}
+            {% if t.get('emergency') %}<span class="themes-badge">emergency</span>{% endif %}
+          </td>
+          <td><span class="source-type">{{ t.appearance }}</span></td>
+          <td><span class="source-type">{{ t.origin }}</span></td>
+          <td>
+            {% if t.valid %}
+            <span class="themes-status themes-status--valid">valid</span>
+            {% else %}
+            <span class="themes-status themes-status--invalid">invalid</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if t.warning_summary %}
+            <details class="themes-issues">
+              <summary>{{ t.issue_count }} issue{{ '' if t.issue_count == 1 else 's' }}</summary>
+              <ul class="themes-issue-list">
+                {% for code, count in t.warning_summary %}
+                <li title="{{ code_descriptions.get(code, '') }}">
+                  <code>{{ code }}</code>{% if count > 1 %} ×{{ count }}{% endif %}
+                  <span class="themes-issue-desc">{{ code_descriptions.get(code, '') }}</span>
+                </li>
+                {% endfor %}
+              </ul>
+            </details>
+            {% else %}
+            <span class="themes-id">none</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

@@ -14,6 +14,17 @@
 <div class="dashboard">
   <h1 class="dashboard-title">settings</h1>
 
+  <nav class="settings-nav" aria-label="Settings sections">
+    <a href="#tts">audio / tts</a>
+    <a href="#pipeline-stages">pipeline stages</a>
+    <a href="#inference-limits">inference limits</a>
+    <a href="#providers">providers</a>
+    <a href="#agent-name">agent name</a>
+    <a href="#topics">topics</a>
+    <a href="#schedule">schedule</a>
+    <a href="#review">review</a>
+  </nav>
+
   <section class="dash-card dash-card-full tts-settings" id="tts">
     <h2 class="dash-card-title">Audio / TTS</h2>
     <p>Optional private narration. Every switch defaults off. Breeze TTS is licensed for research and non-commercial use; confirm your authorization before enabling it.</p>
@@ -56,7 +67,7 @@
   </section>
 
   {# ── Pipeline roles ── #}
-  <section class="dash-card dash-card-full">
+  <section class="dash-card dash-card-full settings-section" id="pipeline-stages">
     <h2 class="dash-card-title">pipeline stages</h2>
     <div class="form-hint">
       Which provider and model each stage of the pipeline uses. A role with no
@@ -111,7 +122,7 @@
   </section>
 
   {# ── Inference runtime ── #}
-  <section class="dash-card dash-card-full">
+  <section class="dash-card dash-card-full settings-section" id="inference-limits">
     <h2 class="dash-card-title">inference limits</h2>
     <div class="form-hint">
       The parallel request cap applies across all providers and models. Lower it
@@ -132,7 +143,7 @@
   </section>
 
   {# ── Providers ── #}
-  <section class="dash-card dash-card-full">
+  <section class="dash-card dash-card-full settings-section" id="providers">
     <h2 class="dash-card-title">providers</h2>
     <div class="form-hint">
       Credentials are never displayed after saving. Enter a value to add or
@@ -271,7 +282,7 @@
   </section>
 
   {# ── Site identity ── #}
-  <section class="dash-card dash-card-full">
+  <section class="dash-card dash-card-full settings-section" id="agent-name">
     <h2 class="dash-card-title">agent name</h2>
     <div class="form-hint">
       The name the site credits for a summary. A per-topic name wins over the
@@ -320,7 +331,7 @@
   </section>
 
   {# ── Topics ── #}
-  <section class="dash-card dash-card-full">
+  <section class="dash-card dash-card-full settings-section" id="topics">
     <h2 class="dash-card-title">topics</h2>
     <div class="form-hint">
       The topics the site follows. A source collects into a topic, and a topic
@@ -452,7 +463,7 @@
   </section>
 
   {# ── Schedule ── #}
-  <section class="dash-card dash-card-full">
+  <section class="dash-card dash-card-full settings-section" id="schedule">
     <h2 class="dash-card-title">schedule</h2>
     <div class="form-hint">
       How often the pipeline runs on its own. A shorter crawl interval means
@@ -478,7 +489,7 @@
   </section>
 
   {# ── Review ── #}
-  <section class="dash-card dash-card-full">
+  <section class="dash-card dash-card-full settings-section" id="review">
     <h2 class="dash-card-title">review</h2>
     <div class="form-hint">
       <strong>Auto-review mode</strong> publishes eligible articles without

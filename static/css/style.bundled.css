@@ -4233,6 +4233,204 @@ button.newsletter-preview-link:hover {
   color: var(--text-muted);
 }
 
+.theme-swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  width: 4.25rem;
+  height: 1.75rem;
+  padding: 0 0.4rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--swatch-border, var(--border));
+  background: var(--swatch-bg, var(--bg-secondary));
+  color: var(--swatch-fg, var(--text-primary));
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  line-height: 1;
+}
+
+.theme-swatch-bar {
+  width: 0.35rem;
+  height: 0.9rem;
+  border-radius: 2px;
+  background: var(--swatch-accent, var(--accent));
+}
+
+.theme-swatch-aa {
+  font-weight: 600;
+}
+
+.theme-swatch-empty {
+  background: var(--bg-secondary);
+}
+
+.themes-name {
+  display: block;
+  color: var(--text-primary);
+}
+
+.themes-id {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-dim);
+}
+
+.themes-badge {
+  display: inline-block;
+  margin-top: 0.25rem;
+  margin-right: 0.25rem;
+  padding: 0.05rem 0.35rem;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  color: var(--accent);
+  background: var(--accent-alpha-10);
+  border-radius: var(--radius-sm);
+}
+
+.themes-status {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+}
+
+.themes-status--valid {
+  color: var(--green);
+}
+
+.themes-status--invalid {
+  color: var(--red);
+}
+
+.themes-issues summary {
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--orange);
+}
+
+.themes-issues[open] summary {
+  margin-bottom: 0.3rem;
+}
+
+.themes-issue-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.themes-issue-list li {
+  margin-bottom: 0.25rem;
+}
+
+.themes-issue-desc {
+  display: block;
+  color: var(--text-dim);
+}
+
+.themes-diagnostics {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.themes-diagnostic {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.themes-diagnostic:last-child {
+  border-bottom: none;
+}
+
+.themes-diagnostic--error .themes-severity {
+  color: var(--red);
+}
+
+.themes-diagnostic--warning .themes-severity {
+  color: var(--orange);
+}
+
+.themes-severity {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+}
+
+.themes-registry-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.themes-registry-meta dt {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.themes-registry-meta dd {
+  margin: 0.15rem 0 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.settings-nav {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-index-sticky);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0.6rem 0.75rem;
+  margin-bottom: 1rem;
+  background: var(--surface-glass-strong);
+  -webkit-backdrop-filter: blur(var(--surface-blur)) saturate(1.4);
+  backdrop-filter: blur(var(--surface-blur)) saturate(1.4);
+  border: 1px solid var(--surface-border);
+  border-radius: 6px;
+}
+
+.settings-nav a {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  text-decoration: none;
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--radius-sm);
+}
+
+.settings-nav a:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.settings-nav a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.settings-section {
+  scroll-margin-top: 4.5rem;
+}
+
+#tts {
+  scroll-margin-top: 4.5rem;
+}
+
 .article-link {
   color: var(--text-primary);
   display: block;

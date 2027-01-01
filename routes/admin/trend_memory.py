@@ -9,6 +9,7 @@ from routes.admin import admin_api_bp, admin_bp, require_auth
 from routes.decorators import csrf_for_session_auth, validate_csrf_token
 from services.audit import log_admin_action
 from services.cache import get_response_cache
+from services.pagination import _escape_like_pattern
 from services.trend_memory import semantic_search_trends
 
 logger = logging.getLogger(__name__)
@@ -24,7 +25,10 @@ def trend_memory_list():
     query = TrendMemory.query
 
     if topic:
-        query = query.filter(TrendMemory.topic.ilike(f"%{topic}%"))
+        escaped_topic = _escape_like_pattern(topic)
+        query = query.filter(
+            TrendMemory.topic.ilike(f"%{escaped_topic}%", escape="\\")
+        )
 
     if importance_filter and importance_filter.isdigit():
         query = query.filter(TrendMemory.importance == int(importance_filter))

@@ -72,7 +72,7 @@ def sanitize_search_query(query: str, max_length: int = 200) -> str:
 
 def validate_article_id(value: int) -> int:
     """Validate an article ID is a positive integer."""
-    if not isinstance(value, int) or value < 1:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise ValidationError(
             "Article ID must be a positive integer", field="article_id",
         )
@@ -92,7 +92,7 @@ def validate_bulk_ids(article_ids: list, max_count: int = 500) -> list[int]:
 
     validated = []
     for i, aid in enumerate(article_ids):
-        if not isinstance(aid, int) or aid < 1:
+        if isinstance(aid, bool) or not isinstance(aid, int) or aid < 1:
             raise ValidationError(
                 f"Invalid article ID at index {i}", field="article_ids",
             )

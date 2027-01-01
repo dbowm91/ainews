@@ -50,7 +50,9 @@ def cleanup_tts_storage():
     from services.tts.storage import get_audio_path, storage_root
     from services.tts.worker_protocol import recipe_still_current, target_still_current
 
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    now_aware = datetime.now(timezone.utc)
+    now = now_aware.replace(tzinfo=None)
+    now_ts = now_aware.timestamp()
     retention_days = max(1, min(int(value("retention_days", 30)), 365))
     cutoff = now - timedelta(days=retention_days)
     jobs = NarrationJob.query.filter(NarrationJob.state == "ready", NarrationJob.storage_key.is_not(None)).all()
@@ -79,7 +81,7 @@ def cleanup_tts_storage():
     for path in root.iterdir():
         if path.is_symlink() or not path.is_file():
             continue
-        age = now.timestamp() - path.stat().st_mtime
+        age = now_ts - path.stat().st_mtime
         if path.suffix == ".ogg" and path.stem not in protected and age > retention_days * 86400:
             path.unlink(missing_ok=True)
             removed += 1

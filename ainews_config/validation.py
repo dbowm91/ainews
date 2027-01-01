@@ -122,6 +122,10 @@ _THEME_MAX_FILE_BYTES_MIN = 4096
 _THEME_MAX_FILE_BYTES_MAX = 10_485_760
 
 
+def _is_strict_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def validate_cross_file(config: dict[str, Any]) -> ValidationResult:
     result = ValidationResult()
 
@@ -285,6 +289,13 @@ def _validate_role_provider(
     if provider_id is None or provider_id == "null":
         return
     if not isinstance(provider_id, str) or not provider_id:
+        result.add_error(
+            code="ROLE_PROVIDER_MISSING",
+            file="pipeline.yaml",
+            key=f"pipeline.{role}.provider",
+            message=f"Role {role!r} has an invalid provider value.",
+            remediation=f"Set provider to a valid provider ID for {role!r}.",
+        )
         return
 
     if provider_id not in provider_map:
@@ -323,7 +334,7 @@ def _validate_role_numeric(
 ) -> None:
     max_tokens = role_config.get("max_tokens")
     if max_tokens is not None:
-        if not isinstance(max_tokens, int) or max_tokens < 1:
+        if not _is_strict_int(max_tokens) or max_tokens < 1:
             result.add_error(
                 code="SCHEDULE_OUT_OF_RANGE",
                 file="pipeline.yaml",
@@ -334,7 +345,7 @@ def _validate_role_numeric(
 
     concurrency = role_config.get("concurrency")
     if concurrency is not None:
-        if not isinstance(concurrency, int) or not (1 <= concurrency <= 64):
+        if not _is_strict_int(concurrency) or not (1 <= concurrency <= 64):
             result.add_error(
                 code="SCHEDULE_OUT_OF_RANGE",
                 file="pipeline.yaml",
@@ -345,13 +356,29 @@ def _validate_role_numeric(
 
     timeout = role_config.get("timeout_seconds")
     if timeout is not None:
-        if not isinstance(timeout, int) or not (1 <= timeout <= 86400):
+        if not _is_strict_int(timeout) or not (1 <= timeout <= 86400):
             result.add_error(
                 code="SCHEDULE_OUT_OF_RANGE",
                 file="pipeline.yaml",
                 key=f"pipeline.{role}.timeout_seconds",
                 message=f"Role {role!r} timeout_seconds must be between 1 and 86400.",
                 remediation="Set timeout_seconds to a value between 1 and 86400.",
+            )
+
+    temperature = role_config.get("temperature")
+    if temperature is not None:
+        low, high = _PIPELINE_NUMERIC_BOUNDS["temperature"]
+        if (
+            isinstance(temperature, bool)
+            or not isinstance(temperature, (int, float))
+            or not (low <= temperature <= high)
+        ):
+            result.add_error(
+                code="SCHEDULE_OUT_OF_RANGE",
+                file="pipeline.yaml",
+                key=f"pipeline.{role}.temperature",
+                message=f"Role {role!r} temperature must be between {low} and {high}.",
+                remediation=f"Set temperature to a value between {low} and {high}.",
             )
 
 
@@ -454,7 +481,7 @@ def _validate_schedule(config: dict[str, Any], result: ValidationResult) -> None
         val = schedule.get(key)
         if val is None:
             continue
-        if not isinstance(val, int):
+        if not _is_strict_int(val):
             result.add_error(
                 code="SCHEDULE_OUT_OF_RANGE",
                 file="pipeline.yaml",

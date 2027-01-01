@@ -14,7 +14,19 @@ class TestRunSubagentWithTools:
             mock_provider = MagicMock()
             mock_provider.chat_with_tools.return_value = mock_tc_resp
 
-            mock_tools = [MagicMock()]
+            from services.llm.base import ToolDefinition
+
+            def sample_tool(**kwargs):
+                return "ok"
+
+            mock_tools = [
+                ToolDefinition(
+                    name="sample_tool",
+                    description="sample",
+                    parameters={"type": "object"},
+                    fn=sample_tool,
+                )
+            ]
 
             with patch("services.subagent.resolve_subagent_config") as mock_resolve:
                 with patch("services.llm.get_provider_by_id") as mock_get_provider:
@@ -47,7 +59,11 @@ class TestRunSubagentWithTools:
                         assert result.used_fallback is False
                         mock_provider.chat_with_tools.assert_called_once()
                         call_kwargs = mock_provider.chat_with_tools.call_args.kwargs
-                        assert call_kwargs["tools"] == mock_tools
+                        passed_tools = call_kwargs["tools"]
+                        assert len(passed_tools) == 1
+                        assert passed_tools[0].name == "sample_tool"
+                        assert passed_tools[0].fn is not sample_tool
+                        assert mock_tools[0].fn is sample_tool
                         assert call_kwargs["max_iterations"] == 5
 
     def test_disabled_returns_fallback(self, app):

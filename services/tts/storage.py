@@ -35,10 +35,13 @@ def validate_opus(path: Path) -> dict:
             capture_output=True, text=True, timeout=15, check=True)
     except FileNotFoundError as exc:
         raise ValueError("ffprobe_unavailable") from exc
-    except subprocess.CalledProcessError as exc:
+    except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
         raise ValueError("audio_probe_invalid") from exc
     info = dict(line.split("=", 1) for line in probe.stdout.splitlines() if "=" in line)
-    duration = float(info.get("duration", "0"))
+    try:
+        duration = float(info.get("duration", "0"))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("audio_duration_invalid") from exc
     # ffprobe reports Opus at its 48 kHz decode clock, even when the input
     # waveform was resampled to 24 kHz before encoding.
     if info.get("codec_name") != "opus" or info.get("format_name") != "ogg" or info.get("sample_rate") != "48000" or info.get("channels") != "1":
@@ -47,8 +50,13 @@ def validate_opus(path: Path) -> dict:
     max_duration = min(int(current_app.config.get("TTS_MAX_DURATION_SECONDS", 1800)), int(value("max_minutes", 30)) * 60)
     if duration <= 0 or duration > max_duration:
         raise ValueError("audio_duration_invalid")
-    check = subprocess.run(["ffmpeg", "-v", "info", "-i", str(path), "-af", "volumedetect", "-f", "null", "-"],
-        capture_output=True, text=True, timeout=60)
+    try:
+        check = subprocess.run(["ffmpeg", "-v", "info", "-i", str(path), "-af", "volumedetect", "-f", "null", "-"],
+            capture_output=True, text=True, timeout=60)
+    except FileNotFoundError as exc:
+        raise ValueError("ffmpeg_unavailable") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError("audio_decode_invalid") from exc
     if check.returncode:
         raise ValueError("audio_decode_invalid")
     if "mean_volume: -inf dB" in check.stderr:

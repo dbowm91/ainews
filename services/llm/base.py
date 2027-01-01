@@ -40,6 +40,67 @@ def _bounded_float(value: Any, default: float, minimum: float, maximum: float) -
     return min(max(parsed, minimum), maximum)
 
 
+def _usage_value(source: Any, key: str) -> Any:
+    if isinstance(source, dict):
+        return source.get(key)
+    return getattr(source, key, None)
+
+
+def _usage_int(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0
+    return max(0, int(value))
+
+
+def _extract_token_usage(raw_response: Any) -> tuple[int, int, int, int]:
+    """Return (tokens_used, input_tokens, output_tokens, cached_tokens)."""
+    usage = _usage_value(raw_response, "usage")
+    if usage is not None:
+        input_raw = _usage_value(usage, "prompt_tokens")
+        if input_raw is None:
+            input_raw = _usage_value(usage, "input_tokens")
+        output_raw = _usage_value(usage, "completion_tokens")
+        if output_raw is None:
+            output_raw = _usage_value(usage, "output_tokens")
+        input_tokens = _usage_int(input_raw)
+        output_tokens = _usage_int(output_raw)
+        total_tokens = _usage_int(_usage_value(usage, "total_tokens"))
+        if total_tokens == 0:
+            total_tokens = input_tokens + output_tokens
+        cached_tokens = _usage_int(_usage_value(usage, "cached_tokens"))
+        if cached_tokens == 0:
+            details = _usage_value(usage, "prompt_tokens_details")
+            if details is not None:
+                cached_tokens = _usage_int(
+                    _usage_value(details, "cached_tokens")
+                )
+        return total_tokens, input_tokens, output_tokens, cached_tokens
+    prompt_eval = _usage_value(raw_response, "prompt_eval_count")
+    eval_count = _usage_value(raw_response, "eval_count")
+    if prompt_eval is not None or eval_count is not None:
+        input_tokens = _usage_int(prompt_eval)
+        output_tokens = _usage_int(eval_count)
+        return input_tokens + output_tokens, input_tokens, output_tokens, 0
+    usage_metadata = _usage_value(raw_response, "usage_metadata")
+    if usage_metadata is not None:
+        input_tokens = _usage_int(
+            _usage_value(usage_metadata, "prompt_token_count")
+        )
+        output_tokens = _usage_int(
+            _usage_value(usage_metadata, "candidates_token_count")
+        )
+        total_tokens = _usage_int(
+            _usage_value(usage_metadata, "total_token_count")
+        )
+        if total_tokens == 0:
+            total_tokens = input_tokens + output_tokens
+        cached_tokens = _usage_int(
+            _usage_value(usage_metadata, "cached_content_token_count")
+        )
+        return total_tokens, input_tokens, output_tokens, cached_tokens
+    return 0, 0, 0, 0
+
+
 class BatchError(Exception):
     def __init__(self, errors: list[Optional[Exception]], results: list):
         self.errors = errors
@@ -480,10 +541,17 @@ class BaseLLMProvider(BaseProvider, abc.ABC):
             if hasattr(tool, "fn") and callable(tool.fn):
                 tool_call_map[tool.name] = (tool.name, tool.fn)
 
+        accumulated_text: list[str] = []
+        total_tokens = 0
+        total_input_tokens = 0
+        total_output_tokens = 0
+        total_cached_tokens = 0
+        total_latency_ms = 0.0
         iteration = 0
         while iteration < max_iterations:
             iteration += 1
 
+            started = time.monotonic()
             response, raw_response = self._call_api_with_tools(
                 model=model,
                 messages=all_messages,
@@ -492,31 +560,40 @@ class BaseLLMProvider(BaseProvider, abc.ABC):
                 temperature=temperature,
                 max_tokens=max_tokens,
             )
+            latency_ms = (time.monotonic() - started) * 1000
+            tokens_used, input_tokens, output_tokens, cached_tokens = (
+                _extract_token_usage(raw_response)
+            )
+            total_tokens += tokens_used
+            total_input_tokens += input_tokens
+            total_output_tokens += output_tokens
+            total_cached_tokens += cached_tokens
+            total_latency_ms += latency_ms
 
             text_content, tool_calls_found = self._extract_text_and_tool_calls(response)
+            self._record_success(
+                model,
+                tokens_used=tokens_used,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                cached_tokens=cached_tokens,
+                latency_ms=latency_ms,
+            )
 
             if text_content:
                 all_messages.append({"role": "assistant", "content": text_content})
+                accumulated_text.append(text_content)
 
             if not tool_calls_found:
-                tokens_used = 0
-                if hasattr(raw_response, "usage"):
-                    tokens_used = (
-                        getattr(raw_response.usage, "prompt_tokens", 0) or 0
-                    ) + (getattr(raw_response.usage, "completion_tokens", 0) or 0)
-                elif hasattr(raw_response, "prompt_eval_count"):
-                    tokens_used = (
-                        getattr(raw_response, "prompt_eval_count", 0) or 0
-                    ) + (getattr(raw_response, "eval_count", 0) or 0)
-                elif hasattr(raw_response, "usage_metadata"):
-                    tokens_used = getattr(
-                        raw_response.usage_metadata, "total_token_count", 0,
-                    ) or 0
                 return ToolCallingResponse(
                     text=text_content,
                     model=model,
                     tool_calls=[],
-                    tokens_used=tokens_used,
+                    tokens_used=total_tokens,
+                    input_tokens=total_input_tokens,
+                    output_tokens=total_output_tokens,
+                    cached_tokens=total_cached_tokens,
+                    latency_ms=total_latency_ms,
                 )
 
             for tc in tool_calls_found:
@@ -537,8 +614,7 @@ class BaseLLMProvider(BaseProvider, abc.ABC):
                         result_content = esc_xml_text(str(fn(**fn_args)))
                     except (KeyboardInterrupt, SystemExit):
                         raise
-                    except (KeyError, TypeError, ValueError,
-                            AttributeError) as e:
+                    except Exception as e:  # noqa: BLE001 - return tool errors to model
                         result_content = esc_xml_text(f"Error: {e}")
                 else:
                     result_content = esc_xml_text(f"Unknown tool: {fn_name}")
@@ -567,10 +643,14 @@ class BaseLLMProvider(BaseProvider, abc.ABC):
                 all_messages.append(tool_result_msg)
 
         return ToolCallingResponse(
-            text="",
+            text="\n".join(accumulated_text),
             model=model,
             tool_calls=[],
-            tokens_used=0,
+            tokens_used=total_tokens,
+            input_tokens=total_input_tokens,
+            output_tokens=total_output_tokens,
+            cached_tokens=total_cached_tokens,
+            latency_ms=total_latency_ms,
         )
 
     def _build_messages(

@@ -389,16 +389,20 @@ def run_subagent_with_tools(
         TimingMiddleware(logger),
         ErrorHandlingMiddleware(logger),
     ]
-    for i, tool in enumerate(tools):
+    prepared_tools: list[ToolDefinition] = []
+    for tool in tools:
         if tool.fn:
-            wrapped_fn = apply_middleware(tool.fn, middleware_chain)
-            tools[i] = ToolDefinition(
-                name=tool.name,
-                description=tool.description,
-                parameters=tool.parameters,
-                required=tool.required,
-                fn=wrapped_fn,
+            prepared_tools.append(
+                ToolDefinition(
+                    name=tool.name,
+                    description=tool.description,
+                    parameters=tool.parameters,
+                    required=tool.required,
+                    fn=apply_middleware(tool.fn, middleware_chain),
+                )
             )
+        else:
+            prepared_tools.append(tool)
 
     messages = [{"role": "user", "content": prompt}]
     max_iterations = getattr(stage_config, 'max_iterations', 5)
@@ -409,7 +413,7 @@ def run_subagent_with_tools(
         with traced_llm_call(provider=provider.provider_id, model=model, stage=_role_stage_name(stage)):
             return provider.chat_with_tools(
                 messages=messages,
-                tools=tools,
+                tools=prepared_tools,
                 tool_choice=None,
                 model=model,
                 system=system_prompt,

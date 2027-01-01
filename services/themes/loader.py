@@ -13,10 +13,14 @@ import json
 import logging
 from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from services.themes.errors import Severity, ThemeDiagnostic
-from services.themes.manifest import BundledThemeEntry, ThemeManifest
+from services.themes.manifest import (
+    MANIFEST_SCHEMA_VERSION,
+    BundledThemeEntry,
+    ThemeManifest,
+)
 from services.themes.registry import (
     BundleLocation,
     RegistryBuildSettings,
@@ -92,6 +96,79 @@ def _bundled_files_via_filesystem(
     return files
 
 
+def _validate_manifest_schema_version(
+    data: Mapping[str, Any],
+    diagnostics: list[ThemeDiagnostic],
+) -> int | None:
+    schema_version = data.get("schema_version")
+    if isinstance(schema_version, bool) or not isinstance(schema_version, int):
+        diagnostics.append(
+            ThemeDiagnostic(
+                severity=Severity.ERROR,
+                field="themes.manifest",
+                message="Manifest schema_version must be an integer",
+                code="themes.manifest.invalid_schema_version",
+            )
+        )
+        return None
+    if schema_version != MANIFEST_SCHEMA_VERSION:
+        diagnostics.append(
+            ThemeDiagnostic(
+                severity=Severity.ERROR,
+                field="themes.manifest",
+                message=(
+                    f"Unsupported manifest schema_version {schema_version}; "
+                    f"expected {MANIFEST_SCHEMA_VERSION}"
+                ),
+                code="themes.manifest.unsupported_schema_version",
+            )
+        )
+        return None
+    return schema_version
+
+
+def _parse_manifest_entries(
+    raw_entries: list[Any],
+    diagnostics: list[ThemeDiagnostic],
+) -> tuple[BundledThemeEntry, ...]:
+    entries: list[BundledThemeEntry] = []
+    for index, item in enumerate(raw_entries):
+        if not isinstance(item, dict):
+            diagnostics.append(
+                ThemeDiagnostic(
+                    severity=Severity.ERROR,
+                    field="themes.manifest",
+                    message=f"Manifest entry {index} is not an object",
+                    code="themes.manifest.invalid_entry",
+                )
+            )
+            continue
+        try:
+            entries.append(
+                BundledThemeEntry(
+                    id=str(item["id"]),
+                    display_name=str(item["display_name"]),
+                    source_filename=str(item["source_filename"]),
+                    appearance=str(item["appearance"]),
+                    provenance=str(item["provenance"]),
+                    bundled=bool(item.get("bundled", True)),
+                )
+            )
+        except KeyError as exc:
+            diagnostics.append(
+                ThemeDiagnostic(
+                    severity=Severity.ERROR,
+                    field="themes.manifest",
+                    message=(
+                        f"Manifest entry {index} missing required field "
+                        f"{exc.args[0]!r}"
+                    ),
+                    code="themes.manifest.missing_field",
+                )
+            )
+    return tuple(entries)
+
+
 def load_bundled_manifest(
     theme_dir: Path | None = None,
 ) -> tuple[ThemeManifest, list[ThemeDiagnostic]]:
@@ -165,6 +242,12 @@ def load_bundled_manifest(
         )
         return ThemeManifest(schema_version=1, entries=()), diagnostics
 
+    schema_version = _validate_manifest_schema_version(data, diagnostics)
+    if schema_version is None:
+        return ThemeManifest(
+            schema_version=MANIFEST_SCHEMA_VERSION, entries=()
+        ), diagnostics
+
     raw_entries = data.get("entries", [])
     if not isinstance(raw_entries, list):
         diagnostics.append(
@@ -177,43 +260,8 @@ def load_bundled_manifest(
         )
         return ThemeManifest(schema_version=1, entries=()), diagnostics
 
-    entries: list[BundledThemeEntry] = []
-    for index, item in enumerate(raw_entries):
-        if not isinstance(item, dict):
-            diagnostics.append(
-                ThemeDiagnostic(
-                    severity=Severity.ERROR,
-                    field="themes.manifest",
-                    message=f"Manifest entry {index} is not an object",
-                    code="themes.manifest.invalid_entry",
-                )
-            )
-            continue
-        try:
-            entries.append(
-                BundledThemeEntry(
-                    id=str(item["id"]),
-                    display_name=str(item["display_name"]),
-                    source_filename=str(item["source_filename"]),
-                    appearance=str(item["appearance"]),
-                    provenance=str(item["provenance"]),
-                    bundled=bool(item.get("bundled", True)),
-                )
-            )
-        except KeyError as exc:
-            diagnostics.append(
-                ThemeDiagnostic(
-                    severity=Severity.ERROR,
-                    field="themes.manifest",
-                    message=(
-                        f"Manifest entry {index} missing required field "
-                        f"{exc.args[0]!r}"
-                    ),
-                    code="themes.manifest.missing_field",
-                )
-            )
-
-    return ThemeManifest(schema_version=int(data.get("schema_version", 1)), entries=tuple(entries)), diagnostics
+    entries = _parse_manifest_entries(raw_entries, diagnostics)
+    return ThemeManifest(schema_version=schema_version, entries=entries), diagnostics
 
 
 def load_bundle_from_resources(

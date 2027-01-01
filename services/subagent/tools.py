@@ -125,10 +125,14 @@ def _context_tool_get_article_by_id(article_id: int) -> str:
 
 def _context_tool_search_articles(query: str, limit: int = 5) -> str:
     from models import Article
+    from services.pagination import _escape_like_pattern
 
     try:
+        escaped_query = _escape_like_pattern(query)
         articles = Article.query.filter(
-            Article.original_title.ilike(f"%{query}%"),
+            Article.original_title.ilike(
+                f"%{escaped_query}%", escape="\\"
+            ),
         ).limit(limit).all()
         return json.dumps([
             {"id": a.id, "title": a.original_title} for a in articles

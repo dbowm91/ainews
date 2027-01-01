@@ -89,8 +89,13 @@ def load_manifest(path: Path) -> ThemeManifest:
     if not isinstance(raw, dict):
         raise ValueError("Theme manifest root must be an object")
     schema_version = raw.get("schema_version")
-    if not isinstance(schema_version, int):
+    if isinstance(schema_version, bool) or not isinstance(schema_version, int):
         raise ValueError("Theme manifest schema_version must be an integer")
+    if schema_version != MANIFEST_SCHEMA_VERSION:
+        raise ValueError(
+            f"Unsupported theme manifest schema_version {schema_version}; "
+            f"expected {MANIFEST_SCHEMA_VERSION}"
+        )
     raw_entries = raw.get("entries")
     if not isinstance(raw_entries, list):
         raise ValueError("Theme manifest entries must be a list")

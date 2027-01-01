@@ -142,7 +142,7 @@ def _validate_deployment_config(deploy: dict[str, Any]) -> list[str]:
         )
 
     port = deploy.get("port", 5000)
-    if not isinstance(port, int) or not (1 <= port <= 65535):
+    if isinstance(port, bool) or not isinstance(port, int) or not (1 <= port <= 65535):
         errors.append(f"Invalid port: {port!r}. Must be an integer between 1 and 65535.")
 
     site_url = deploy.get("site_url", "")
@@ -270,7 +270,7 @@ def validate_bootstrap(data: dict[str, Any]) -> dict[str, Any]:
     errors: list[str] = []
 
     version = data.get("version")
-    if version not in _SUPPORTED_SCHEMA_VERSIONS:
+    if isinstance(version, bool) or version not in _SUPPORTED_SCHEMA_VERSIONS:
         errors.append(
             f"Unsupported schema version: {version!r}. "
             f"Supported versions: {', '.join(str(v) for v in sorted(_SUPPORTED_SCHEMA_VERSIONS))}"

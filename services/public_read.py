@@ -124,10 +124,12 @@ def _apply_article_filters(query, filters: ArticleFilters):
         query = query.where(Article.category == filters.category)
     if filters.tag:
         query = query.where(Article.tags.any(Tag.slug == filters.tag))
-    if filters.date_from:
-        query = query.where(Article.published_at >= filters.date_from)
-    if filters.date_to:
-        query = query.where(Article.published_at <= filters.date_to)
+    if filters.date_from or filters.date_to:
+        published = func.coalesce(Article.published_at, Article.created_at)
+        if filters.date_from:
+            query = query.where(published >= filters.date_from)
+        if filters.date_to:
+            query = query.where(published <= filters.date_to)
     return query
 
 

@@ -398,9 +398,11 @@ def update_providers(changes: dict[str, dict[str, Any]]) -> list[str]:
                 config["model"] = model
             if "endpoint" in fields:
                 endpoint = str(fields["endpoint"] or "").strip()
+                key = "host" if entry.get("type") == "ollama" else "base_url"
                 if endpoint:
-                    key = "host" if entry.get("type") == "ollama" else "base_url"
                     config[key] = endpoint
+                else:
+                    config.pop(key, None)
             if "local" in fields:
                 config["local"] = bool(fields["local"])
             if "timeout_seconds" in fields:

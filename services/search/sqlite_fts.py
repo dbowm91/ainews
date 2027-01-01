@@ -190,17 +190,27 @@ class SQLiteFTSProvider(SearchProvider):
 
         fts_results = None
         try:
+            bounded_limit = max(0, int(limit))
+        except (TypeError, ValueError):
+            bounded_limit = 1000
+        if bounded_limit == 0:
+            return []
+        try:
             fts_query = _build_fts_query(query)
             if fts_query:
                 if _query_looks_like_url(query):
                     fts_query = f'original_url:"{_escape_fts5_string(query)}"'
                 sql = text(
-                    "SELECT rowid FROM articles_admin_fts WHERE articles_admin_fts MATCH :q"
+                    "SELECT rowid FROM articles_admin_fts "
+                    "WHERE articles_admin_fts MATCH :q LIMIT :limit"
                 )
-                result = db.session.execute(sql, {"q": fts_query}).fetchall()
+                result = db.session.execute(
+                    sql, {"q": fts_query, "limit": bounded_limit}
+                ).fetchall()
                 fts_results = [row[0] for row in result]
         except (SQLAlchemyError, ImportError):
             logger.debug("FTS5 admin search unavailable, falling back", exc_info=True)
+            db.session.rollback()
 
         return fts_results if fts_results is not None else []
 

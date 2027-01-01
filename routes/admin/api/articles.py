@@ -131,7 +131,7 @@ def _apply_query_filter(q, query):
         logger.debug("FTS5 search unavailable, falling back to ILIKE")
         fts_results = None
 
-    if fts_results is not None:
+    if fts_results:
         return q.filter(Article.id.in_(fts_results))
     escaped = _escape_like_pattern(query)
     if _query_looks_like_url(query):

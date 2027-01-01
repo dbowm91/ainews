@@ -357,11 +357,10 @@ def update_providers():
             fields["api_key"] = credential
         if request.form.get(f"clear_api_key_{provider.id}"):
             fields["api_key"] = ""
-        endpoint = request.form.get(f"endpoint_{provider.id}", "").strip()
-        if endpoint:
-            fields["endpoint"] = endpoint
-        if request.form.get(f"local_{provider.id}") is not None:
-            fields["local"] = bool(request.form.get(f"local_{provider.id}"))
+        endpoint_field = f"endpoint_{provider.id}"
+        if endpoint_field in request.form:
+            fields["endpoint"] = request.form.get(endpoint_field, "").strip()
+        fields["local"] = bool(request.form.get(f"local_{provider.id}"))
         if default_id == provider.id:
             fields["make_default"] = True
         changes[provider.id] = fields

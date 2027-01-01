@@ -11,6 +11,7 @@ from services.llm.errors import AuthError, ProviderServerError, ProviderTimeoutE
 
 from .conditions import _evaluate_condition
 from .config import _get_subagent_provider_and_config
+from .prompt_templates import apply_subagent_safety_policy
 from .utils import _retry_with_backoff
 
 logger = logging.getLogger(__name__)
@@ -113,7 +114,7 @@ def run_subagent_chain(
             results[step_name] = {"synthesis": "", "used_fallback": True}
             continue
 
-        system_prompt = stage_config.system_prompt or ""
+        system_prompt = apply_subagent_safety_policy(stage_config.system_prompt or "")
         provider, model, max_tokens, temperature = _get_subagent_provider_and_config(
             stage_config, default_role="editor",
         )

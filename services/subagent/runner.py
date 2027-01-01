@@ -22,7 +22,11 @@ from .middleware import (
     TimingMiddleware,
     apply_middleware,
 )
-from .prompt_templates import SUBAGENT_TASK_TEMPLATES, load_prompt_template
+from .prompt_templates import (
+    SUBAGENT_TASK_TEMPLATES,
+    apply_subagent_safety_policy,
+    load_prompt_template,
+)
 from .utils import _retry_with_backoff, _is_task_revoked, _format_subagent_prompt
 
 logger = logging.getLogger(__name__)
@@ -266,7 +270,7 @@ def run_subagent(
             fallback_stages=[stage],
         )
 
-    system_prompt = stage_config.system_prompt or ""
+    system_prompt = apply_subagent_safety_policy(stage_config.system_prompt or "")
 
     from .config import _get_subagent_provider_and_config
 
@@ -373,7 +377,7 @@ def run_subagent_with_tools(
             fallback_stages=[stage],
         )
 
-    system_prompt = stage_config.system_prompt or ""
+    system_prompt = apply_subagent_safety_policy(stage_config.system_prompt or "")
     from .config import _get_subagent_provider_and_config
 
     provider, model, max_tokens, temperature = _get_subagent_provider_and_config(

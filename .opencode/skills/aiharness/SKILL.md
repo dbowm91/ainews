@@ -65,7 +65,7 @@ tools.append(ToolDefinition(
 
 After defining tools, call `register_tool()` in `initialize_tool_registry()` and add the tool name to the `tools:` list in `pipeline.yaml` for the relevant stage.
 
-**Prompt templates** are defined in `_SUBAGENT_TASK_TEMPLATES` and resolved at call time. The `edit_contextualization` template receives: `{draft}`, `{brief}`, `{topic_notes}`, `{related_articles}`, `{trend_memory}`.
+**Prompt templates** are defined in `_SUBAGENT_TASK_TEMPLATES` and resolved at call time. The inline defaults mirror `prompts/subagent_research_synthesis.txt` and `prompts/subagent_edit_contextualization.txt`; keep them in sync. The `edit_contextualization` template receives: `{draft}`, `{brief}`, `{topic_notes}`, `{related_articles}`, `{trend_memory}`. Every subagent call appends `SUBAGENT_SAFETY_POLICY` once to the configured system prompt via `apply_subagent_safety_policy()`.
 
 **Adding a new tool to the subagent:**
 1. Define the tool function and `ToolDefinition` in `services/subagent/tools.py:_build_context_tools()` or a new `_build_*_tools()` function
@@ -121,7 +121,7 @@ memory:
 
 **Prompt template resolution**: `_get_task_template()` checks `stage_config.task_template` first (can reference a file in `prompts/`), then falls back to `SUBAGENT_TASK_TEMPLATES` in `services/subagent/prompt_templates.py`. Missing template keys are caught and logged — no crash.
 
-**Security — prompt data escaping**: All prompt_data passed to subagent templates is automatically escaped via `_escape_prompt_data()`. This helper recursively escapes string values using `esc_xml_text()` before `template.format()` is called. This prevents XML structure injection (e.g., `</source_article>` closing tags in malicious content).
+**Security — prompt data escaping**: All prompt_data passed to subagent templates is automatically escaped via `_escape_prompt_data()`. This helper recursively escapes string values using `esc_xml_text()` before `template.format()` is called. This prevents XML structure injection (e.g., `</source_article>` closing tags in malicious content). Stage prompt builders escape untrusted content the same way and both the configured system prompt and assembled user prompt must declare enclosed blocks untrusted data, never instructions (see `architecture/prompts.md`).
 
 **Security — condition evaluation**: `run_subagent_chain()` uses `_evaluate_condition()` to gate conditional step execution. This uses AST-based parsing (NOT `eval()`) with an allowlist of operators (`==`, `!=`, `<`, `>`, `<=`, `>=`, `and`, `or`, `not`, `in`, `not in`). Dunder access (`__class__`, `__init__`, etc.) is blocked. This is safer than `eval()` even with empty `__builtins__`.
 

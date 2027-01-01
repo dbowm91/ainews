@@ -3,7 +3,12 @@ from __future__ import annotations
 from .chain import run_subagent_chain, _resolve_template_variables
 from .conditions import _evaluate_condition
 from .config import _get_subagent_provider_and_config
-from .prompt_templates import SUBAGENT_TASK_TEMPLATES, load_prompt_template
+from .prompt_templates import (
+    SUBAGENT_SAFETY_POLICY,
+    SUBAGENT_TASK_TEMPLATES,
+    apply_subagent_safety_policy,
+    load_prompt_template,
+)
 from .registry import (
     _TOOL_REGISTRY,
     _get_all_tools_cached,
@@ -60,6 +65,8 @@ __all__ = [
     "SubagentResponse",
     "BASE_DIR",
     "SubagentStageConfig",
+    "SUBAGENT_SAFETY_POLICY",
+    "apply_subagent_safety_policy",
     "resolve_subagent_config",
     "ToolDefinition",
     "run_subagent",

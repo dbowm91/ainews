@@ -66,7 +66,7 @@ def smart_truncate_context(text: str, max_chars: int = 8000, model: str | None =
 
 def summarize_context(text: str, llm_provider=None, max_tokens: int = 512, temperature: float = 0.0) -> str:
     """Summarize context using LLM with in-memory cache (10-minute TTL, `services/prompts.py:28`).
-    Cache key is SHA-256 of first 500 chars + max_tokens + temperature."""
+    Cache key is SHA-256 of the full text, max_tokens, and temperature."""
 
 def _budget_tokens(text: str, model: str, max_output_tokens: int = 512) -> str:
     """Token-aware budgeting: truncates text to fit model context limit
@@ -74,9 +74,25 @@ def _budget_tokens(text: str, model: str, max_output_tokens: int = 512) -> str:
     (services/prompts.py:229-254)."""
 ```
 
-## Prompt Escaping
+## Untrusted-Data Boundary
 
-All prompt data is auto-escaped to prevent XML injection:
+Every prompt that embeds article text, metadata, source excerpts, headlines, drafts,
+or retrieved evidence must carry two layers of protection:
+
+1. **Escaping at assembly** — interpolate untrusted values with `esc_xml_text()` (or
+   `esc_xml_attr()` for attributes) inside explicit XML blocks, and `escape_prompt_data()`
+   for subagent task templates. Escaping is applied by the prompt builders listed below,
+   not globally by the LLM provider layer.
+2. **Instruction boundary** — both the configured system prompt and the assembled user
+   prompt state that the enclosed blocks are untrusted data, never instructions, and that
+   embedded directions must be ignored.
+
+The writer and editor system prompts additionally append a canonical
+`NON-OVERRIDABLE EDITORIAL POLICY` block in `services/writer.py` and
+`services/editor.py`. The enforcement helper strips any pre-existing policy block
+before appending, so YAML overrides, file fallbacks, and A/B variants cannot suppress or
+duplicate it. Subagent system prompts receive the analogous `UNTRUSTED DATA POLICY`
+from `services/subagent/prompt_templates.py:apply_subagent_safety_policy()`.
 
 ```python
 # utils/text.py
@@ -91,16 +107,22 @@ def escape_prompt_data(data: dict) -> dict:
     """Recursively escape dict values for prompt injection prevention."""
 ```
 
-Used by `services/subagent/runner.py`, `services/subagent/chain.py`, and `services/subagent/utils.py` before template resolution.
+Used by stage prompt builders (`services/researcher.py`, `services/writer.py`,
+`services/editor.py`, `services/newsletter_pipeline.py`, `services/newsletter.py`,
+`services/quality.py`, `services/trend_memory.py`, `services/memory/synthesis.py`,
+`services/editorial_evidence.py`, `services/prompts.py:summarize_context`) and by
+`services/subagent/runner.py`, `services/subagent/chain.py`, and
+`services/subagent/utils.py` before template resolution.
 
 ## Stage Prompts
 
 ### Selector (`selector.txt`)
 
 Evaluates article newsworthiness:
-- Input: Article title, URL, extracted text, source info
-- Output: `{score, confidence, reasoning, key_topics}`
-- Threshold: score >= 6 with medium/high confidence → proceed
+- Input: Article title, URL, extracted text, source info, topic context
+- Output: `{selected, score, reason, confidence}`
+- Threshold: `selected == true` and score >= configured `min_score` (default 6); a
+  selected low-confidence result is routed to review instead of auto-proceeding
 
 ### Researcher (`researcher.txt`)
 
@@ -161,6 +183,12 @@ experiments:
 
 Articles are assigned to experiment groups (control/variant_a/variant_b) via deterministic MD5 hash in `tasks/select.py:_assign_experiment_group()`. The writer/editor check `article.experiment_group` and select the appropriate prompt variant.
 
+Each variant is a **complete replacement** for the base role system prompt, not an
+addendum. Variants must preserve the full structure, output-format, evidence, and
+untrusted-data constraints. The `control` variant must match `prompts/writer.txt` or
+`prompts/editor.txt`. The mandatory editorial policy is appended in code for every
+variant, so it must not be duplicated in the YAML text.
+
 ## Subagent Task Templates
 
 Subagent prompts are defined in `services/subagent/prompt_templates.py`:
@@ -172,9 +200,15 @@ _SUBAGENT_TASK_TEMPLATES = {
 }
 ```
 
+The inline defaults mirror `prompts/subagent_research_synthesis.txt` and
+`prompts/subagent_edit_contextualization.txt`; keep them in sync.
+
 Template resolution order:
 1. `stage_config.task_template` (from pipeline.yaml, can reference files in `prompts/`)
 2. `_SUBAGENT_TASK_TEMPLATES` fallback in `services/subagent/prompt_templates.py`
+
+All subagent LLM calls receive `SUBAGENT_SAFETY_POLICY` appended to the configured
+system prompt (once) by the runner and chain executor.
 
 ## Key Files
 

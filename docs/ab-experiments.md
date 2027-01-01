@@ -57,6 +57,16 @@ During pipeline execution, variant prompts are selected based on `article.experi
 
 Both fall back to the control prompt if no variant is configured or the article has no assignment.
 
+Each variant is a complete replacement for the base role system prompt. When
+`experiments.enabled` is true, the selected variant is passed to
+`get_system_prompt(role, variant_prompt)` and used instead of the base prompt, so every
+variant must retain the full structure, output-format, evidence, and untrusted-data
+constraints. The `control` variant must match the corresponding `prompts/*.txt` file.
+
+The mandatory `NON-OVERRIDABLE EDITORIAL POLICY` block is appended in code by
+`services/writer.py` and `services/editor.py` for every variant (the enforcement helper
+deduplicates it), so variants must not duplicate or attempt to override it.
+
 ## Database Column
 
 Articles store their experiment assignment in the `experiment_group` column:

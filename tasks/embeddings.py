@@ -84,11 +84,17 @@ def backfill_embeddings(self, batch_size: int = 50, delay_seconds: float = 0.1):
     try:
         total_processed = 0
         total_updated = 0
+        last_id = 0
 
         while True:
+            # Keyset pagination guarantees forward progress when embedding fails.
             articles = (
-                Article.query.filter(Article.embedding.is_(None))
-                .filter(Article.final_article.isnot(None))
+                Article.query.filter(
+                    Article.embedding.is_(None),
+                    Article.final_article.isnot(None),
+                    Article.id > last_id,
+                )
+                .order_by(Article.id)
                 .limit(batch_size)
                 .all()
             )
@@ -97,6 +103,7 @@ def backfill_embeddings(self, batch_size: int = 50, delay_seconds: float = 0.1):
                 break
 
             for article in articles:
+                last_id = article.id
                 if article.final_article:
                     embedding = generate_embedding(article.final_article)
                     if embedding:

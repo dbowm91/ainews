@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timezone
 
 from celery.utils.log import get_task_logger
-from sqlalchemy import update
+from sqlalchemy import or_, update
 from sqlalchemy.exc import SQLAlchemyError
 
 from constants import STAGE_STATUS_MAP, PipelineStatus, truncate_for_log
@@ -275,7 +275,7 @@ def post_finalize_article(article, run_id=None, published_at=None):
         )
         return False
 
-    claimed_at = published_at or datetime.now(timezone.utc)
+    claimed_at = published_at or article.published_at or datetime.now(timezone.utc)
     if claimed_at.tzinfo is not None:
         claimed_at = claimed_at.astimezone(timezone.utc).replace(tzinfo=None)
     claimed = db.session.execute(
@@ -283,7 +283,10 @@ def post_finalize_article(article, run_id=None, published_at=None):
         .where(
             Article.id == article.id,
             Article.pipeline_status == PipelineStatus.DONE,
-            Article.published_at.is_(None),
+            or_(
+                Article.published_at.is_(None),
+                Article.publicly_visible.is_(False),
+            ),
         )
         .values(published_at=claimed_at, publicly_visible=True)
     )

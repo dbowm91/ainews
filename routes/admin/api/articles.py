@@ -270,6 +270,7 @@ def _bulk_reprocess(articles, db) -> tuple[Response, int] | Response:
             .where(Article.id.in_(article_ids))
             .values(
                 pipeline_status=PipelineStatus.PENDING,
+                publicly_visible=False,
                 pipeline_started_at=now,
                 retry_count=0,
                 total_retries=0,
@@ -278,6 +279,7 @@ def _bulk_reprocess(articles, db) -> tuple[Response, int] | Response:
                 research_brief=None,
                 draft_article=None,
                 final_article=None,
+                original_ai_article=None,
             )
         )
         db.session.execute(stmt)
@@ -416,6 +418,66 @@ def _bulk_delete(articles, article_ids, db) -> tuple[Response, int] | Response:
     return api_response(meta={"message": f"Deleted {len(articles)} articles"})
 
 
+def _publish_bulk_done(articles, db) -> tuple[Response, int] | Response | None:
+    from services.auto_review import publish_article
+    from services.editorial_eligibility import require_eligible
+
+    targets = [
+        article for article in articles
+        if not (article.pipeline_status == "done" and article.publicly_visible)
+    ]
+    if not targets:
+        try:
+            db.session.commit()
+        except SQLAlchemyError:
+            db.session.rollback()
+            return api_response(error="Failed to update articles", status=500)
+        return None
+
+    blocked = []
+    for article in targets:
+        verdict = require_eligible(article)
+        if not verdict.eligible:
+            blocked.append((article, verdict))
+    if blocked:
+        for article, verdict in blocked:
+            article.last_error = "Cannot publish final content: " + ", ".join(verdict.reason_codes)
+        failed = [
+            {
+                "id": article.id,
+                "reason_codes": list(verdict.reason_codes),
+                "eligibility": (article.raw_metadata or {}).get("editorial_eligibility", {}),
+            }
+            for article, verdict in blocked
+        ]
+        try:
+            db.session.commit()
+        except SQLAlchemyError:
+            db.session.rollback()
+        return api_response(
+            error="Cannot publish articles without complete, valid final content",
+            data={"failed": failed},
+            status=409,
+        )
+
+    try:
+        for article in targets:
+            if not publish_article(article, reason="admin"):
+                eligibility = (article.raw_metadata or {}).get("editorial_eligibility", {})
+                failed_id = article.id
+                db.session.rollback()
+                return api_response(
+                    error="Article has no complete, valid final content to publish",
+                    data={"failed_article_ids": [failed_id], "eligibility": eligibility},
+                    status=409,
+                )
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        return api_response(error="Failed to update articles", status=500)
+    return None
+
+
 def _bulk_set_status(articles, validated, article_ids, db) -> tuple[Response, int] | Response:
     from services.publication import apply_publication_state
     new_status = validated.status or ""
@@ -434,14 +496,19 @@ def _bulk_set_status(articles, validated, article_ids, db) -> tuple[Response, in
                 f"Valid transitions from '{current_status}': {', '.join(sorted(valid_next)) if valid_next else 'none'}",
                 status=400,
             )
-    try:
-        for article in articles:
-            article.pipeline_status = new_status
-            apply_publication_state(article)
-        db.session.commit()
-    except SQLAlchemyError:
-        db.session.rollback()
-        return api_response(error="Failed to update articles", status=500)
+    if new_status == "done":
+        failure = _publish_bulk_done(articles, db)
+        if failure is not None:
+            return failure
+    else:
+        try:
+            for article in articles:
+                article.pipeline_status = new_status
+                apply_publication_state(article)
+            db.session.commit()
+        except SQLAlchemyError:
+            db.session.rollback()
+            return api_response(error="Failed to update articles", status=500)
     from services.tts.jobs import ensure_after_publication
     for article in articles:
         ensure_after_publication(article, kind="article")
@@ -643,6 +710,30 @@ def get_article(article_id: int) -> tuple[Response, int] | Response:
     )
 
 
+def _apply_article_status_update(article, data, db) -> tuple[Response, int] | None:
+    if "pipeline_status" not in data:
+        return None
+    new_status = data["pipeline_status"]
+    if new_status == "done" and not (
+        article.pipeline_status == "done" and article.publicly_visible
+    ):
+        from services.auto_review import publish_article
+
+        if not publish_article(article, reason="admin"):
+            eligibility = (article.raw_metadata or {}).get("editorial_eligibility", {})
+            db.session.rollback()
+            return api_response(
+                error="Article has no complete, valid final content to publish",
+                data={"eligibility": eligibility},
+                status=409,
+            )
+        return None
+    article.pipeline_status = new_status
+    from services.publication import apply_publication_state
+    apply_publication_state(article)
+    return None
+
+
 @admin_api_bp.route("/articles/<int:article_id>", methods=["PUT"])
 @require_auth
 @csrf_for_session_auth
@@ -677,10 +768,9 @@ def update_article(article_id: int) -> tuple[Response, int] | Response:
         article.original_title = data["title"]
     if "impact_score" in data:
         article.impact_score = data["impact_score"]
-    if "pipeline_status" in data:
-        article.pipeline_status = data["pipeline_status"]
-        from services.publication import apply_publication_state
-        apply_publication_state(article)
+    status_error = _apply_article_status_update(article, data, db)
+    if status_error:
+        return status_error
 
     try:
         db.session.commit()

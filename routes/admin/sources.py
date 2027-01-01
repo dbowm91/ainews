@@ -8,7 +8,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from routes.admin import admin_bp, require_auth
 from routes.decorators import commit, validate_csrf_token
 from services.audit import log_admin_action
-from services.cache import get_response_cache
 
 logger = logging.getLogger(__name__)
 
@@ -87,14 +86,8 @@ def add_source() -> str | tuple[str, int]:
         db.session.rollback()
         return '<div class="form-error" role="alert">failed to create source</div>', 500
 
-    try:
-        cache = get_response_cache()
-        cache.invalidate_prefix("pub:index")
-        cache.invalidate_prefix("pub:topic")
-        cache.invalidate_prefix("pub:rss_feed")
-        cache.invalidate_prefix("pub:related")
-    except Exception as e:  # noqa: BLE001
-        logger.warning("Failed to invalidate cache after source creation: %s", e)
+    from services.publication import invalidate_publication_cache
+    invalidate_publication_cache()
 
     from services.audit import log_admin_action
 
@@ -127,14 +120,8 @@ def enable_source(source_id: int) -> tuple[Response, int]:
         category="config",
     )
 
-    try:
-        cache = get_response_cache()
-        cache.invalidate_prefix("pub:index")
-        cache.invalidate_prefix("pub:topic")
-        cache.invalidate_prefix("pub:rss_feed")
-        cache.invalidate_prefix("pub:related")
-    except Exception as e:  # noqa: BLE001
-        logger.warning("Failed to invalidate source cache: %s", e)
+    from services.publication import invalidate_publication_cache
+    invalidate_publication_cache()
 
     return render_template("admin/partials/source_row.html", s=source)
 
@@ -163,13 +150,7 @@ def disable_source(source_id: int) -> tuple[Response, int]:
         category="config",
     )
 
-    try:
-        cache = get_response_cache()
-        cache.invalidate_prefix("pub:index")
-        cache.invalidate_prefix("pub:topic")
-        cache.invalidate_prefix("pub:rss_feed")
-        cache.invalidate_prefix("pub:related")
-    except Exception as e:  # noqa: BLE001
-        logger.warning("Failed to invalidate source cache: %s", e)
+    from services.publication import invalidate_publication_cache
+    invalidate_publication_cache()
 
     return render_template("admin/partials/source_row.html", s=source)

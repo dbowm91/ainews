@@ -9,6 +9,7 @@ from routes.admin.api.utils import api_response
 from routes.decorators import commit, csrf_for_session_auth
 from schemas.admin import CreateSourceRequest, UpdateSourceRequest
 from services.audit import log_admin_action
+from services.publication import invalidate_publication_cache
 from services.url import UnsafeURLError
 
 logger = logging.getLogger(__name__)
@@ -95,6 +96,7 @@ def create_source() -> tuple[Response, int] | Response:
     error = commit(db, "Failed to create source")
     if error:
         return error
+    invalidate_publication_cache()
 
     try:
         log_admin_action(
@@ -202,6 +204,7 @@ def update_source(source_id: int) -> tuple[Response, int] | Response:
     error = commit(db, "Failed to update source")
     if error:
         return error
+    invalidate_publication_cache()
 
     try:
         log_admin_action(
@@ -272,6 +275,7 @@ def update_source_partial(source_id: int) -> tuple[Response, int] | Response:
     error = commit(db, "Failed to update source via PATCH")
     if error:
         return error
+    invalidate_publication_cache()
 
     try:
         log_admin_action(
@@ -323,6 +327,7 @@ def delete_source(source_id: int) -> tuple[Response, int] | Response:
     error = commit(db, "Failed to delete source")
     if error:
         return error
+    invalidate_publication_cache()
 
     try:
         log_admin_action(

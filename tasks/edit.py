@@ -434,6 +434,7 @@ def _execute_editor_work(article, provider, model, max_tokens, article_id: int, 
                     max_tokens=max_tokens,
                     stage="editor_repair",
                 )
+        result = repaired
         result_json = repaired.model_dump_json()
         article.final_article = sanitize_final_article(result_json)
         article.original_ai_article = result_json

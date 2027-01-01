@@ -99,8 +99,8 @@ def replay_article_stage(
     from constants import PipelineStatus
     article.pipeline_status = getattr(PipelineStatus, PRE_STAGE_STATUS[stage].upper())
     article.publicly_visible = False
-    from services.publication import invalidate_publication_cache
-    invalidate_publication_cache()
+    from services.publication import invalidate_publication_cache_after_commit
+    invalidate_publication_cache_after_commit()
 
     article.last_error = None
     article.retry_count = 0

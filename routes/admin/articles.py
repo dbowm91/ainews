@@ -517,6 +517,11 @@ def rollback_article(article_id, version_id):
 
     article.final_article = version.final_article
     article.original_ai_article = version.original_ai_article
+    # Rollback changes human-reviewed content, so it must not stay published.
+    article.pipeline_status = "review"
+    article.publicly_visible = False
+    from services.publication import apply_publication_state
+    apply_publication_state(article)
 
     create_article_version(article, change_reason="rollback", changed_by="admin")
 
@@ -538,6 +543,7 @@ def rollback_article(article_id, version_id):
 
     from services.tts.jobs import ensure_after_publication
     ensure_after_publication(article, kind="article")
+    _invalidate_article_caches()
 
     logger.info(
         "Rolled back article %s to version %s", article_id, version.version_number,
@@ -569,6 +575,7 @@ def delete_article(article_id):
         logger.exception("Failed to delete article %s", article_id)
         return jsonify({"error": "Failed to delete article"}), 500
 
+    _invalidate_article_caches()
     if request.headers.get("HX-Request"):
         return "", 200
     return redirect(url_for("admin.articles"))
@@ -616,6 +623,7 @@ def reprocess_article(article_id):
         logger.exception("Failed to reprocess article %s (%s stage)", article_id, stage)
         return jsonify({"error": "Failed to reprocess article"}), 500
 
+    _invalidate_article_caches()
     try:
         from extensions import get_redis
         redis_client = get_redis()
@@ -677,6 +685,7 @@ def retry_article(article_id):
         flash("Could not queue the article retry. Please try again.", "error")
         return redirect(url_for("admin.articles"))
 
+    _invalidate_article_caches()
     from services.pipeline_utils import _dispatch_next
 
     _dispatch_next(article.id, next_status=next_status)

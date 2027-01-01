@@ -84,7 +84,6 @@ def publish_article(article, *, reason: str = "manual", published_at=None) -> bo
         return False
 
     article.pipeline_status = PipelineStatus.DONE
-    article.publicly_visible = True
     article.retry_count = 0
     article.last_error = None
     article.scheduled_publish_at = None
@@ -107,6 +106,7 @@ def publish_article(article, *, reason: str = "manual", published_at=None) -> bo
         _invalidate_public_cache(article)
         return article.pipeline_status == PipelineStatus.DONE and article.published_at is not None
 
+    article.publicly_visible = True
     _invalidate_public_cache(article)
     try:
         from services.audit import log_admin_action

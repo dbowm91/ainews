@@ -140,7 +140,7 @@ def run_health_checks(
     if include_celery:
         name, status = check_celery()
         checks[name] = status
-        if status == "error":
+        if status != "ok":
             if overall != "unhealthy":
                 overall = "degraded"
 

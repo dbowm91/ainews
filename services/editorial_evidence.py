@@ -667,7 +667,12 @@ def audit_final_claims(article, provider, model: str, *, max_tokens: int = 2400)
         "body": data.get("body", ""),
         "what_to_watch": data.get("what_to_watch", ""),
     }
-    fields.update({f"key_points[{index}]": text for index, text in enumerate(data.get("key_points", []))})
+    key_points = data.get("key_points", [])
+    if isinstance(key_points, list):
+        fields.update({
+            f"key_points[{index}]": text
+            for index, text in enumerate(key_points)
+        })
     unique_statements: dict[str, str] = {}
     for value in fields.values():
         for statement in re.split(r"(?<=[.!?])\s+|\n+", str(value or "")):

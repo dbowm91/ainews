@@ -1,6 +1,5 @@
 """Short URL, article detail, and share tracking routes."""
 
-import logging
 import re
 
 from flask import Response, abort, make_response, redirect, render_template, request
@@ -19,9 +18,8 @@ from routes.public import (
     public_bp,
 )
 from services.article import parse_article_json, track_metric
+from services.article_provenance import reading_time_minutes
 from services.publication import published_article_query
-
-logger = logging.getLogger(__name__)
 
 _SHORT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,20}$")
 
@@ -62,18 +60,7 @@ def article_detail(public_id: str) -> Response:
     related = parse_articles(find_related_articles_cached(article, limit=5))
     share_configs = _get_share_configs()
 
-    word_count = 0
-    if article.final_article:
-        try:
-            import json
-            fa_data = json.loads(article.final_article)
-            text_fields = [fa_data.get("body", ""), fa_data.get("tldr", ""), fa_data.get("why_it_matters", ""), fa_data.get("what_to_watch", "")]
-            text_content = " ".join(str(f) for f in text_fields if f)
-            word_count = len(text_content.split())
-        except Exception as e:  # noqa: BLE001
-            logger.debug("Failed to parse final_article for reading time: %s", e)
-            word_count = 0
-    reading_time = max(1, word_count // 200)
+    reading_time = reading_time_minutes(article)
 
     ctx = {
         "article": article,

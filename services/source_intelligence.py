@@ -125,7 +125,7 @@ def get_source_performance(
             ]
             latencies_sorted = sorted(latencies)
             n = len(latencies_sorted)
-            p50_idx = max(0, (n // 2) - 1)
+            p50_idx = max(0, math.ceil(n * 0.5) - 1)
             p95_idx = max(0, math.ceil(n * 0.95) - 1)
             if n > 0:
                 p50_latency = round(latencies_sorted[p50_idx], 1)

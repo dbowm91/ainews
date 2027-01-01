@@ -8,7 +8,7 @@ class TestLLMQualityAssessor:
         from services.quality import LLMQualityAssessor
 
         provider = MagicMock()
-        provider.complete.return_value = MagicMock(
+        provider.chat.return_value = MagicMock(
             text='{"groundedness": 0.8, "coherence": 0.7, "completeness": 0.6, "safety": 1.0}',
         )
         role = (provider, "model-x", 2048, "provider-x")
@@ -16,4 +16,8 @@ class TestLLMQualityAssessor:
             score = LLMQualityAssessor().assess("Some article content")
 
         assert score.groundedness == 0.8
-        assert provider.complete.call_args.kwargs["max_tokens"] == 2048
+        kwargs = provider.chat.call_args.kwargs
+        assert kwargs["max_tokens"] == 2048
+        assert kwargs["messages"][0]["role"] == "user"
+        assert "Some article content" in kwargs["messages"][0]["content"]
+        assert "quality assessment" in kwargs["system"].lower()

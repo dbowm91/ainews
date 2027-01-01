@@ -14,6 +14,7 @@ value does not belong in a column.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 #: Words per minute for a technical article read on screen.
@@ -30,8 +31,20 @@ def article_body_text(article: Any) -> str:
     """Return the longest body text available on an article."""
     for attribute in ("final_article", "draft_article", "summary"):
         value = getattr(article, attribute, None)
-        if value:
-            return str(value)
+        if not value:
+            continue
+        text = str(value)
+        if attribute != "summary":
+            try:
+                parsed = json.loads(text)
+            except (TypeError, ValueError):
+                return text
+            if isinstance(parsed, dict):
+                body = parsed.get("body")
+                if isinstance(body, str) and body.strip():
+                    return body
+                continue
+        return text
     return ""
 
 

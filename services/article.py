@@ -346,10 +346,6 @@ def find_duplicate_titles(
     days = _get_duplicate_detection_days()
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
 
-    candidate_count = len(candidate_words)
-    min_words = max(1, int(candidate_count * 0.7))
-    max_words = int(candidate_count * 1.3) + 1
-
     matched_ids = []
     rows = (
         db.session.execute(
@@ -358,10 +354,6 @@ def find_duplicate_titles(
                 Article.source_id != source_id,
                 Article.created_at >= cutoff,
                 Article.original_title.isnot(None),
-                db.func.length(db.func.replace(Article.original_title, " ", "")) + 1
-                >= min_words,
-                db.func.length(db.func.replace(Article.original_title, " ", "")) + 1
-                <= max_words,
             )
             .order_by(Article.created_at.desc())
             .limit(DUPLICATE_DETECTION_LIMIT)

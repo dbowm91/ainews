@@ -97,6 +97,9 @@ def subscribe() -> str | Response | WerkzeugResponse:
         existing.confirmed_at = None
         existing.subscribed_at = datetime.now(timezone.utc)
         existing.preferences = preferences
+        existing.bounce_count = 0
+        existing.last_bounce_at = None
+        existing.last_active_at = None
     elif existing and existing.active and existing.confirmed_at is None:
         existing.verification_token = verify_token
         existing.subscribed_at = datetime.now(timezone.utc)

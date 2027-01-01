@@ -65,9 +65,9 @@ class LLMQualityAssessor(QualityAssessor):
             provider, model, max_tokens, provider_id = get_provider_for_role("editor")
             sources_text = self._format_sources(sources or [])
             prompt = self._build_assessment_prompt(content, sources_text, context)
-            response = provider.complete(  # type: ignore[attr-defined]
-                prompt=prompt,
-                system_prompt="You are a quality assessment expert. Evaluate content objectively.",
+            response = provider.chat(
+                messages=[{"role": "user", "content": prompt}],
+                system="You are a quality assessment expert. Evaluate content objectively.",
                 model=model or self.model or "gpt-4o-mini",
                 max_tokens=max_tokens,
             )

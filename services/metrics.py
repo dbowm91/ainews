@@ -1,6 +1,7 @@
 """Redis-backed counters, gauges, and histograms with in-memory fallback."""
 
 import logging
+import math
 import threading
 import time
 from collections import defaultdict, deque
@@ -157,14 +158,20 @@ class MetricsCollector:
     @staticmethod
     def _summarize_histogram(values: list[float]) -> dict[str, float]:
         sorted_vals = sorted(values)
+        n = len(sorted_vals)
+
+        def _percentile(q: float) -> float:
+            index = max(0, math.ceil(n * q) - 1)
+            return sorted_vals[index]
+
         return {
-            "count": len(values),
+            "count": n,
             "min": sorted_vals[0],
             "max": sorted_vals[-1],
-            "avg": round(sum(values) / len(values), 3),
-            "p50": sorted_vals[len(sorted_vals) // 2],
-            "p95": sorted_vals[int(len(sorted_vals) * 0.95)],
-            "p99": sorted_vals[int(len(sorted_vals) * 0.99)],
+            "avg": round(sum(values) / n, 3),
+            "p50": _percentile(0.5),
+            "p95": _percentile(0.95),
+            "p99": _percentile(0.99),
         }
 
     def get_metrics(self) -> dict[str, Any]:

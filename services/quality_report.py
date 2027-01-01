@@ -232,9 +232,11 @@ def _extract_text_fields(parsed_article: dict) -> str:
         val = parsed_article.get(key, "")
         if isinstance(val, str):
             fields.append(val)
-    for kp in parsed_article.get("key_points", []):
-        if isinstance(kp, str):
-            fields.append(kp)
+    key_points = parsed_article.get("key_points", [])
+    if isinstance(key_points, list):
+        for kp in key_points:
+            if isinstance(kp, str):
+                fields.append(kp)
     return " ".join(fields)
 
 

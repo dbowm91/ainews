@@ -9,6 +9,7 @@ from sqlalchemy.orm import joinedload
 from pydantic import ValidationError
 
 from constants import (
+    STAGE_STATUS_MAP,
     VALID_PIPELINE_STATUSES,
     VALID_TRANSITIONS,
     PipelineStatus,
@@ -569,10 +570,10 @@ def trigger_article_pipeline(article_id: int) -> tuple[Response, int] | Response
             status=400,
         )
 
-    target_stage = stage or article.pipeline_status
+    target_stage = stage or STAGE_STATUS_MAP.get(article.pipeline_status)
     if target_stage not in stage_to_task:
         return api_response(
-            error=f"Cannot trigger pipeline for article in status: {target_stage}",
+            error=f"Cannot trigger pipeline for article in status: {article.pipeline_status}",
             status=400,
         )
 
@@ -647,22 +648,38 @@ def update_article(article_id: int) -> tuple[Response, int] | Response:
     if not data:
         return api_response(error="Invalid JSON body", status=400)
 
+    errors: list[str] = []
+    if "title" in data and not isinstance(data["title"], str):
+        errors.append("title must be a string")
+    if "impact_score" in data:
+        score = data["impact_score"]
+        if isinstance(score, bool) or not isinstance(score, int):
+            errors.append("impact_score must be an integer")
+    if "pipeline_status" in data:
+        status_value = data["pipeline_status"]
+        if not isinstance(status_value, str) or status_value not in VALID_PIPELINE_STATUSES:
+            errors.append(
+                "pipeline_status must be one of: "
+                + ", ".join(sorted(VALID_PIPELINE_STATUSES))
+            )
+    if errors:
+        return api_response(error="; ".join(errors), status=400)
+
     if "title" in data:
         article.original_title = data["title"]
     if "impact_score" in data:
         article.impact_score = data["impact_score"]
     if "pipeline_status" in data:
-        new_status = data["pipeline_status"]
-        if new_status in VALID_PIPELINE_STATUSES:
-            article.pipeline_status = new_status
-            from services.publication import apply_publication_state
-            apply_publication_state(article)
+        article.pipeline_status = data["pipeline_status"]
+        from services.publication import apply_publication_state
+        apply_publication_state(article)
 
     try:
         db.session.commit()
-    except SQLAlchemyError as e:
+    except SQLAlchemyError:
         db.session.rollback()
-        return api_response(error=str(e), status=500)
+        logger.exception("Failed to update article %s", article_id)
+        return api_response(error="Failed to update article", status=500)
 
     invalidate_publication_cache()
     from services.tts.jobs import ensure_after_publication

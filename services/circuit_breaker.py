@@ -146,6 +146,17 @@ class CircuitBreaker:
                 )
                 self._on_state_change(prev_state, self._state)
 
+    def is_available(self) -> bool:
+        """Report whether a call would be permitted without consuming a probe."""
+        with self._lock:
+            self._check_state_transition()
+
+            if self._state == State.OPEN:
+                return False
+            if self._state == State.CLOSED:
+                return True
+            return self._half_open_calls < self.half_open_max_calls
+
     def can_execute(self) -> bool:
         """Check whether a call is permitted under the current circuit state."""
         with self._lock:
@@ -278,6 +289,43 @@ class RedisCircuitBreaker(CircuitBreaker):
         except RedisError:
             logger.debug("Redis unavailable, falling back to in-memory", exc_info=True)
             super().record_failure()
+
+    def is_available(self) -> bool:
+        """Report whether a call would be permitted without consuming a probe."""
+        r = self._get_redis()
+        if r is None:
+            return super().is_available()
+        try:
+            now = time.monotonic()
+            key = self._key
+
+            state = r.hget(key, "state")
+            if state is None:
+                return super().is_available()
+
+            if state == "open":
+                opened_at_val = cast("str | None", r.hget(key, "opened_at"))
+                if opened_at_val is None:
+                    opened_at_val = "-1"
+                opened_at = float(opened_at_val)
+
+                if now - opened_at >= self.recovery_timeout:
+                    r.hset(key, "state", "half_open")
+                    r.hset(key, "half_open_calls", "0")
+                    state = "half_open"
+                else:
+                    return False
+
+            if state == "half_open":
+                calls_val = cast("str | None", r.hget(key, "half_open_calls"))
+                if calls_val is None:
+                    calls_val = "0"
+                return int(calls_val) < self.half_open_max_calls
+
+            return super().is_available()
+        except RedisError:
+            logger.debug("Redis unavailable, falling back to in-memory", exc_info=True)
+            return super().is_available()
 
     def can_execute(self) -> bool:
         """Check whether a call is permitted."""

@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import json
 import re
+import threading
+import weakref
 from datetime import datetime, timezone
 from typing import Any, cast
 
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 from flask import current_app
 
 from extensions import db
@@ -69,6 +71,55 @@ def invalidate_publication_cache() -> None:
     except Exception:  # cache invalidation must not break publication
         import logging
         logging.getLogger(__name__).exception("Failed to invalidate public publication cache")
+
+
+_PENDING_INVALIDATIONS: weakref.WeakSet[Any] = weakref.WeakSet()
+_HOOKED_SESSIONS: weakref.WeakSet[Any] = weakref.WeakSet()
+_INVALIDATION_LOCK = threading.Lock()
+
+
+def _after_session_commit(session: Any) -> None:
+    with _INVALIDATION_LOCK:
+        pending = session in _PENDING_INVALIDATIONS
+        _PENDING_INVALIDATIONS.discard(session)
+    if pending:
+        invalidate_publication_cache()
+
+
+def _after_session_rollback(session: Any) -> None:
+    with _INVALIDATION_LOCK:
+        _PENDING_INVALIDATIONS.discard(session)
+
+
+def invalidate_publication_cache_after_commit() -> None:
+    """Evict cached public pages once the current transaction commits.
+
+    Visibility changes are only readable after commit; evicting beforehand
+    lets a concurrent request cache the old page for the full TTL.
+    """
+    try:
+        from extensions import db
+
+        session = db.session()
+    except Exception:  # noqa: BLE001 - no application context or session available
+        invalidate_publication_cache()
+        return
+    if session is None:
+        invalidate_publication_cache()
+        return
+    with _INVALIDATION_LOCK:
+        _PENDING_INVALIDATIONS.add(session)
+        if session in _HOOKED_SESSIONS:
+            return
+        _HOOKED_SESSIONS.add(session)
+    try:
+        event.listen(session, "after_commit", _after_session_commit)
+        event.listen(session, "after_rollback", _after_session_rollback)
+    except Exception:  # noqa: BLE001 - fall back to immediate eviction
+        with _INVALIDATION_LOCK:
+            _PENDING_INVALIDATIONS.discard(session)
+            _HOOKED_SESSIONS.discard(session)
+        invalidate_publication_cache()
 
 
 def _canonical_article_url(public_id: str) -> str:

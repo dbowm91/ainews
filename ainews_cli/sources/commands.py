@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from typing import Any, Optional
 
 import typer
@@ -268,7 +269,10 @@ def register_commands(  # noqa: C901
             changed = True
 
         if not changed:
-            out.info("No changes specified.")
+            if ctx.json_output:
+                out.json_data({"success": True, "source_id": source_id, "changed": False})
+            else:
+                out.info("No changes specified.")
             return
 
         sources[idx] = src
@@ -294,7 +298,15 @@ def register_commands(  # noqa: C901
 
         src = sources[idx]
         if src.get("enabled", True):
-            out.info(f"Source '{source_id}' is already enabled.")
+            if ctx.json_output:
+                out.json_data({
+                    "success": True,
+                    "source_id": source_id,
+                    "enabled": True,
+                    "changed": False,
+                })
+            else:
+                out.info(f"Source '{source_id}' is already enabled.")
             return
 
         src["enabled"] = True
@@ -321,7 +333,15 @@ def register_commands(  # noqa: C901
 
         src = sources[idx]
         if not src.get("enabled", True):
-            out.info(f"Source '{source_id}' is already disabled.")
+            if ctx.json_output:
+                out.json_data({
+                    "success": True,
+                    "source_id": source_id,
+                    "enabled": False,
+                    "changed": False,
+                })
+            else:
+                out.info(f"Source '{source_id}' is already disabled.")
             return
 
         src["enabled"] = False
@@ -381,7 +401,10 @@ def register_commands(  # noqa: C901
             targets = [(s.get("id", "?"), s) for s in sources]
 
         if not targets:
-            out.info("No sources to test.")
+            if json_mode:
+                out.json_data({"results": []})
+            else:
+                out.info("No sources to test.")
             return
 
         results = []
@@ -426,7 +449,7 @@ def register_commands(  # noqa: C901
                     out.error(f"  {r['id']}: {r['outcome']}{latency} — {r['message']}")
 
     @main_app.command("sources-import-opml")
-    def sources_import_opml(
+    def sources_import_opml(  # noqa: C901 - JSON and text reporting share one import flow
         file_path: str = typer.Argument(help="Path to OPML file"),
         conflict: str = typer.Option("skip", "--conflict", help="Conflict strategy: skip, merge, replace, rename"),
         dry_run: bool = typer.Option(
@@ -440,7 +463,17 @@ def register_commands(  # noqa: C901
 
         opml_path = Path(file_path)
         if not opml_path.exists():
-            out.error(f"File not found: {file_path}", exit_codes.NOT_FOUND)
+            if ctx.json_output:
+                out.json_data({
+                    "success": False,
+                    "dry_run": dry_run,
+                    "imported": [],
+                    "skipped": [],
+                    "conflicts": [],
+                    "errors": [f"File not found: {file_path}"],
+                })
+                sys.exit(exit_codes.IO_ERROR)
+            out.error(f"File not found: {file_path}", exit_codes.IO_ERROR)
 
         config = ctx.ensure_loaded()
         sources = _load_sources_list(config)
@@ -454,19 +487,48 @@ def register_commands(  # noqa: C901
                 existing_sources=sources,
             )
         except Exception as e:  # noqa: BLE001
-            out.error(f"Import failed: {e}", exit_codes.GENERAL_ERROR)
+            if ctx.json_output:
+                out.json_data({
+                    "success": False,
+                    "dry_run": dry_run,
+                    "imported": [],
+                    "skipped": [],
+                    "conflicts": [],
+                    "errors": [f"Import failed: {e}"],
+                })
+                sys.exit(exit_codes.IO_ERROR)
+            out.error(f"Import failed: {e}", exit_codes.IO_ERROR)
 
         if not dry_run and result.success and result.imported:
             for item in result.imported:
                 source_id = item["id"]
-                sources.append({
-                    "id": source_id,
-                    "name": item.get("name") or source_id,
-                    "type": item.get("type") or "rss",
-                    "enabled": True,
-                    "schedule_minutes": 30,
-                    "config": {"feed_url": item["url"]},
-                })
+                action = item.get("action")
+                existing_idx = _find_source(sources, source_id)
+                if action in ("replace", "merge") and existing_idx is not None:
+                    existing = sources[existing_idx]
+                    if action == "replace":
+                        existing["name"] = item.get("name") or existing.get("name") or source_id
+                        existing["type"] = item.get("type") or "rss"
+                        existing["config"] = {"feed_url": item["url"]}
+                    else:
+                        if item.get("name"):
+                            existing["name"] = item["name"]
+                        source_config = existing.setdefault("config", {})
+                        if not isinstance(source_config, dict):
+                            source_config = {}
+                            existing["config"] = source_config
+                        source_config["feed_url"] = item["url"]
+                        existing["type"] = existing.get("type") or item.get("type") or "rss"
+                    sources[existing_idx] = existing
+                else:
+                    sources.append({
+                        "id": source_id,
+                        "name": item.get("name") or source_id,
+                        "type": item.get("type") or "rss",
+                        "enabled": True,
+                        "schedule_minutes": 30,
+                        "config": {"feed_url": item["url"]},
+                    })
             _commit_sources(config, sources)
 
         if ctx.json_output:
@@ -478,6 +540,8 @@ def register_commands(  # noqa: C901
                 "conflicts": result.conflicts,
                 "errors": result.errors,
             })
+            if not result.success:
+                sys.exit(exit_codes.IO_ERROR)
         else:
             if result.dry_run:
                 out.info("Dry run — no changes applied.")
@@ -489,13 +553,20 @@ def register_commands(  # noqa: C901
                 out.info(f"Skipped (duplicate): {len(result.skipped)} source(s)")
             if result.conflicts:
                 out.info(f"Conflicts: {len(result.conflicts)} source(s)")
+                for c in result.conflicts:
+                    out.info(f"  - {c['id']}: {c['strategy']}")
             if result.errors:
                 out.warning(f"Errors: {len(result.errors)}")
                 for e in result.errors:
                     out.warning(f"  {e}")
-            if not dry_run and result.success:
+            if not result.success:
+                out.error(
+                    f"Import failed with {len(result.errors)} error(s)",
+                    exit_codes.IO_ERROR,
+                )
+            if not dry_run:
                 out.success(f"Imported {len(result.imported)} source(s).")
-            elif dry_run:
+            else:
                 out.info("\nRun with --no-dry-run to apply.")
 
     @main_app.command("sources-export-opml")
@@ -510,28 +581,43 @@ def register_commands(  # noqa: C901
         """Export sources to an OPML file."""
         from pathlib import Path
 
+        from ainews_cli.sources.opml import export_opml, select_exportable_sources
+
         config = ctx.ensure_loaded()
         sources = _load_sources_list(config)
 
-        if not enabled_only:
-            to_export = sources
-        else:
-            to_export = [s for s in sources if s.get("enabled", True)]
-
+        count = len(select_exportable_sources(sources, include_disabled=not enabled_only))
         try:
-            from ainews_cli.sources.opml import export_opml
-            opml_content = export_opml(to_export, include_disabled=not enabled_only)
+            opml_content = export_opml(sources, include_disabled=not enabled_only)
         except Exception as e:  # noqa: BLE001
             out.error(f"Export failed: {e}", exit_codes.GENERAL_ERROR)
 
         if file_path:
             out_path = Path(file_path)
-            out_path.parent.mkdir(parents=True, exist_ok=True)
-            out_path.write_bytes(opml_content.encode("utf-8"))
+            try:
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                out_path.write_bytes(opml_content.encode("utf-8"))
+            except OSError as e:
+                if ctx.json_output:
+                    out.json_data({
+                        "success": False,
+                        "file": file_path,
+                        "count": count,
+                        "error": str(e),
+                    })
+                    sys.exit(exit_codes.IO_ERROR)
+                out.error(f"Failed to write {file_path}: {e}", exit_codes.IO_ERROR)
             if ctx.json_output:
-                out.json_data({"success": True, "file": file_path, "count": len(to_export)})
+                out.json_data({"success": True, "file": file_path, "count": count})
             else:
-                out.success(f"Exported {len(to_export)} source(s) to {file_path}")
+                out.success(f"Exported {count} source(s) to {file_path}")
+        elif ctx.json_output:
+            out.json_data({
+                "success": True,
+                "file": None,
+                "count": count,
+                "opml": opml_content,
+            })
         else:
             print(opml_content)
 

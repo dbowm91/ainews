@@ -202,8 +202,13 @@ def _prompt_confirmation(plan: dict[str, list[str]], out: OutputFormatter) -> bo
     return typer.confirm("\nContinue with removal?")
 
 
-def _create_final_backup(paths: Any, out: OutputFormatter, yes: bool) -> str | None:
-    """Create and verify a final backup before purge; return its ID or None on skip/failure."""
+def _create_final_backup(paths: Any, out: OutputFormatter, yes: bool) -> dict[str, str] | None:
+    """Create and verify a final backup before purge.
+
+    The backup is written beside the data directory because purge removes the
+    configured backup directory; returning the ID and path lets the operator
+    find the preserved archive afterwards.
+    """
     if not yes:
         out.warning(
             "Purge will permanently delete all config, data, and backups."
@@ -213,18 +218,32 @@ def _create_final_backup(paths: Any, out: OutputFormatter, yes: bool) -> str | N
             return None
 
     try:
+        from dataclasses import replace
+
         from ainews_config.backup import create_backup, verify_backup
+        from ainews_config.paths import PathProvenance, ResolvedPath
+
+        backup_dir = paths.data_dir.path.parent / f"{paths.data_dir.path.name}-pre-purge-backups"
+        backup_paths = replace(
+            paths,
+            backup_dir=ResolvedPath(
+                path=backup_dir,
+                provenance=PathProvenance.EXPLICIT,
+                exists=backup_dir.exists(),
+                is_writable=True,
+            ),
+        )
 
         out.info("Creating final backup...")
-        manifest = create_backup(paths, tag="pre-purge")
-        verify_result = verify_backup(paths, manifest.backup_id)
+        manifest = create_backup(backup_paths, tag="pre-purge")
+        verify_result = verify_backup(backup_paths, manifest.backup_id)
 
         if not verify_result.valid:
             out.warning(f"Backup verification failed: {verify_result.message}")
             out.warning("Proceeding without verified backup.")
             return None
 
-        return manifest.backup_id
+        return {"id": manifest.backup_id, "path": str(backup_dir / manifest.backup_id)}
     except Exception as e:  # noqa: BLE001
         out.warning(f"Could not create backup: {e}")
         out.warning("Proceeding without backup.")
@@ -301,10 +320,11 @@ def register_commands(  # noqa: C901
                 exit_codes.VALIDATION_ERROR,
             )
 
+        final_backup: dict[str, str] | None = None
         if purge and not dry_run:
-            backup_id = _create_final_backup(config.paths, out, yes)
-            if backup_id:
-                out.info(f"Final backup created: {backup_id}")
+            final_backup = _create_final_backup(config.paths, out, yes)
+            if final_backup and not json_mode:
+                out.info(f"Final backup created: {final_backup['id']} ({final_backup['path']})")
 
         plan = _build_removal_plan(config.paths, remove_app_only, purge)
 
@@ -318,6 +338,8 @@ def register_commands(  # noqa: C901
                 "plan": {k: v for k, v in plan.items() if v},
                 "total_items": sum(len(v) for v in plan.values()),
             }
+            if final_backup is not None:
+                plan_summary["final_backup"] = final_backup
             if dry_run:
                 out.json_data(plan_summary)
                 return
@@ -334,6 +356,8 @@ def register_commands(  # noqa: C901
             plan_summary["removed_count"] = len(results["removed"])
             plan_summary["failed_count"] = len(results["failed"])
             out.json_data(plan_summary)
+            if results["failed"]:
+                sys.exit(exit_codes.GENERAL_ERROR)
             return
 
         if dry_run:

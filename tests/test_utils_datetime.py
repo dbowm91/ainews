@@ -146,10 +146,16 @@ class TestFormatDate:
         result = format_date(now)
         assert result == "4 days ago"
 
-    def test_same_year(self):
-        now = datetime.now(timezone.utc)
-        dt = now.replace(month=max(1, now.month - 3), day=1)
-        dt = dt - timedelta(days=10)
+    def test_same_year(self, monkeypatch):
+        import utils.datetime as datetime_module
+
+        fixed_now = datetime(2026, 6, 15, 12, 0, 0, tzinfo=timezone.utc)
+        monkeypatch.setattr(
+            datetime_module,
+            "datetime",
+            type("_FixedDateTime", (), {"now": staticmethod(lambda tz=None: fixed_now)}),
+        )
+        dt = fixed_now - timedelta(days=10)
         result = format_date(dt)
         assert result == dt.replace(tzinfo=None).strftime("%b %d")
 

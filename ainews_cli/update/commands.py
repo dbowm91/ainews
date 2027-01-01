@@ -290,8 +290,22 @@ def register_commands(  # noqa: C901
             out.info(f"  Artifact: {check_result.artifact_name or 'N/A'}")
             out.info(f"  Backup required: {'yes' if update_plan_result.backup_required else 'no'}")
             out.info(f"  Estimated downtime: {update_plan_result.estimated_downtime}")
-            if not typer.confirm("Continue?"):
-                out.info("Update cancelled.")
+            if json_mode:
+                sys.stderr.write("Continue? [y/N]: ")
+                sys.stderr.flush()
+                confirmed = sys.stdin.readline().strip().lower() in ("y", "yes")
+            else:
+                confirmed = typer.confirm("Continue?")
+            if not confirmed:
+                if json_mode:
+                    out.json_data({
+                        "status": "cancelled",
+                        "update_available": check_result.update_available,
+                        "current_version": check_result.current_version,
+                        "latest_version": check_result.latest_version,
+                    })
+                else:
+                    out.info("Update cancelled.")
                 return
 
         def _emit_progress(phase: str, message: str) -> None:
@@ -377,10 +391,24 @@ def register_commands(  # noqa: C901
 
         incomplete = detect_incomplete_operation(config.paths)
         if incomplete is None:
-            from ainews_cli.update.models import load_update_state
+            from ainews_cli.update.models import UpdatePhase, load_update_state
 
             saved = load_update_state(config.paths.state_dir.path)
-            if saved is not None and saved.phase.value in ("complete", "rolled_back"):
+            if saved is not None and saved.phase == UpdatePhase.FAILED:
+                if saved.previous_app_path or saved.backup_id:
+                    # Failed applies keep recovery material for manual rollback.
+                    incomplete = saved
+                else:
+                    if json_mode:
+                        out.json_data({
+                            "status": "nothing_to_rollback",
+                            "last_phase": saved.phase.value,
+                            "error": saved.error_message,
+                        })
+                    else:
+                        out.info("Failed update has no rollback material.")
+                    return
+            elif saved is not None and saved.phase.value in ("complete", "rolled_back"):
                 if json_mode:
                     out.json_data({
                         "status": "nothing_to_rollback",
@@ -393,19 +421,34 @@ def register_commands(  # noqa: C901
                     out.info(f"  Last operation: {saved.phase.value}")
                     out.info(f"  Version: {saved.source_version} -> {saved.target_version}")
                 return
-
-            if json_mode:
-                out.json_data({"status": "nothing_to_rollback"})
             else:
-                out.info("No update operation to rollback.")
-            return
+                if json_mode:
+                    out.json_data({"status": "nothing_to_rollback"})
+                else:
+                    out.info("No update operation to rollback.")
+                return
 
         if not yes:
             out.warning(
                 f"Rollback from {incomplete.target_version} to {incomplete.source_version}"
             )
-            if not typer.confirm("Continue?"):
-                out.info("Rollback cancelled.")
+            if json_mode:
+                sys.stderr.write("Continue? [y/N]: ")
+                sys.stderr.flush()
+                confirmed = sys.stdin.readline().strip().lower() in ("y", "yes")
+            else:
+                confirmed = typer.confirm("Continue?")
+            if not confirmed:
+                if json_mode:
+                    out.json_data({
+                        "status": "cancelled",
+                        "success": False,
+                        "operation_id": incomplete.operation_id,
+                        "source_version": incomplete.source_version,
+                        "target_version": incomplete.target_version,
+                    })
+                else:
+                    out.info("Rollback cancelled.")
                 return
 
         success = rollback_update(config.paths, incomplete)

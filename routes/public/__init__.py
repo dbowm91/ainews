@@ -46,6 +46,37 @@ def _render_feed_or_page(ctx: dict, full_template: str) -> str:
     return render_template(full_template, **ctx)
 
 
+# Session-bound CSRF tokens cannot be cached verbatim: a visitor served
+# another session's document would submit a token the server rejects.
+CSRF_TOKEN_PLACEHOLDER = "__AINEWS_CSRF_TOKEN__"
+
+
+def _stamp_csrf_placeholder(html: str) -> str:
+    """Swap the request's CSRF token for a cache-safe placeholder."""
+    from flask_wtf.csrf import generate_csrf
+
+    try:
+        token = generate_csrf()
+    except Exception:  # noqa: BLE001 - pages without a usable secret stay cacheable
+        return html
+    if not token or token not in html:
+        return html
+    return html.replace(token, CSRF_TOKEN_PLACEHOLDER)
+
+
+def _resolve_cached_csrf(html: str) -> str:
+    """Bind a cached document's CSRF placeholder to the current session."""
+    if CSRF_TOKEN_PLACEHOLDER not in html:
+        return html
+    from flask_wtf.csrf import generate_csrf
+
+    try:
+        token = generate_csrf()
+    except Exception:  # noqa: BLE001 - degrade to the cached bytes
+        return html
+    return html.replace(CSRF_TOKEN_PLACEHOLDER, token)
+
+
 def _request_variant() -> str:
     """Return the HTML representation requested by the client.
 

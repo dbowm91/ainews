@@ -146,7 +146,10 @@ def _update_topic(
         if value is not None:
             tval[key] = value
     if tval == old_val:
-        out.info("No changes.")
+        if ctx.json_output:
+            out.json_data({"success": True, "topic_id": topic_id, "changed": False})
+        else:
+            out.info("No changes.")
         return
     topics_data[topic_id] = tval
     _commit_topics(config, topics_data)

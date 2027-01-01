@@ -16,26 +16,22 @@ OUTPUT_PATH = ROOT / "templates/partials/critical_css.html"
 
 
 def extract_tokens(css_text: str) -> dict[str, str]:
-    """Extract :root { ... } token blocks from CSS."""
-    tokens = {}
+    """Extract :root { ... } custom property blocks from CSS."""
+    css_text = re.sub(r"/\*.*?\*/", "", css_text, flags=re.DOTALL)
+    tokens: dict[str, str] = {}
     root_match = re.search(r":root\s*\{([^}]+)\}", css_text, re.DOTALL)
     light_match = re.search(
         r"\[data-theme=\"light\"\]\s*\{([^}]+)\}", css_text, re.DOTALL
     )
 
-    if root_match:
-        for line in root_match.group(1).split("\n"):
+    for match, prefix in ((root_match, ""), (light_match, "light:")):
+        if not match:
+            continue
+        for line in match.group(1).split("\n"):
             line = line.strip()
-            if ":" in line and not line.startswith("--"):
+            if line.startswith("--") and ":" in line:
                 key, _, value = line.partition(":")
-                tokens[key.strip()] = value.strip().rstrip(";")
-
-    if light_match:
-        for line in light_match.group(1).split("\n"):
-            line = line.strip()
-            if ":" in line and not line.startswith("--"):
-                key, _, value = line.partition(":")
-                tokens[f"light:{key.strip()}"] = value.strip().rstrip(";")
+                tokens[f"{prefix}{key.strip()}"] = value.strip().rstrip(";")
 
     return tokens
 

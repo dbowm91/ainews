@@ -29,6 +29,7 @@
     <h2 class="dash-card-title">dry run</h2>
     <p class="form-hint">Preview selection and rendering without publishing an edition or sending email.</p>
     <form hx-post="/admin/newsletters/dry-run" hx-target="#dry-run-result" hx-swap="innerHTML" hx-headers='{"X-CSRFToken": "{{ csrf_token() }}"}' class="dry-run-form" id="dry-run-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="form-row">
         <input type="email" name="test_email" placeholder="test@example.com" class="form-input" required>
         <button type="submit" class="btn btn-secondary">

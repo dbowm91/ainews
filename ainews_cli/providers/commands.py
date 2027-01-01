@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from typing import Any, Optional
 
 import typer
@@ -119,7 +120,7 @@ def _format_probe_result_table(results: list[dict[str, Any]], out: OutputFormatt
         if r["success"]:
             out.success(f"  {r['id']}: ok{latency}")
         else:
-            out.error(f"  {r['id']}: {r.get('error', 'unknown')}{latency}")
+            out.info(f"  {r['id']}: fail — {r.get('error', 'unknown')}{latency}")
             for hint in r.get("remediation") or []:
                 out.info(f"    Hint: {hint}")
 
@@ -403,7 +404,10 @@ def register_commands(  # noqa: C901
 
         targets = _resolve_targets(provider_id, providers_data, out)
         if not targets:
-            out.info("No providers to test.")
+            if json_mode:
+                out.json_data({"results": []})
+            else:
+                out.info("No providers to test.")
             return
 
         results = []
@@ -426,8 +430,14 @@ def register_commands(  # noqa: C901
             probe["model_discovery"] = model_result
             results.append(probe)
 
+        failed = any(
+            not r.get("success") or not (r.get("model_discovery") or {}).get("success", True)
+            for r in results
+        )
         if json_mode:
             out.json_data({"results": results})
+            if failed:
+                sys.exit(exit_codes.GENERAL_ERROR)
         else:
             _format_probe_result_table(results, out)
             for r in results:
@@ -435,6 +445,8 @@ def register_commands(  # noqa: C901
                 if md:
                     status = "ok" if md["success"] else "fail"
                     out.info(f"  {r['id']} models: {md['count']} ({status}, {md.get('provenance', 'n/a')})")
+            if failed:
+                sys.exit(exit_codes.GENERAL_ERROR)
 
     @main_app.command("providers-models")
     def providers_models(
@@ -491,9 +503,9 @@ def register_commands(  # noqa: C901
         old_default = config.providers.get("default_provider", "")
         config.providers["default_provider"] = provider_id
 
+        affected_roles: list[str] = []
         pipeline = config.pipeline.get("pipeline", {})
         if isinstance(pipeline, dict):
-            affected_roles = []
             for role in _ROLES:
                 role_config = pipeline.get(role, {})
                 if isinstance(role_config, dict):
@@ -506,8 +518,16 @@ def register_commands(  # noqa: C901
                 _commit_pipeline(config)
 
         _commit_providers(config)
-        out.success(f"Default provider changed: {old_default or '(none)'} -> {provider_id}")
-        out.info("Run 'ainews start' to apply changes.")
+        if ctx.json_output:
+            out.json_data({
+                "success": True,
+                "provider_id": provider_id,
+                "previous_default": old_default,
+                "updated_roles": affected_roles,
+            })
+        else:
+            out.success(f"Default provider changed: {old_default or '(none)'} -> {provider_id}")
+            out.info("Run 'ainews start' to apply changes.")
 
     @main_app.command("providers-assign")
     def providers_assign(
@@ -542,12 +562,21 @@ def register_commands(  # noqa: C901
 
         _commit_pipeline(config)
         roles_str = ", ".join(target_roles)
-        out.success(f"Assigned {provider_id}/{model} to: {roles_str}")
-        if changed_roles:
-            out.warning(
-                f"Pipeline role(s) changed: {', '.join(changed_roles)}. "
-                "Run 'ainews restart' to apply changes."
-            )
+        if ctx.json_output:
+            out.json_data({
+                "success": True,
+                "provider_id": provider_id,
+                "model": model,
+                "roles": target_roles,
+                "changed_roles": changed_roles,
+            })
+        else:
+            out.success(f"Assigned {provider_id}/{model} to: {roles_str}")
+            if changed_roles:
+                out.warning(
+                    f"Pipeline role(s) changed: {', '.join(changed_roles)}. "
+                    "Run 'ainews restart' to apply changes."
+                )
 
     @main_app.command("providers-remove")
     def providers_remove(
@@ -597,7 +626,14 @@ def register_commands(  # noqa: C901
         msg = f"Provider '{provider_id}' removed."
         if reassign_to:
             msg += f" Roles reassigned to '{reassign_to}'."
-        out.success(msg)
+        if ctx.json_output:
+            out.json_data({
+                "success": True,
+                "provider_id": provider_id,
+                "reassigned_to": reassign_to,
+            })
+        else:
+            out.success(msg)
 
 
 def _stage_provider(

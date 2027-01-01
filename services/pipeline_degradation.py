@@ -103,13 +103,17 @@ def _apply_degrade_config(article, config: dict, run_id, stage="unknown"):
     article.retry_count = 0
     article.last_error = None
 
-    from services.publication import apply_publication_state
+    from services.publication import (
+        apply_publication_state,
+        invalidate_publication_cache_after_commit,
+    )
     apply_publication_state(article)
 
     if article.degradation_count >= 2:
         from services.auto_review import route_to_review
 
         route_to_review(article)
+        invalidate_publication_cache_after_commit()
         try:
             db.session.commit()
         except SQLAlchemyError:
@@ -122,6 +126,7 @@ def _apply_degrade_config(article, config: dict, run_id, stage="unknown"):
         )
         return
 
+    invalidate_publication_cache_after_commit()
     try:
         db.session.commit()
     except SQLAlchemyError:
@@ -160,8 +165,10 @@ def _degrade_edit_stage(article, run_id):
 
     if article.degradation_count >= 2 or _should_route_to_review(article):
         from services.auto_review import route_to_review
+        from services.publication import invalidate_publication_cache_after_commit
 
         route_to_review(article)
+        invalidate_publication_cache_after_commit()
         try:
             db.session.commit()
         except SQLAlchemyError:
@@ -181,6 +188,9 @@ def _degrade_edit_stage(article, run_id):
 
     article.pipeline_status = PipelineStatus.DONE
     article.publicly_visible = False
+    from services.publication import invalidate_publication_cache_after_commit
+
+    invalidate_publication_cache_after_commit()
     try:
         db.session.commit()
     except SQLAlchemyError:
@@ -254,6 +264,8 @@ def post_finalize_article(article, run_id=None, published_at=None):
 
     from services.editorial_eligibility import require_eligible
 
+    from services.publication import invalidate_publication_cache
+
     verdict = require_eligible(article)
     if not verdict.eligible:
         logger.warning(
@@ -288,6 +300,7 @@ def post_finalize_article(article, run_id=None, published_at=None):
     except SQLAlchemyError:
         db.session.rollback()
         raise
+    invalidate_publication_cache()
 
     # Durable narration is a post-publication side effect; never let its
     # unavailable storage/database path reverse a successful publication.
@@ -393,8 +406,10 @@ def _finalize(article_id: int):
 
             if _should_route_to_review(article):
                 from services.auto_review import route_to_review
+                from services.publication import invalidate_publication_cache_after_commit
 
                 route_to_review(article)
+                invalidate_publication_cache_after_commit()
                 db.session.commit()
                 logger.info("Article %s queued for review (finalize)", article_id)
                 return
@@ -408,6 +423,9 @@ def _finalize(article_id: int):
                 changed_by="pipeline:finalizer",
             )
 
+            from services.publication import invalidate_publication_cache_after_commit
+
+            invalidate_publication_cache_after_commit()
             db.session.commit()
 
             post_finalize_article(article)

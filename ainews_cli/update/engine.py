@@ -590,33 +590,37 @@ def _download_artifact(
     tmp_dir = Path(tempfile.mkdtemp(prefix="ainews-update-"))
     artifact_path = tmp_dir / (plan.check.artifact_name or "update.tar.gz")
 
-    if not plan.check.artifact_url:
-        raise RuntimeError("No artifact URL available")
+    try:
+        if not plan.check.artifact_url:
+            raise RuntimeError("No artifact URL available")
 
-    github.download_file(plan.check.artifact_url, artifact_path, "update artifact")
+        github.download_file(plan.check.artifact_url, artifact_path, "update artifact")
 
-    import hashlib
-    sha256 = hashlib.sha256()
-    with open(artifact_path, "rb") as f:
-        while True:
-            chunk = f.read(65536)
-            if not chunk:
-                break
-            sha256.update(chunk)
-    actual_sha256 = sha256.hexdigest()
-    operation.artifact_sha256 = actual_sha256
+        import hashlib
+        sha256 = hashlib.sha256()
+        with open(artifact_path, "rb") as f:
+            while True:
+                chunk = f.read(65536)
+                if not chunk:
+                    break
+                sha256.update(chunk)
+        actual_sha256 = sha256.hexdigest()
+        operation.artifact_sha256 = actual_sha256
 
-    if actual_sha256.lower() != expected_sha256.lower():
-        raise RuntimeError(
-            f"Checksum mismatch: expected {expected_sha256}, got {actual_sha256}"
-        )
-    emit("checksum_verified", "SHA-256 checksum verified")
+        if actual_sha256.lower() != expected_sha256.lower():
+            raise RuntimeError(
+                f"Checksum mismatch: expected {expected_sha256}, got {actual_sha256}"
+            )
+        emit("checksum_verified", "SHA-256 checksum verified")
 
-    operation.phase = UpdatePhase.VERIFIED
-    save_update_state(paths.state_dir.path, operation)
-    emit("verified", "Artifact downloaded and verified")
+        operation.phase = UpdatePhase.VERIFIED
+        save_update_state(paths.state_dir.path, operation)
+        emit("verified", "Artifact downloaded and verified")
 
-    return artifact_path
+        return artifact_path
+    except Exception:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        raise
 
 
 def _create_pre_update_backup(

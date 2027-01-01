@@ -31,6 +31,7 @@
                     hx-target="closest tr"
                     hx-swap="outerHTML"
                     hx-headers='{"X-CSRFToken": "{{ csrf_token() }}"}'>
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" class="btn btn-primary btn-sm">approve</button>
               </form>
               <form method="POST" action="/admin/review/{{ article.id }}/reject" class="inline"
@@ -39,6 +40,7 @@
                     hx-target="closest tr"
                     hx-swap="outerHTML"
                     hx-headers='{"X-CSRFToken": "{{ csrf_token() }}"}'>
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" class="btn-delete">reject</button>
               </form>
             </td>

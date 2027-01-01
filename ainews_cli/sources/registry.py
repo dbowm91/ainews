@@ -47,3 +47,7 @@ def test_source_by_type(type_id: str, config: dict[str, Any]) -> SourceTestResul
         config=config.get("config", {}),
     )
     return adapter.test_source(definition)
+
+
+# Built-in adapters register themselves as a side effect of import.
+from ainews_cli.sources import adapters as _adapters  # noqa: E402, F401

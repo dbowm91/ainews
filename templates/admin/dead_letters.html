@@ -43,6 +43,7 @@
           hx-swap="none"
           hx-headers='{"X-CSRFToken": "{{ csrf_token() }}"}'
           id="reprocess-failed-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="reprocess">
       <input type="hidden" name="article_ids" id="reprocess-failed-ids" value="">
       <button type="submit" class="btn btn-sm btn-secondary" id="reprocess-all-failed-btn">
@@ -134,6 +135,7 @@
                       hx-target="closest tr"
                       hx-swap="outerHTML"
                       hx-headers='{"X-CSRFToken": "{{ csrf_token() }}"}'>
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <button type="submit" class="btn-delete">reprocess</button>
                 </form>
               </td>

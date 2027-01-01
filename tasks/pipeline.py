@@ -15,7 +15,7 @@ from constants import (
 )
 from extensions import db
 from models import Article
-from services.circuit_breaker import CircuitOpenError
+from services.circuit_breaker import CircuitOpenError, get_breaker
 from services.config_utils import get_config_with_default
 from services.llm import (
     get_provider_chain,
@@ -192,8 +192,9 @@ def _transition_article_status(article, new_status: str) -> None:
     else:
         from services.publication import apply_publication_state
         apply_publication_state(article)
-    from services.publication import invalidate_publication_cache
-    invalidate_publication_cache()
+    from services.publication import invalidate_publication_cache_after_commit
+
+    invalidate_publication_cache_after_commit()
 
 
 def _check_stage_limiter(rc, task_self, retry_countdown, retry_max):
@@ -208,44 +209,83 @@ def _check_stage_limiter(rc, task_self, retry_countdown, retry_max):
     return limiter
 
 
-def _get_provider_for_stage(stage: str):
-    """Get provider with chain fallback."""
+def _get_stage_providers(stage: str):
+    """Resolve the provider chain once for a stage attempt."""
     providers = list(get_provider_chain(stage))
     if not providers:
         raise CircuitOpenError(f"All providers failed for stage: {stage}")
-    return providers[0]
+    return providers
 
 
-def _try_stage_work(stage: str, work_fn, article):
+def _get_provider_for_stage(stage: str):
+    """Get the primary provider for a stage."""
+    return _get_stage_providers(stage)[0]
+
+
+def _try_stage_work(stage: str, work_fn, article, providers=None, rc=None):
     """Try work function with provider chain fallback.
 
     Iterates through all providers in the chain, trying each one
     until success or exhausts all providers.
     Returns tuple of (result, provider_id_used, model_used).
     """
-    providers = list(get_provider_chain(stage))
-    if not providers:
-        raise CircuitOpenError(f"All providers failed for stage: {stage}")
+    if providers is None:
+        providers = _get_stage_providers(stage)
 
     last_error = None
-    for provider, model, max_tokens, provider_id in providers:
+    for index, (provider, model, max_tokens, provider_id) in enumerate(providers):
+        fallback_limiter = None
+        if index > 0:
+            if rc is None:
+                from schemas.pipeline import get_role_config
+
+                rc = get_role_config(stage)
+            from services.limiter import get_limiter
+
+            fallback_limiter = get_limiter()
+            if not fallback_limiter.acquire(provider_id, model, rc.concurrency, timeout=7200):
+                last_error = RateLimitError(
+                    f"Limiter unavailable for fallback provider {provider_id}/{model}"
+                )
+                logger.warning(
+                    "Fallback provider %s/%s limiter denied, trying next provider",
+                    provider_id,
+                    model,
+                )
+                continue
         try:
-            return work_fn(article, provider, model, max_tokens), provider_id, model
-        except AuthError as auth_err:
-            logger.error(
-                "Provider %s non-retryable authentication error (%s), abandoning stage",
-                provider_id,
-                auth_err,
-            )
-            raise auth_err
-        except (RateLimitError, ProviderServerError, ProviderTimeoutError) as transient_err:
-            logger.warning(
-                "Provider %s transient error (%s), trying fallback",
-                provider_id,
-                transient_err,
-            )
-            last_error = transient_err
-            continue
+            breaker = get_breaker(f"llm:{provider_id}:{model}:{stage}")
+            if not breaker.can_execute():
+                if last_error is None:
+                    last_error = CircuitOpenError(
+                        f"Circuit for provider {provider_id}/{model} is open"
+                    )
+                logger.warning(
+                    "Provider %s/%s circuit open before call, trying fallback",
+                    provider_id,
+                    model,
+                )
+                continue
+            try:
+                return work_fn(article, provider, model, max_tokens), provider_id, model
+            except AuthError as auth_err:
+                logger.error(
+                    "Provider %s non-retryable authentication error (%s), abandoning stage",
+                    provider_id,
+                    auth_err,
+                )
+                raise auth_err
+            except (RateLimitError, ProviderServerError, ProviderTimeoutError) as transient_err:
+                logger.warning(
+                    "Provider %s transient error (%s), trying fallback",
+                    provider_id,
+                    transient_err,
+                )
+                last_error = transient_err
+                continue
+        finally:
+            if fallback_limiter is not None:
+                fallback_limiter.release(provider_id, model)
 
     if last_error:
         raise last_error
@@ -362,7 +402,7 @@ def _handle_circuit_open_module(ce, stage, run_id, t0, article_id):
     raise
 
 
-def _run_stage_core(stage, article_id, work_fn, rc, t0, run_id):
+def _run_stage_core(stage, article_id, work_fn, rc, t0, run_id, providers=None):
     """Execute the core stage logic. Returns (result, provider_id, model) or raises."""
     article = db.session.get(Article, article_id)
     if not article:
@@ -407,12 +447,16 @@ def _run_stage_core(stage, article_id, work_fn, rc, t0, run_id):
             get_metrics().counter_inc("pipeline.timeout_exceeded", labels={"stage": stage})
             return {"article_id": article_id, "error": "pipeline_timeout"}, None, None
 
-    provider, model, max_tokens, provider_id = _get_provider_for_stage(stage)
+    if providers is None:
+        providers = _get_stage_providers(stage)
+    provider_id = providers[0][3]
     logger.info("TraceID=%s: Starting %s stage for article %s with provider %s", generate_trace_id(), stage, article_id, provider_id)
 
     with TraceContext(generate_trace_id()):
         with traced_stage(stage, "work"):
-            result, provider_id, model = _try_stage_work(stage, work_fn, article)
+            result, provider_id, model = _try_stage_work(
+                stage, work_fn, article, providers=providers, rc=rc
+            )
 
     article.retry_count = 0
     if article.pipeline_status not in (PipelineStatus.REVIEW, PipelineStatus.FAILED):
@@ -439,11 +483,12 @@ def run_stage(  # noqa: C901 - cancellation and long-running lease handling shar
     retry_max: int = 15,
 ):
     """Execute a pipeline stage with standard lifecycle management."""
-    from schemas.pipeline import get_role_config
+    from schemas.pipeline import RoleConfig, get_role_config
     from services.pipeline_cancellation import is_pipeline_run_cancelled
     _setup_request_id(task_self)
     trace_id = generate_trace_id()
-    rc = get_role_config(stage)
+    base_rc = get_role_config(stage)
+    rc = base_rc.model_copy() if isinstance(base_rc, RoleConfig) else base_rc
 
     if is_pipeline_run_cancelled(run_id):
         return {"article_id": article_id, "cancelled": True}
@@ -459,7 +504,7 @@ def run_stage(  # noqa: C901 - cancellation and long-running lease handling shar
     # Provider-chain resolution can fail before the try block; handle it here so
     # the failure is recorded like any other stage failure.
     try:
-        provider_info = _get_provider_for_stage(stage)
+        providers = _get_stage_providers(stage)
     except CircuitOpenError as ce:
         return _handle_circuit_open_module(ce, stage, run_id, t0, article_id)
     except Exception as e:  # noqa: BLE001 - recorded and reported like any other stage failure
@@ -467,11 +512,12 @@ def run_stage(  # noqa: C901 - cancellation and long-running lease handling shar
 
     # Provider-chain entries are (provider, model, max_tokens, provider_id).
     # The limiter keys its slots by provider ID, not the provider instance.
-    rc.provider, rc.model = provider_info[3], provider_info[1]
+    lease_provider, lease_model = providers[0][3], providers[0][1]
+    rc.provider, rc.model = lease_provider, lease_model
     limiter, redis_client, lock_acquired = _acquire_stage_resources(rc, task_self, retry_countdown, retry_max, lock_key, task_id)
     if not lock_acquired:
         if limiter is not None:
-            limiter.release(rc.provider, rc.model, rc.timeout_seconds)
+            limiter.release(lease_provider, lease_model, rc.timeout_seconds)
         logger.info("TraceID=%s: Stage %s already running for article %s, skipping", trace_id, stage, article_id)
         return {"article_id": article_id, "skipped": True, "reason": "stage_locked"}
 
@@ -479,7 +525,7 @@ def run_stage(  # noqa: C901 - cancellation and long-running lease handling shar
         from services.redis_utils import release_lock
         release_lock(redis_client, lock_key, task_id)
         if limiter is not None:
-            limiter.release(rc.provider, rc.model)
+            limiter.release(lease_provider, lease_model)
         return {"article_id": article_id, "cancelled": True}
 
     lock_heartbeat = _start_stage_lock_heartbeat(redis_client, lock_key, task_id)
@@ -487,7 +533,9 @@ def run_stage(  # noqa: C901 - cancellation and long-running lease handling shar
     model = None
     provider_id = None
     try:
-        result, provider_id, model = _run_stage_core(stage, article_id, work_fn, rc, t0, run_id)
+        result, provider_id, model = _run_stage_core(
+            stage, article_id, work_fn, rc, t0, run_id, providers=providers
+        )
         if isinstance(result, dict) and "error" in result:
             return result
         return result
@@ -501,7 +549,7 @@ def run_stage(  # noqa: C901 - cancellation and long-running lease handling shar
     finally:
         lock_heartbeat.set()
         if limiter is not None:
-            limiter.release(provider_id or rc.provider, model or rc.model)
+            limiter.release(lease_provider, lease_model)
         if redis_client is not None:
             try:
                 from services.redis_utils import release_lock

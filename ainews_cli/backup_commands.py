@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import sys
 from typing import Optional
 
 import typer
 
 from ainews_cli import exit_codes
-from ainews_cli.context import CLIContext
+from ainews_cli.context import CLIContext, resolve_json_mode
 from ainews_cli.output import OutputFormatter
 
 
@@ -60,10 +61,13 @@ def register_commands(  # noqa: C901
                 out.info(f"  Tag: {tag}")
 
     @backup_app.command("list")
-    def backup_list_cmd() -> None:
+    def backup_list_cmd(
+        json_output: bool = typer.Option(False, "--json", "-j", help="Output in JSON format"),
+    ) -> None:
         """List available backups."""
         from ainews_config.backup import BackupError, list_backups
 
+        json_mode = resolve_json_mode(ctx, out, json_output, propagate=True)
         config = ctx.ensure_loaded()
 
         try:
@@ -74,7 +78,7 @@ def register_commands(  # noqa: C901
             out.error(f"Failed to list backups: {e}", exit_codes.IO_ERROR)
             return
 
-        if ctx.json_output:
+        if json_mode:
             out.json_data({
                 "schema_version": 1,
                 "backups": [
@@ -155,10 +159,12 @@ def register_commands(  # noqa: C901
     @backup_app.command("verify")
     def backup_verify(
         backup_id: str = typer.Argument(help="Backup ID to verify"),
+        json_output: bool = typer.Option(False, "--json", "-j", help="Output in JSON format"),
     ) -> None:
         """Verify the integrity of a backup."""
         from ainews_config.backup import BackupError, verify_backup
 
+        json_mode = resolve_json_mode(ctx, out, json_output, propagate=True)
         config = ctx.ensure_loaded()
 
         try:
@@ -173,20 +179,22 @@ def register_commands(  # noqa: C901
             out.error(f"Verification failed: {e}", exit_codes.IO_ERROR)
             return
 
-        if ctx.json_output:
+        if json_mode:
             out.json_data({
                 "backup_id": backup_id,
                 "valid": result.valid,
                 "reason": result.reason,
                 "message": result.message,
             })
+            if not result.valid:
+                sys.exit(exit_codes.GENERAL_ERROR)
         else:
             if result.valid:
                 out.success(f"Backup {backup_id} is valid")
             else:
                 out.error(
                     f"Backup {backup_id} is invalid: {result.reason}",
-                    exit_codes.VALIDATION_ERROR,
+                    exit_codes.GENERAL_ERROR,
                 )
 
     @backup_app.command("prune")
@@ -314,10 +322,13 @@ def register_commands(  # noqa: C901
             out.success(f"Restored backup {backup_id}")
 
     @migrations_app.command("status")
-    def migrations_status_cmd() -> None:
+    def migrations_status_cmd(
+        json_output: bool = typer.Option(False, "--json", "-j", help="Output in JSON format"),
+    ) -> None:
         """Show current database migration status."""
         from ainews_config.backup import get_migration_status_detail
 
+        json_mode = resolve_json_mode(ctx, out, json_output, propagate=True)
         config = ctx.ensure_loaded()
 
         try:
@@ -326,7 +337,7 @@ def register_commands(  # noqa: C901
             out.error(f"Failed to get migration status: {e}", exit_codes.IO_ERROR)
             return
 
-        if ctx.json_output:
+        if json_mode:
             out.json_data({
                 "current_revision": status.current_revision,
                 "head_revisions": status.head_revisions,
@@ -347,10 +358,13 @@ def register_commands(  # noqa: C901
                 out.warning("Database has pending migrations. Run: ainews migrations apply")
 
     @migrations_app.command("plan")
-    def migrations_plan_cmd() -> None:
+    def migrations_plan_cmd(
+        json_output: bool = typer.Option(False, "--json", "-j", help="Output in JSON format"),
+    ) -> None:
         """Show planned database migrations."""
         from ainews_config.backup import plan_migrations_cli
 
+        json_mode = resolve_json_mode(ctx, out, json_output, propagate=True)
         config = ctx.ensure_loaded()
 
         try:
@@ -359,7 +373,7 @@ def register_commands(  # noqa: C901
             out.error(f"Failed to plan migrations: {e}", exit_codes.IO_ERROR)
             return
 
-        if ctx.json_output:
+        if json_mode:
             out.json_data({
                 "from_revision": plan.from_revision,
                 "to_revision": plan.to_revision,
@@ -427,7 +441,7 @@ def register_commands(  # noqa: C901
         try:
             result = apply_migrations_cli(config.paths, dry_run=False)
         except (OSError, ValueError) as e:
-            out.error(f"Migration failed: {e}", exit_codes.IO_ERROR)
+            out.error(f"Migration failed: {e}", exit_codes.GENERAL_ERROR)
             return
 
         if ctx.json_output:
@@ -438,6 +452,8 @@ def register_commands(  # noqa: C901
                 "to_revision": result.to_revision,
                 "error": result.error,
             })
+            if not result.success:
+                sys.exit(exit_codes.GENERAL_ERROR)
         else:
             if result.success:
                 out.success(f"Applied {result.applied_count} migration(s)")
@@ -445,7 +461,7 @@ def register_commands(  # noqa: C901
             else:
                 out.error(
                     f"Migration failed: {result.error}",
-                    exit_codes.IO_ERROR,
+                    exit_codes.GENERAL_ERROR,
                 )
 
 

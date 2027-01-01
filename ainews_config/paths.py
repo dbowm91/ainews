@@ -99,7 +99,7 @@ def _warn_if_dev_fallback(
 ) -> None:
     if not has_install_metadata and resolved.provenance == PathProvenance.DEVELOPMENT:
         logger.warning(
-            "Using development fallback path for %s. Run 'ainews config install' to set up proper installation paths.",
+            "Using development fallback path for %s. Run 'ainews onboard' to set up proper installation paths.",
             name,
         )
 

@@ -249,7 +249,7 @@ class TestProviderIntegration:
                 ["--json", "providers-test", "test-provider"],
                 env={"HOME": str(tmp_path)},
             )
-            assert result.exit_code == exit_codes.SUCCESS
+            assert result.exit_code == exit_codes.GENERAL_ERROR
             data = parse_cli_json(result)
             assert len(data["results"]) == 1
             assert data["results"][0]["success"] is False
@@ -280,7 +280,7 @@ class TestProviderIntegration:
                 ["providers-test", "test-provider"],
                 env={"HOME": str(tmp_path)},
             )
-            assert result.exit_code == exit_codes.SUCCESS
+            assert result.exit_code == exit_codes.GENERAL_ERROR
             assert "fail" in result.output.lower() or "error" in result.output.lower()
         finally:
             server.shutdown()

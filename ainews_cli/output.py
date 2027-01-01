@@ -6,20 +6,36 @@ from typing import Any
 
 from ainews_cli import exit_codes
 
+_active_formatter: "OutputFormatter | None" = None
+
+
+def set_active_formatter(formatter: "OutputFormatter | None") -> None:
+    """Record which formatter the current CLI command writes through."""
+    global _active_formatter
+    _active_formatter = formatter
+
+
+def get_active_formatter() -> "OutputFormatter | None":
+    """Return the formatter used by the current CLI invocation."""
+    return _active_formatter
+
 
 class OutputFormatter:
     def __init__(self, json_mode: bool = False, no_color: bool = False) -> None:
         self.json_mode = json_mode
         self.no_color = no_color
         self._pending_json: dict[str, Any] = {}
+        self._json_emitted = False
 
     def configure(self, json_mode: bool = False, no_color: bool = False) -> None:
         """Reset formatter state for a new CLI invocation."""
         self.json_mode = json_mode
         self.no_color = no_color
         self._pending_json.clear()
+        self._json_emitted = False
 
     def success(self, message: str) -> None:
+        set_active_formatter(self)
         if self.json_mode:
             self._pending_json["status"] = "success"
             self._pending_json["message"] = message
@@ -28,6 +44,7 @@ class OutputFormatter:
             print(f"{prefix}{message}", file=sys.stderr)
 
     def error(self, message: str, exit_code: int = exit_codes.GENERAL_ERROR) -> None:
+        set_active_formatter(self)
         if self.json_mode:
             self._pending_json["status"] = "error"
             self._pending_json["message"] = message
@@ -38,12 +55,14 @@ class OutputFormatter:
         sys.exit(exit_code)
 
     def info(self, message: str) -> None:
+        set_active_formatter(self)
         if self.json_mode:
             self._pending_json.setdefault("info", []).append(message)
         else:
             print(message)
 
     def warning(self, message: str) -> None:
+        set_active_formatter(self)
         if self.json_mode:
             self._pending_json.setdefault("warnings", []).append(message)
         else:
@@ -51,6 +70,7 @@ class OutputFormatter:
             print(f"{prefix}{message}", file=sys.stderr)
 
     def table(self, headers: list[str], rows: list[list[str]]) -> None:
+        set_active_formatter(self)
         if self.json_mode:
             self._pending_json["headers"] = headers
             self._pending_json["rows"] = rows
@@ -78,6 +98,7 @@ class OutputFormatter:
             print(_fmt_row(row))
 
     def kv_pairs(self, items: list[tuple[str, str]]) -> None:
+        set_active_formatter(self)
         if self.json_mode:
             self._pending_json["pairs"] = dict(items)
             return
@@ -87,9 +108,12 @@ class OutputFormatter:
             print(f"  {key.ljust(max_key)}  {value}")
 
     def json_data(self, data: Any) -> None:
+        set_active_formatter(self)
+        self._json_emitted = True
         print(json.dumps(data, indent=2, default=str))
 
     def diagnostics(self, diagnostics: list[Any]) -> None:
+        set_active_formatter(self)
         if self.json_mode:
             self._pending_json["diagnostics"] = [
                 {
@@ -127,9 +151,11 @@ class OutputFormatter:
                 print(f"  Fix: {remediation}", file=sys.stderr)
 
     def result(self, data: dict[str, Any], exit_code: int = exit_codes.SUCCESS) -> None:
+        set_active_formatter(self)
         if self.json_mode:
             merged = {**self._pending_json, **data}
             self._pending_json.clear()
+            self._json_emitted = True
             print(json.dumps(merged, indent=2, default=str))
         else:
             for key, value in data.items():
@@ -147,7 +173,18 @@ class OutputFormatter:
         if exit_code != exit_codes.SUCCESS:
             sys.exit(exit_code)
 
+    def finalize(self) -> None:
+        """Emit pending JSON when a command returns without an explicit document."""
+        if not self.json_mode or self._json_emitted:
+            return
+        payload: dict[str, Any] = dict(self._pending_json) if self._pending_json else {}
+        payload.setdefault("status", "success")
+        self._pending_json.clear()
+        self._json_emitted = True
+        print(json.dumps(payload, indent=2, default=str))
+
     def _flush_json(self) -> None:
         if self._pending_json:
+            self._json_emitted = True
             print(json.dumps(self._pending_json, indent=2, default=str))
             self._pending_json.clear()

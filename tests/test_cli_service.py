@@ -801,7 +801,7 @@ class TestTryLifecycleFallback:
         restart_kwargs = _lifecycle_command_kwargs(restart, json_output=True)
         assert restart_kwargs["skip_doctor"] is False
         assert restart_kwargs["timeout"] == 120
-        assert _lifecycle_command_kwargs(stop, json_output=True) == {}
+        assert _lifecycle_command_kwargs(stop, json_output=True) == {"json_output": True}
 
     def test_fallback_passes_json_output(self, monkeypatch):
         from ainews_cli.lifecycle import commands as lifecycle_commands

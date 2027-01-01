@@ -234,8 +234,9 @@ def _normalize_ip_address(hostname: str) -> str:
     return hostname
 
 
-def _resolve_and_check(hostname: str) -> list[str]:
-    cached = _get_dns_cache().get(hostname)
+def _resolve_and_check(hostname: str, *, allow_private: bool = False) -> list[str]:
+    cache_key = f"{hostname}:allow_private={int(allow_private)}"
+    cached = _get_dns_cache().get(cache_key)
     if cached is not None:
         return cached
 
@@ -263,25 +264,30 @@ def _resolve_and_check(hostname: str) -> list[str]:
         seen_ips.add(ip)
         for network in _BLOCKED_NETWORKS:
             if ip in network:
+                if allow_private:
+                    break
                 raise UnsafeURLError(
                     f"Hostname {hostname} resolves to private/reserved IP {ip} ({network})",
                 )
             if isinstance(ip, ipaddress.IPv6Address):
                 ipv4_mapped = _is_ipv4_mapped(ip)
                 if ipv4_mapped and ipv4_mapped in network:
+                    if allow_private:
+                        break
                     raise UnsafeURLError(
                         f"Hostname {hostname} resolves to private/reserved IP {ip} mapped to {ipv4_mapped} ({network})",
                     )
         safe_ips.append(str(ip_str))
 
-    _get_dns_cache().set(hostname, safe_ips)
+    _get_dns_cache().set(cache_key, safe_ips)
     return safe_ips
 
 
-def validate_url_safe(url: str) -> str:
+def validate_url_safe(url: str, *, allow_private: bool = False) -> str:
     """Validate that a URL is http/https and resolves only to public IPs.
 
-    Raises UnsafeURLError on invalid scheme, missing host, or blocked IP.
+    allow_private relaxes only the blocked-network check for an endpoint an
+    operator explicitly declared local. Raises UnsafeURLError otherwise.
     """
     if not url:
         raise UnsafeURLError("Empty URL")
@@ -294,6 +300,6 @@ def validate_url_safe(url: str) -> str:
     if not hostname:
         raise UnsafeURLError("URL has no hostname")
 
-    _resolve_and_check(hostname)
+    _resolve_and_check(hostname, allow_private=allow_private)
 
     return url

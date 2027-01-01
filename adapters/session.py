@@ -54,11 +54,11 @@ class SSRFSafeSession(PinnedSSRFSessionMixin, requests.Session):
     max_redirects = SSRF_MAX_REDIRECTS
 
     def _resolve_pinned_ip(self, url: str, allow_private: bool) -> str:
-        validate_url_safe(url)
+        validate_url_safe(url, allow_private=allow_private)
         hostname = urlparse(url).hostname
         if not hostname:
             raise UnsafeURLError("URL has no hostname")
-        ips = _resolve_and_check(hostname)
+        ips = _resolve_and_check(hostname, allow_private=allow_private)
         if not ips:
             raise UnsafeURLError(f"No addresses resolved for {hostname}")
         return ips[0]

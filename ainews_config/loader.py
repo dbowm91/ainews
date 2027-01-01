@@ -8,7 +8,7 @@ from typing import Any
 import yaml
 
 from ainews_config.fields import FIELD_REGISTRY, ConfigField, SecretClassification
-from ainews_config.paths import ResolvedPaths, resolve_paths
+from ainews_config.paths import ConfigFile, ResolvedPaths, resolve_paths
 
 _ENV_VAR_PATTERN = re.compile(r"\$\{([A-Z][A-Z0-9_]*)\}")
 
@@ -538,6 +538,8 @@ def load_all_configs(
             )
             all_provenance.update(yaml_prov)
 
+    _add_canonical_provenance(all_provenance)
+
     for fld in FIELD_REGISTRY.all_keys():
         field_obj = FIELD_REGISTRY.lookup(fld)
         if field_obj is None:
@@ -634,6 +636,90 @@ def load_config_for_app(
     return config
 
 
+_YAML_DESTINATION_PREFIX = {
+    ConfigFile.PROVIDERS: "providers",
+    ConfigFile.PIPELINE: "pipeline",
+    ConfigFile.TOPICS: "topics",
+}
+
+
+def _add_canonical_provenance(provenance: dict[str, ValueProvenance]) -> None:
+    """Add field-key provenance aliases for env vars and YAML paths.
+
+    Raw provenance is keyed by environment variable name or YAML path, while
+    lookups use registry field keys. Aliases let both forms resolve.
+    """
+    for key in FIELD_REGISTRY.all_keys():
+        fld = FIELD_REGISTRY.lookup(key)
+        if fld is None or key in provenance:
+            continue
+        source_key: str | None = None
+        if fld.destination == ConfigFile.ENV:
+            env_key = fld.env_var or key.upper()
+            if env_key in provenance:
+                source_key = env_key
+        else:
+            prefix = _YAML_DESTINATION_PREFIX.get(fld.destination)
+            if prefix and fld.path:
+                candidate = f"{prefix}.{'.'.join(fld.path)}"
+                if candidate in provenance:
+                    source_key = candidate
+        if source_key is None:
+            continue
+        source = provenance[source_key]
+        provenance[key] = ValueProvenance(
+            key=key,
+            source=source.source,
+            file=source.file,
+            line=source.line,
+            raw_value=source.raw_value,
+        )
+
+
+def _destination_mapping(
+    config: EffectiveConfiguration, destination: ConfigFile
+) -> dict[str, Any] | None:
+    if destination == ConfigFile.ENV:
+        return config.environment
+    if destination == ConfigFile.PROVIDERS:
+        return config.providers
+    if destination == ConfigFile.PIPELINE:
+        return config.pipeline
+    if destination == ConfigFile.TOPICS:
+        return config.topics
+    return None
+
+
+def _resolve_field_path(data: dict[str, Any], path: tuple[str, ...]) -> tuple[Any, bool]:
+    current: Any = data
+    for part in path:
+        if isinstance(current, dict) and part in current:
+            current = current[part]
+        else:
+            return None, False
+    return current, True
+
+
+def _assign_field_path(data: dict[str, Any], path: tuple[str, ...], value: Any) -> None:
+    current = data
+    for part in path[:-1]:
+        if part not in current or not isinstance(current[part], dict):
+            current[part] = {}
+        current = current[part]
+    if path:
+        current[path[-1]] = value
+
+
+def _remove_field_path(data: dict[str, Any], path: tuple[str, ...]) -> None:
+    current: Any = data
+    for part in path[:-1]:
+        if not isinstance(current, dict) or part not in current:
+            return
+        current = current[part]
+    if isinstance(current, dict) and path:
+        current.pop(path[-1], None)
+
+
 def redact_value(
     key: str, value: Any, fld: ConfigField | None = None
 ) -> Any:
@@ -665,17 +751,28 @@ def _resolve_dotted(
     return current, True
 
 
-def get_effective_value(
+def get_effective_value(  # noqa: C901 - registry lookup and dotted fallback share one resolver
     config: EffectiveConfiguration, key: str
 ) -> Any:
+    fld = FIELD_REGISTRY.lookup(key)
+    if fld is not None:
+        if fld.destination == ConfigFile.ENV:
+            env_key = fld.env_var or key.upper()
+            if env_key in config.environment:
+                return config.environment[env_key]
+            if key in config.environment:
+                return config.environment[key]
+            return None
+        mapping = _destination_mapping(config, fld.destination)
+        if mapping is None or not fld.path:
+            return None
+        found, ok = _resolve_field_path(mapping, fld.path)
+        return found if ok else None
+
     if "." not in key:
         if key in config.environment:
             return config.environment[key]
-        for _, section in [
-            ("providers", config.providers),
-            ("pipeline", config.pipeline),
-            ("topics", config.topics),
-        ]:
+        for section in (config.providers, config.pipeline, config.topics):
             if key in section:
                 return section[key]
         return None
@@ -708,6 +805,16 @@ def set_effective_value(
     key: str,
     value: Any,
 ) -> None:
+    fld = FIELD_REGISTRY.lookup(key)
+    if fld is not None:
+        if fld.destination == ConfigFile.ENV:
+            config.environment[fld.env_var or key.upper()] = value
+            return
+        mapping = _destination_mapping(config, fld.destination)
+        if mapping is not None and fld.path:
+            _assign_field_path(mapping, fld.path, value)
+            return
+
     parts = key.split(".")
 
     if len(parts) == 1:
@@ -740,6 +847,18 @@ def unset_effective_value(
     config: EffectiveConfiguration,
     key: str,
 ) -> None:
+    fld = FIELD_REGISTRY.lookup(key)
+    if fld is not None:
+        if fld.destination == ConfigFile.ENV:
+            env_key = fld.env_var or key.upper()
+            config.environment.pop(env_key, None)
+            config.environment.pop(key, None)
+            return
+        mapping = _destination_mapping(config, fld.destination)
+        if mapping is not None and fld.path:
+            _remove_field_path(mapping, fld.path)
+            return
+
     parts = key.split(".")
 
     if len(parts) == 1:

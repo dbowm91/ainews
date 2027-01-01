@@ -40,6 +40,16 @@ def _invalidate_public_cache(article) -> None:
         logger.warning("Failed to invalidate the article cache: %s", e)
 
 
+def _invalidate_public_cache_after_commit() -> None:
+    """Schedule public page eviction for when the caller's transaction commits."""
+    try:
+        from services.publication import invalidate_publication_cache_after_commit
+
+        invalidate_publication_cache_after_commit()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Failed to schedule the article cache eviction: %s", e)
+
+
 def approve_article(article, *, reason: str = "manual", published_at=None) -> bool:
     """Approve an article in review using the shared publication transition.
 
@@ -81,7 +91,6 @@ def publish_article(article, *, reason: str = "manual", published_at=None) -> bo
     # post_finalize_article claims the publication timestamp atomically and
     # dispatches irreversible effects only for the winning transition.
 
-    _invalidate_public_cache(article)
     finalized = (
         _post_finalize(article, published_at=published_at)
         if published_at is not None
@@ -93,9 +102,12 @@ def publish_article(article, *, reason: str = "manual", published_at=None) -> bo
 
             db.session.refresh(article)
         except Exception:  # noqa: BLE001 - a concurrent winner may detach the row
+            _invalidate_public_cache(article)
             return False
+        _invalidate_public_cache(article)
         return article.pipeline_status == PipelineStatus.DONE and article.published_at is not None
 
+    _invalidate_public_cache(article)
     try:
         from services.audit import log_admin_action
 
@@ -171,7 +183,7 @@ def route_to_review(article) -> bool:
 
     article.pipeline_status = PipelineStatus.REVIEW
     article.publicly_visible = False
-    _invalidate_public_cache(article)
+    _invalidate_public_cache_after_commit()
     return True
 
 

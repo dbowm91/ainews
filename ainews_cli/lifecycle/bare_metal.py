@@ -241,9 +241,21 @@ class BareMetalDriver:
             return LogsResult(success=False, output="Log file not found")
 
         try:
-            text = log_file.read_text(encoding="utf-8", errors="replace")
+            with open(log_file, "r", encoding="utf-8", errors="replace", newline="") as handle:
+                text = handle.read()
         except OSError as e:
             return LogsResult(success=False, output=f"Cannot read log file: {e}")
+
+        if raw:
+            if tail > 0:
+                raw_lines = text.splitlines(keepends=True)
+                selected = raw_lines[-tail:]
+                return LogsResult(
+                    success=True,
+                    output="".join(selected),
+                    truncated=len(raw_lines) > len(selected),
+                )
+            return LogsResult(success=True, output=text, truncated=False)
 
         all_lines = text.splitlines()
         lines = all_lines

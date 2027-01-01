@@ -44,6 +44,7 @@
                         hx-post="/admin/articles/{{ article.id }}/versions/{{ v.id }}/rollback"
                         hx-confirm="Rollback to version {{ v.version_number }}? Current content will be saved as a new version first."
                         hx-headers='{"X-CSRFToken": "{{ csrf_token() }}"}'>
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="btn btn-secondary btn-sm">rollback</button>
                   </form>
                 </td>

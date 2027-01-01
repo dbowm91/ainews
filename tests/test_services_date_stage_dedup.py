@@ -54,12 +54,18 @@ class TestFormatDate:
         dt = now - timedelta(days=4)
         assert format_date(dt) == "4 days ago"
 
-    def test_returns_same_year_format(self):
-        now = datetime.now(timezone.utc)
-        dt = now - timedelta(days=10)
+    def test_returns_same_year_format(self, monkeypatch):
+        import services.date_utils as date_utils_module
+
+        fixed_now = datetime(2026, 6, 15, 12, 0, 0, tzinfo=timezone.utc)
+        monkeypatch.setattr(
+            date_utils_module,
+            "datetime",
+            type("_FixedDateTime", (), {"now": staticmethod(lambda tz=None: fixed_now)}),
+        )
+        dt = fixed_now - timedelta(days=10)
         result = format_date(dt)
-        assert ", " not in result
-        assert len(result) > 0
+        assert result == dt.replace(tzinfo=None).strftime("%b %d")
 
     def test_returns_different_year_format(self):
         dt = datetime(2023, 6, 15, 12, 0, 0)

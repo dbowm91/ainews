@@ -287,25 +287,30 @@ class ConfigTransaction:
             new_text = new_content.decode("utf-8", errors="replace")
             old_text = original.decode("utf-8", errors="replace")
 
+            redacted_keys: list[str] = []
             for fld in FIELD_REGISTRY.all_keys():
                 field_obj = FIELD_REGISTRY.lookup(fld)
                 if field_obj is None:
                     continue
                 if field_obj.secret in (SecretClassification.SECRET, SecretClassification.SENSITIVE):
-                    if fld.upper() in old_text or fld.upper() in new_text:
-                        diffs.append({
-                            "file": str(path),
-                            "change": "modified",
-                            "key": fld,
-                            "old": "***REDACTED***",
-                            "new": "***REDACTED***",
-                        })
-                        return diffs
+                    env_key = (field_obj.env_var or fld.upper())
+                    if env_key in old_text or env_key in new_text:
+                        redacted_keys.append(fld)
 
-            diffs.append({
-                "file": str(path),
-                "change": "modified",
-            })
+            if redacted_keys:
+                for fld in redacted_keys:
+                    diffs.append({
+                        "file": str(path),
+                        "change": "modified",
+                        "key": fld,
+                        "old": "***REDACTED***",
+                        "new": "***REDACTED***",
+                    })
+            else:
+                diffs.append({
+                    "file": str(path),
+                    "change": "modified",
+                })
         return diffs
 
     def _create_rollback(self) -> Path | None:

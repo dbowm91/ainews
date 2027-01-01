@@ -98,6 +98,7 @@
                   hx-target="closest tr"
                   hx-swap="outerHTML"
                   hx-headers='{"X-CSRFToken": "{{ csrf_token() }}"}'>
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <button type="submit" class="btn-delete">delete</button>
             </form>
           </td>

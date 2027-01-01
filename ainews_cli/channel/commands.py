@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 import typer
 
@@ -114,31 +115,57 @@ def register_commands(  # noqa: C901
         current_version = meta.get("version", "unknown")
 
         if channel == current_channel and not pinned_version:
-            out.info(f"Already on channel '{channel}'.")
+            if json_mode:
+                out.json_data({
+                    "success": True,
+                    "channel": channel,
+                    "current_channel": current_channel,
+                    "changed": False,
+                })
+            else:
+                out.info(f"Already on channel '{channel}'.")
             return
 
+        risky_warning: str | None = None
         if channel in RISKY_CHANNELS and not yes:
-            out.warning(
+            risky_warning = (
                 f"Switching from '{current_channel}' to '{channel}' may install "
                 f"unstable versions. This does NOT trigger an immediate update "
                 f"(unless --apply is specified)."
             )
-            if not json_mode:
-                confirm = input(f"Switch to '{channel}'? [y/N]: ").strip().lower()
-                if confirm not in ("y", "yes"):
+            prompt = f"Switch to '{channel}'? [y/N]: "
+            if json_mode:
+                sys.stderr.write(risky_warning + "\n" + prompt)
+                sys.stderr.flush()
+                confirm = sys.stdin.readline().strip().lower()
+            else:
+                out.warning(risky_warning)
+                confirm = input(prompt).strip().lower()
+            if confirm not in ("y", "yes"):
+                if json_mode:
+                    out.json_data({
+                        "success": False,
+                        "cancelled": True,
+                        "current_channel": current_channel,
+                        "proposed_channel": channel,
+                    })
+                else:
                     out.info("Cancelled.")
-                    return
+                return
 
         if dry_run:
             if json_mode:
-                out.json_data({
+                dry_data: dict[str, Any] = {
                     "dry_run": True,
                     "current_channel": current_channel,
                     "proposed_channel": channel,
                     "pinned_version": pinned_version,
                     "version": current_version,
                     "apply": apply,
-                })
+                }
+                if risky_warning:
+                    dry_data["warning"] = risky_warning
+                out.json_data(dry_data)
             else:
                 out.info(f"Would change channel: {current_channel} -> {channel}")
                 out.info(f"Current version: {current_version}")
@@ -154,70 +181,105 @@ def register_commands(  # noqa: C901
             meta["pinned_version"] = clean_version
             meta["install_type"] = channel
             _write_metadata(meta_path, meta)
-            if json_mode:
-                out.json_data({
-                    "success": True,
-                    "previous_channel": current_channel,
-                    "channel": channel,
-                    "pinned_version": clean_version,
-                    "version": current_version,
-                })
-            else:
+            change_record: dict[str, Any] = {
+                "success": True,
+                "previous_channel": current_channel,
+                "channel": channel,
+                "pinned_version": clean_version,
+                "version": current_version,
+            }
+            if not json_mode:
                 out.success(f"Channel changed: {current_channel} -> {channel} (pinned to {clean_version})")
         else:
             meta["install_type"] = channel
             # Remove any existing pin when switching channels
             meta.pop("pinned_version", None)
             _write_metadata(meta_path, meta)
-            if json_mode:
-                out.json_data({
-                    "success": True,
-                    "previous_channel": current_channel,
-                    "channel": channel,
-                    "version": current_version,
-                })
-            else:
+            change_record = {
+                "success": True,
+                "previous_channel": current_channel,
+                "channel": channel,
+                "version": current_version,
+            }
+            if not json_mode:
                 out.success(f"Channel changed: {current_channel} -> {channel}")
 
-        if not dry_run:
-            if apply:
-                out.info("Checking for updates on new channel...")
-                from ainews_cli.update.engine import apply_update, check_for_update, plan_update
+        if risky_warning:
+            change_record["warning"] = risky_warning
 
-                try:
-                    check_result = check_for_update(config.paths, channel=channel)
-                    if check_result.update_available:
-                        out.info(f"Update available: {check_result.current_version} -> {check_result.latest_version}")
-                        update_plan_result = plan_update(check_result, config.paths)
-                        if update_plan_result.blockers:
+        apply_result: dict[str, Any] = {}
+        if apply:
+            if not json_mode:
+                out.info("Checking for updates on new channel...")
+            from ainews_cli.update.engine import apply_update, check_for_update, plan_update
+
+            try:
+                check_result = check_for_update(config.paths, channel=channel)
+                if check_result.update_available:
+                    if not json_mode:
+                        out.info(
+                            f"Update available: {check_result.current_version} -> {check_result.latest_version}"
+                        )
+                    update_plan_result = plan_update(check_result, config.paths)
+                    if update_plan_result.blockers:
+                        apply_result["status"] = "blocked"
+                        apply_result["blockers"] = update_plan_result.blockers
+                        if not json_mode:
                             out.warning("Update blocked:")
                             for b in update_plan_result.blockers:
                                 out.warning(f"  - {b}")
-                        else:
+                    else:
+                        if not json_mode:
                             out.info("Applying update...")
 
-                            def _emit_progress(phase: str, message: str) -> None:
+                        def _emit_progress(phase: str, message: str) -> None:
+                            if not json_mode:
                                 out.info(f"  [{phase}] {message}")
 
-                            operation = apply_update(
-                                config.paths,
-                                update_plan_result,
-                                yes=True,
-                                callback=_emit_progress,
-                            )
-                            if operation.phase.value == "complete":
+                        operation = apply_update(
+                            config.paths,
+                            update_plan_result,
+                            yes=True,
+                            callback=_emit_progress,
+                        )
+                        apply_result["operation_id"] = operation.operation_id
+                        apply_result["source_version"] = operation.source_version
+                        apply_result["target_version"] = operation.target_version
+                        apply_result["phase"] = operation.phase.value
+                        apply_result["error"] = operation.error_message
+                        if operation.phase.value == "complete":
+                            apply_result["status"] = "complete"
+                            if not json_mode:
                                 out.success(
                                     f"Update complete: {operation.source_version} -> {operation.target_version}"
                                 )
-                            elif operation.phase.value == "failed":
+                        elif operation.phase.value == "failed":
+                            apply_result["status"] = "failed"
+                            if not json_mode:
                                 out.error(
                                     f"Update failed: {operation.error_message or 'unknown error'}",
                                 )
-                            elif operation.phase.value == "rolled_back":
+                        elif operation.phase.value == "rolled_back":
+                            apply_result["status"] = "rolled_back"
+                            if not json_mode:
                                 out.warning("Update was rolled back.")
-                    else:
+                        else:
+                            apply_result["status"] = operation.phase.value
+                else:
+                    apply_result["status"] = "up_to_date"
+                    if not json_mode:
                         out.success("Already running the latest version on this channel.")
-                except Exception as e:  # noqa: BLE001
+            except Exception as e:  # noqa: BLE001
+                apply_result["status"] = "check_failed"
+                apply_result["error"] = str(e)
+                if not json_mode:
                     out.warning(f"Could not check for updates: {e}")
-            else:
+            change_record["apply"] = apply_result
+        else:
+            if not json_mode:
                 out.info("Run 'ainews update check' to see available updates.")
+
+        if json_mode:
+            out.json_data(change_record)
+            if apply and apply_result.get("status") == "failed":
+                sys.exit(exit_codes.GENERAL_ERROR)

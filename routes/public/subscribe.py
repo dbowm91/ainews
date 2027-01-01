@@ -180,7 +180,7 @@ def unsubscribe_confirm(token: str) -> str | Response:
         try:
             validate_csrf(request.form.get("csrf_token") or request.headers.get("X-CSRFToken"))
         except (ValidationError, TypeError, ValueError):
-            return "Invalid CSRF token"
+            return "Invalid CSRF token", 400
     if not _validate_token(token):
         return render_template("unsubscribe.html", token=token, found=False, **_frame_context())
     subscriber = (

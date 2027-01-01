@@ -19,8 +19,10 @@ from routes.public import (
     _get_share_configs,
     _get_tag_cloud,
     _get_topic_icons,
-    _request_variant,
     _render_feed_or_page,
+    _request_variant,
+    _resolve_cached_csrf,
+    _stamp_csrf_placeholder,
     public_bp,
 )
 from services.article import (
@@ -144,8 +146,7 @@ def index() -> str:
 
     cached = cache.get(cache_key)
     if cached is not None:
-        result: str = cached
-        return result
+        return _resolve_cached_csrf(cached)
 
     articles, has_next, next_page = get_articles_paginated(
         page=page,
@@ -180,7 +181,7 @@ def index() -> str:
 
     result = _render_feed_or_page(ctx, "index.html")
     if page == 1 and not category and not query:
-        cache.set(cache_key, result, ttl=300)
+        cache.set(cache_key, _stamp_csrf_placeholder(result), ttl=300)
     return result
 
 
@@ -196,8 +197,7 @@ def topic_feed(category: str) -> str:
 
     cached = cache.get(cache_key)
     if cached is not None:
-        result: str = cached
-        return result
+        return _resolve_cached_csrf(cached)
 
     from schemas.topic import load_topics
 
@@ -234,7 +234,7 @@ def topic_feed(category: str) -> str:
 
     result = _render_feed_or_page(ctx, "topic.html")
     if page == 1:
-        cache.set(cache_key, result, ttl=300)
+        cache.set(cache_key, _stamp_csrf_placeholder(result), ttl=300)
     return result
 
 
@@ -250,8 +250,7 @@ def tag_feed(slug: str) -> str:
 
     cached = cache.get(cache_key)
     if cached is not None:
-        result: str = cached
-        return result
+        return _resolve_cached_csrf(cached)
 
     tag = db.first_or_404(select(Tag).filter_by(slug=slug))
 
@@ -288,7 +287,7 @@ def tag_feed(slug: str) -> str:
 
     result = _render_feed_or_page(ctx, "tag.html")
     if page == 1:
-        cache.set(cache_key, result, ttl=300)
+        cache.set(cache_key, _stamp_csrf_placeholder(result), ttl=300)
     return result
 
 

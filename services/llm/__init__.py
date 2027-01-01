@@ -82,7 +82,7 @@ def get_provider_chain(role: str):
         failure_threshold=_LLM_FAILURE_THRESHOLD,
         recovery_timeout=_LLM_RECOVERY_TIMEOUT,
     )
-    if breaker.can_execute():
+    if breaker.is_available():
         try:
             provider = get_provider_by_id(rc.provider)
         except (ImportError, AttributeError, ValueError, KeyError, RuntimeError) as e:
@@ -110,7 +110,7 @@ def get_provider_chain(role: str):
             failure_threshold=_LLM_FAILURE_THRESHOLD,
             recovery_timeout=_LLM_RECOVERY_TIMEOUT,
         )
-        if not fallback_breaker.can_execute():
+        if not fallback_breaker.is_available():
             continue
         try:
             provider = get_provider_by_id(pdef.id)

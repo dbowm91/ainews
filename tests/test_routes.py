@@ -106,7 +106,9 @@ class TestPublicRoutes:
         assert second.data == first.data
         cached_html = cache.get(f"pub:article_detail:v2:view:page:{article.public_id}")
         assert isinstance(cached_html, str)
-        assert cached_html.encode() == first.data
+        assert "__AINEWS_CSRF_TOKEN__" in cached_html
+        assert "__AINEWS_CSRF_TOKEN__" not in first.data.decode()
+        assert second.data == first.data
         reset_response_cache()
 
     def test_article_detail_tracks_page_loads_on_cache_hits(self, app, client, create_article):

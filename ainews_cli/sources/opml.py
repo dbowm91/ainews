@@ -37,7 +37,12 @@ def _parse_opml_outlines(
     outlines: list[dict[str, Any]] = []
 
     for child in element:
-        if child.tag.lower() != "outline":
+        tag = child.tag.lower()
+        if tag != "outline":
+            if tag == "head":
+                continue
+            # Containers such as <body> wrap outlines without adding depth.
+            outlines.extend(_parse_opml_outlines(child, depth, category_path))
             continue
 
         attrs = dict(child.attrib)
@@ -199,6 +204,7 @@ def _process_outline(
         return
 
     norm_url = _normalize_url(xml_url)
+    title = outline.get("title", "") or outline.get("text", "")
 
     if norm_url in existing_urls:
         existing = existing_urls[norm_url]
@@ -211,15 +217,21 @@ def _process_outline(
                 "reason": "duplicate",
             })
             return
-        elif conflict_strategy == "merge":
-            result.skipped.append({
+        if conflict_strategy in ("replace", "merge"):
+            result.conflicts.append({
                 "id": existing_id,
                 "url": xml_url,
-                "reason": "merge_not_implemented",
+                "strategy": conflict_strategy,
+            })
+            result.imported.append({
+                "id": existing_id,
+                "type": "rss",
+                "name": title,
+                "url": xml_url,
+                "action": conflict_strategy,
             })
             return
 
-    title = outline.get("title", "") or outline.get("text", "")
     if conflict_strategy == "rename" and norm_url in existing_urls:
         source_id = _generate_source_id(title + "_imported", existing_ids)
     else:
@@ -259,21 +271,11 @@ def export_opml(
         "  <body>",
     ]
 
-    rss_sources = [
-        s
-        for s in sources
-        if s.get("type") == "rss"
-        and (include_disabled or s.get("enabled", True))
-    ]
-
-    # Sort deterministically by ID
-    rss_sources.sort(key=lambda s: s.get("id", ""))
+    rss_sources = select_exportable_sources(sources, include_disabled=include_disabled)
 
     for src in rss_sources:
         config = src.get("config", {})
         feed_url = config.get("feed_url", "")
-        if not feed_url:
-            continue
 
         name = html.escape(src.get("name", src.get("id", "")))
         # Never include credentials
@@ -295,6 +297,23 @@ def export_opml(
     opml_lines.append("</opml>")
 
     return "\n".join(opml_lines) + "\n"
+
+
+def select_exportable_sources(
+    sources: list[dict[str, Any]],
+    include_disabled: bool = False,
+) -> list[dict[str, Any]]:
+    """Return the RSS sources that OPML export emits, sorted by source ID."""
+    exportable = [
+        s
+        for s in sources
+        if s.get("type") == "rss"
+        and (include_disabled or s.get("enabled", True))
+        and isinstance(s.get("config"), dict)
+        and s["config"].get("feed_url")
+    ]
+    exportable.sort(key=lambda s: s.get("id", ""))
+    return exportable
 
 
 def _extract_url(source: dict[str, Any]) -> str | None:

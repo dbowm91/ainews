@@ -82,25 +82,27 @@ class ConfigCache:
         self._lock = threading.RLock()
 
     def _evict_stale(self) -> None:
-        if len(self._memory) <= _MAX_MEMORY_ENTRIES:
-            return
-        now = time.monotonic()
-        expired = [k for k, (exp, _) in self._memory.items() if now >= exp]
-        for k in expired:
-            del self._memory[k]
-        if len(self._memory) > _MAX_MEMORY_ENTRIES:
-            sorted_items = sorted(self._memory.items(), key=lambda x: x[1][0])
-            for k, _ in sorted_items[: len(self._memory) - _MAX_MEMORY_ENTRIES]:
+        with self._lock:
+            if len(self._memory) <= _MAX_MEMORY_ENTRIES:
+                return
+            now = time.monotonic()
+            expired = [k for k, (exp, _) in self._memory.items() if now >= exp]
+            for k in expired:
                 del self._memory[k]
+            if len(self._memory) > _MAX_MEMORY_ENTRIES:
+                sorted_items = sorted(self._memory.items(), key=lambda x: x[1][0])
+                for k, _ in sorted_items[: len(self._memory) - _MAX_MEMORY_ENTRIES]:
+                    del self._memory[k]
 
     def _check_memory_cache(self, full_key, ttl):
-        mem_entry = self._memory.get(full_key)
-        if mem_entry is not None:
-            expires_at, value = mem_entry
-            if time.monotonic() < expires_at:
-                self._evict_stale()
-                return value
-        return None
+        with self._lock:
+            mem_entry = self._memory.get(full_key)
+            if mem_entry is not None:
+                expires_at, value = mem_entry
+                if time.monotonic() < expires_at:
+                    self._evict_stale()
+                    return value
+            return None
 
     def _read_redis_cache(self, full_key, ttl):
         try:

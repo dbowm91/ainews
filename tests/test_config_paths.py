@@ -795,7 +795,7 @@ class TestDevFallbackMigrationWarning:
         assert result.config_dir.provenance == PathProvenance.DEVELOPMENT
         warning_messages = [r.message for r in caplog.records if r.levelno >= 30]
         assert any("config_dir" in msg for msg in warning_messages)
-        assert any("ainews config install" in msg for msg in warning_messages)
+        assert any("ainews onboard" in msg for msg in warning_messages)
 
     def test_no_warning_with_install_metadata(self, tmp_path, caplog):
         repo_root = tmp_path / "repo"
@@ -820,7 +820,7 @@ class TestDevFallbackMigrationWarning:
 
         assert result.config_dir.provenance == PathProvenance.INSTALL_METADATA
         warning_messages = [r.message for r in caplog.records if r.levelno >= 30]
-        assert not any("ainews config install" in msg for msg in warning_messages)
+        assert not any("ainews onboard" in msg for msg in warning_messages)
 
     def test_no_warning_without_dev_fallback(self, tmp_path, caplog):
         with patch("ainews_config.paths._find_repo_root", return_value=None):
@@ -829,4 +829,4 @@ class TestDevFallbackMigrationWarning:
 
         assert result.config_dir.provenance == PathProvenance.PLATFORM_DEFAULT
         warning_messages = [r.message for r in caplog.records if r.levelno >= 30]
-        assert not any("ainews config install" in msg for msg in warning_messages)
+        assert not any("ainews onboard" in msg for msg in warning_messages)

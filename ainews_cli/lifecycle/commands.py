@@ -39,7 +39,17 @@ def start(
         report = run_doctor()
         if not report.all_passed:
             _out.warning("Doctor checks failed. Use --skip-doctor to bypass.")
-            if not json_mode:
+            if json_mode:
+                _out.json_data({
+                    "success": False,
+                    "message": "Doctor checks failed",
+                    "failed_checks": [
+                        {"name": check.name, "message": check.message}
+                        for check in report.checks
+                        if not check.passed
+                    ],
+                })
+            else:
                 for check in report.checks:
                     if not check.passed:
                         _out.error(f"  {check.name}: {check.message}")
@@ -81,12 +91,15 @@ def start(
 
 
 @app.command()
-def stop() -> None:
+def stop(
+    json_output: bool = typer.Option(False, "--json", help="Output in JSON format"),
+) -> None:
     """Stop the ainews services."""
+    json_mode = resolve_json_mode(_ctx, _out, json_output)
     driver = _get_driver()
     result = driver.stop()
 
-    if _ctx.json_output:
+    if json_mode:
         _out.json_data({"success": result.success, "message": result.message})
     else:
         if result.success:
@@ -113,6 +126,16 @@ def restart(
         report = run_doctor()
         if not report.all_passed:
             _out.warning("Doctor checks failed — refusing to restart.")
+            if json_mode:
+                _out.json_data({
+                    "success": False,
+                    "message": "Doctor checks failed — refusing to restart.",
+                    "failed_checks": [
+                        {"name": check.name, "message": check.message}
+                        for check in report.checks
+                        if not check.passed
+                    ],
+                })
             sys.exit(exit_codes.GENERAL_ERROR)
 
     driver = _get_driver()

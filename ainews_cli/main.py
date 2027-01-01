@@ -7,13 +7,24 @@ import typer
 
 from ainews_cli import exit_codes
 from ainews_cli.context import CLIContext, format_provenance, resolve_json_mode
-from ainews_cli.output import OutputFormatter
+from ainews_cli.output import (
+    OutputFormatter,
+    get_active_formatter,
+    set_active_formatter,
+)
+
+def _finalize_output(value: Any = None, **kwargs: Any) -> None:
+    """Flush pending JSON output for commands that return without emitting it."""
+    formatter = get_active_formatter() or _out
+    formatter.finalize()
+
 
 app = typer.Typer(
     name="ainews",
     help="AI News operator CLI — configuration management and diagnostics",
     no_args_is_help=True,
     add_completion=False,
+    result_callback=_finalize_output,
 )
 
 _VERBOSE = typer.Option(False, "--verbose", "-v", help="Verbose output")
@@ -193,6 +204,7 @@ def main(
     _ctx.json_output = json_output
     _ctx.no_color = no_color
     _out.configure(json_mode=json_output, no_color=no_color)
+    set_active_formatter(_out)
 
     from ainews_cli.lifecycle import commands as lifecycle_commands
     from ainews_cli.service import commands as service_commands
@@ -205,12 +217,16 @@ def main(
 
 
 @app.command()
-def version() -> None:
+def version(
+    json_output: bool = _JSON,
+) -> None:
     """Show ainews version and build information."""
     from importlib.metadata import PackageNotFoundError, version as get_version
 
     from ainews_config import FIELD_REGISTRY, load_install_metadata, resolve_paths
     from ainews_cli.context import path_env_overrides
+
+    json_mode = resolve_json_mode(_ctx, _out, json_output, propagate=True)
 
     try:
         pkg_version = get_version("ainews")
@@ -254,7 +270,7 @@ def version() -> None:
     if git_commit:
         data["git"] = git_commit
 
-    if _ctx.json_output:
+    if json_mode:
         _out.json_data(data)
     else:
         _out.kv_pairs([(k, str(v)) for k, v in data.items()])
@@ -355,10 +371,12 @@ def config_show(
 @config_app.command("check")
 def config_check(
     production: bool = typer.Option(False, "--production", help="Run production-specific checks"),
+    json_output: bool = _JSON,
 ) -> None:
     """Run offline configuration validation."""
     from ainews_config import validate_cross_file
 
+    json_mode = resolve_json_mode(_ctx, _out, json_output, propagate=True)
     config = _ctx.ensure_loaded()
 
     check_config: dict[str, Any] = {
@@ -376,8 +394,8 @@ def config_check(
 
     all_diags = list(config.diagnostics)
 
-    if _ctx.json_output:
-        _out.diagnostics(all_diags)
+    if json_mode:
+        _out.diagnostics([*all_diags, *result.errors])
         data = {
             "schema_version": 1,
             "valid": result.is_valid,
@@ -485,7 +503,10 @@ def config_set(
     except OSError as e:
         _out.error(f"Transaction failed: {e}", exit_codes.IO_ERROR)
 
-    _out.success(f"Set {key} = {parsed}")
+    if _ctx.json_output:
+        _out.json_data({"status": "success", "key": key, "value": str(parsed)})
+    else:
+        _out.success(f"Set {key} = {parsed}")
 
 
 @config_app.command("set-secret")
@@ -530,7 +551,10 @@ def config_set_secret(
     except OSError as e:
         _out.error(f"Transaction failed: {e}", exit_codes.IO_ERROR)
 
-    _out.success(f"Set {key}")
+    if _ctx.json_output:
+        _out.json_data({"status": "success", "key": key})
+    else:
+        _out.success(f"Set {key}")
 
 
 @config_app.command("unset")
@@ -567,7 +591,10 @@ def config_unset(
     except OSError as e:
         _out.error(f"Transaction failed: {e}", exit_codes.IO_ERROR)
 
-    _out.success(f"Unset {key}")
+    if _ctx.json_output:
+        _out.json_data({"status": "success", "key": key, "unset": True})
+    else:
+        _out.success(f"Unset {key}")
 
 
 @config_app.command("diff")
@@ -638,7 +665,10 @@ def config_rollback(
     if transaction_id:
         try:
             restore_rollback(config.paths.backup_dir.path, transaction_id, config.paths)
-            _out.success(f"Restored snapshot {transaction_id}")
+            if _ctx.json_output:
+                _out.json_data({"status": "success", "restored": transaction_id})
+            else:
+                _out.success(f"Restored snapshot {transaction_id}")
         except (TransactionError, OSError) as e:
             _out.error(f"Restore failed: {e}", exit_codes.ROLLBACK_ERROR)
         return
@@ -682,13 +712,15 @@ def doctor(
     production: bool = typer.Option(False, "--production", help="Run production-specific checks"),
     quick: bool = typer.Option(False, "--quick", help="Only basic checks (version, paths, config)"),
     network: bool = typer.Option(False, "--network", help="Add connectivity checks (may contact external providers)"),
+    json_output: bool = _JSON,
 ) -> None:
     """Run system and configuration diagnostics."""
     from ainews_cli.doctor import run_doctor, render_human
 
+    json_mode = resolve_json_mode(_ctx, _out, json_output, propagate=True)
     report = run_doctor(production=production, quick=quick, network=network)
 
-    if _ctx.json_output:
+    if json_mode:
         _out.json_data(report.to_dict())
     else:
         print(render_human(report))
@@ -752,15 +784,23 @@ def _handle_rotation(
         updates.update(_rotate_secrets())
     try:
         _write_rotation_to_env(updates, out)
-        out.success("Secrets rotated.")
+        if getattr(out, "json_mode", False) is True:
+            out.json_data({
+                "status": "success",
+                "rotated": sorted(updates.keys()),
+                "message": "Secrets rotated.",
+                "warning": "Services must be restarted for changes to take effect.",
+            })
+        else:
+            out.success("Secrets rotated.")
+            out.warning("Services must be restarted for changes to take effect.")
     except (OSError, ValueError) as e:
         out.error(f"Failed to rotate secrets: {e}", exit_codes.LOCK_ERROR)
-    out.warning("Services must be restarted for changes to take effect.")
     return True
 
 
 @app.command()
-def onboard(
+def onboard(  # noqa: C901 - JSON and interactive flows share one command
     config_file: Optional[str] = typer.Option(None, "--config-file", "-c", help="Bootstrap YAML file for non-interactive setup"),
     non_interactive: bool = typer.Option(False, "--non-interactive", "-n", help="Non-interactive mode (requires --config-file)"),
     dry_run: bool = typer.Option(False, "--dry-run", help="Show what would change without writing"),
@@ -775,12 +815,15 @@ def onboard(
     """Interactive first-run onboarding or reconfiguration."""
     from ainews_cli.onboard import OnboardingService
 
-    resolve_json_mode(_ctx, _out, json_output, propagate=True)
+    json_mode = resolve_json_mode(_ctx, _out, json_output, propagate=True)
     service = OnboardingService()
 
     if reset:
         service.reset(force=False)
-        _out.success("Onboarding state reset.")
+        if json_mode:
+            _out.json_data({"status": "success", "reset": True})
+        else:
+            _out.success("Onboarding state reset.")
         return
 
     if _handle_rotation(rotate_admin_password, rotate_application_secrets, rotate_all_secrets, _out):

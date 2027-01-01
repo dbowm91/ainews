@@ -23,6 +23,7 @@
           hx-target="closest .subscribe-box"
           hx-indicator="#subscribe-spinner"
           hx-headers='{"X-CSRFToken": "{{ csrf_token() }}"}'>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="email" id="subscribe-email" name="email" placeholder="you@example.com" class="subscribe-input" required aria-describedby="subscribe-hint">
       <span id="subscribe-hint" class="sr-only">Enter your email address to subscribe</span>
       <input type="hidden" name="newsletter_type" value="{{ newsletter_type or 'main' }}">

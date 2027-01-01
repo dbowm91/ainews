@@ -47,6 +47,27 @@ def path_env_overrides() -> dict[str, str]:
     return overrides
 
 
+def resolve_runtime_paths(
+    explicit_paths: dict[str, Path | None] | None = None,
+) -> ResolvedPaths:
+    """Resolve paths with environment overrides and install metadata applied.
+
+    Every CLI entry point that discovers paths must honour install metadata,
+    otherwise commands see platform defaults instead of the installed layout.
+    """
+    overrides = path_env_overrides()
+    explicit = explicit_paths or {}
+    paths = resolve_paths(explicit_paths=explicit, env_overrides=overrides)
+    metadata = load_install_metadata(paths.install_metadata_file.path)
+    if metadata is not None:
+        paths = resolve_paths(
+            explicit_paths=explicit,
+            env_overrides=overrides,
+            install_metadata=metadata,
+        )
+    return paths
+
+
 @dataclass
 class CLIContext:
     paths: ResolvedPaths | None = None
@@ -59,19 +80,7 @@ class CLIContext:
 
     def ensure_loaded(self) -> EffectiveConfiguration:
         if self.config is None:
-            overrides = path_env_overrides()
-            paths = resolve_paths(
-                explicit_paths=self._explicit_paths,
-                env_overrides=overrides,
-            )
-            metadata = load_install_metadata(paths.install_metadata_file.path)
-            if metadata is not None:
-                paths = resolve_paths(
-                    explicit_paths=self._explicit_paths,
-                    env_overrides=overrides,
-                    install_metadata=metadata,
-                )
-            self.paths = paths
+            self.paths = resolve_runtime_paths(self._explicit_paths)
             self.config = load_all_configs(self.paths)
         return self.config
 
@@ -95,9 +104,12 @@ def resolve_json_mode(
     propagate: bool = False,
 ) -> bool:
     """Resolve the effective JSON mode from root and command-local flags."""
+    from ainews_cli.output import set_active_formatter
+
     root_enabled = ctx.json_output is True
     effective = bool(local_json) or root_enabled
     setattr(out, "json_mode", effective)
+    set_active_formatter(out)  # type: ignore[arg-type]
     if propagate:
         ctx.json_output = effective
     return effective

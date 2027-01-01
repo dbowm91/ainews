@@ -100,6 +100,19 @@ def workers_health() -> tuple[Response, int]:
     return api_response(data=result)
 
 
+def _json_safe_task_value(value: object) -> object:
+    """Convert Celery result/info values into JSON-serializable data."""
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, BaseException):
+        return {"type": type(value).__name__, "message": str(value)}
+    if isinstance(value, dict):
+        return {str(k): _json_safe_task_value(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_json_safe_task_value(v) for v in value]
+    return str(value)
+
+
 @admin_api_bp.route("/task/<task_id>")
 @require_auth
 def task_status(task_id: str) -> tuple[Response, int]:
@@ -120,7 +133,7 @@ def task_status(task_id: str) -> tuple[Response, int]:
         "result": None,
     }
     if task.ready():
-        response["result"] = task.result
+        response["result"] = _json_safe_task_value(task.result)
     elif task.info:
-        response["result"] = task.info
+        response["result"] = _json_safe_task_value(task.info)
     return api_response(data=response)

@@ -86,18 +86,23 @@ def _run_provider_attempt(candidate_id: str, query: str, max_results: int, remai
         return _make_failure(candidate_id, exc)
     except (ValueError, TypeError, AttributeError, RuntimeError) as exc:
         return _make_failure(candidate_id, exc)
-    breaker = get_breaker(f"search:{candidate_id}")
-    if not breaker.can_execute():
-        return _make_failure(
-            candidate_id,
-            CircuitOpenError(f"Circuit search:{candidate_id} is {breaker.state.value}"),
-        )
     if remaining <= 0 or not _SEARCH_SLOTS.acquire(timeout=max(0.0, remaining)):
         return _make_failure(
             candidate_id, TimeoutError("search deadline exhausted waiting for capacity"),
             deadline=True,
         )
-    future = _SEARCH_EXECUTOR.submit(_provider_call, provider, query, max_results, remaining)
+    breaker = get_breaker(f"search:{candidate_id}")
+    if not breaker.can_execute():
+        _SEARCH_SLOTS.release()
+        return _make_failure(
+            candidate_id,
+            CircuitOpenError(f"Circuit search:{candidate_id} is {breaker.state.value}"),
+        )
+    try:
+        future = _SEARCH_EXECUTOR.submit(_provider_call, provider, query, max_results, remaining)
+    except BaseException:
+        _SEARCH_SLOTS.release()
+        raise
     future.add_done_callback(lambda _: _SEARCH_SLOTS.release())
     try:
         return future.result(timeout=max(0.001, remaining))

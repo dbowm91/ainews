@@ -47,7 +47,7 @@ class TestProviderChainResilience:
             mock_rc.return_value = rc
 
             breaker = MagicMock()
-            breaker.can_execute.return_value = True
+            breaker.is_available.return_value = True
             mock_breaker.return_value = breaker
 
             def _get_by_id(provider_id):
@@ -88,7 +88,7 @@ class TestProviderChainResilience:
             mock_rc.return_value = rc
 
             breaker = MagicMock()
-            breaker.can_execute.return_value = True
+            breaker.is_available.return_value = True
             mock_breaker.return_value = breaker
 
             def _get_by_id(provider_id):
@@ -124,7 +124,7 @@ class TestProviderChainResilience:
             mock_rc.return_value = rc
 
             breaker = MagicMock()
-            breaker.can_execute.return_value = True
+            breaker.is_available.return_value = True
             mock_breaker.return_value = breaker
 
             with caplog.at_level("WARNING", logger="services.llm"):
@@ -153,7 +153,7 @@ class TestProviderChainResilience:
             mock_rc.return_value = rc
 
             breaker = MagicMock()
-            breaker.can_execute.return_value = False
+            breaker.is_available.return_value = False
             mock_breaker.return_value = breaker
 
             with caplog.at_level("WARNING", logger="services.llm"):
@@ -184,7 +184,7 @@ class TestProviderChainResilience:
             mock_rc.return_value = rc
 
             breaker = MagicMock()
-            breaker.can_execute.return_value = True
+            breaker.is_available.return_value = True
             mock_breaker.return_value = breaker
 
             def _get_by_id(provider_id):
@@ -210,7 +210,7 @@ class TestRunStageProviderResolution:
         article.id = 7
 
         with patch("tasks.pipeline.db") as mock_db, \
-                patch("tasks.pipeline._get_provider_for_stage") as mock_resolve, \
+                patch("tasks.pipeline._get_stage_providers") as mock_resolve, \
                 patch("tasks.pipeline._handle_stage_exception") as mock_handle:
             mock_db.session.get.return_value = article
             mock_resolve.side_effect = RuntimeError("no provider available")
@@ -235,7 +235,7 @@ class TestRunStageProviderResolution:
 
         with patch("tasks.pipeline.db") as mock_db, \
                 patch("schemas.pipeline.get_role_config") as mock_rc, \
-                patch("tasks.pipeline._get_provider_for_stage") as mock_resolve, \
+                patch("tasks.pipeline._get_stage_providers") as mock_resolve, \
                 patch("tasks.pipeline._handle_stage_exception") as mock_handle:
             mock_db.session.get.return_value = article
             mock_rc.return_value = MagicMock()
@@ -251,7 +251,7 @@ class TestRunStageProviderResolution:
 
         with patch("tasks.pipeline.db") as mock_db, \
                 patch("schemas.pipeline.get_role_config") as mock_rc, \
-                patch("tasks.pipeline._get_provider_for_stage") as mock_resolve, \
+                patch("tasks.pipeline._get_stage_providers") as mock_resolve, \
                 patch("tasks.pipeline._handle_circuit_open_module") as mock_circuit, \
                 patch("tasks.pipeline._handle_stage_exception") as mock_handle:
             mock_db.session.get.return_value = MagicMock()
@@ -280,7 +280,7 @@ class TestRunStageProviderResolution:
 
         with patch("tasks.pipeline.db") as mock_db, \
                 patch("schemas.pipeline.get_role_config") as mock_rc, \
-                patch("tasks.pipeline._get_provider_for_stage") as mock_resolve, \
+                patch("tasks.pipeline._get_stage_providers") as mock_resolve, \
                 patch("tasks.pipeline._log_pipeline") as mock_log, \
                 patch("tasks.pipeline.get_metrics"), \
                 patch("tasks.pipeline.record_stage_result"), \

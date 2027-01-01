@@ -353,6 +353,8 @@ class DockerComposeDriver:
             cmd.append("--follow")
         if timestamps:
             cmd.append("--timestamps")
+        if raw:
+            cmd.extend(["--no-color", "--no-log-prefix"])
         if service:
             cmd.append(service)
 

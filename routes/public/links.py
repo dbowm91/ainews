@@ -14,6 +14,8 @@ from routes.public import (
     _rail_stats,
     _get_share_configs,
     _request_variant,
+    _resolve_cached_csrf,
+    _stamp_csrf_placeholder,
     public_bp,
 )
 from services.article import parse_article_json, track_metric
@@ -41,7 +43,7 @@ def article_detail(public_id: str) -> Response:
     cache_key = f"pub:article_detail:v2:view:{_request_variant()}:{public_id}"
     cached = cache.get(cache_key)
     if cached is not None:
-        resp = make_response(cached)
+        resp = make_response(_resolve_cached_csrf(cached))
         resp.headers["Cache-Control"] = (
             "public, max-age=300, stale-while-revalidate=600"
         )
@@ -109,7 +111,7 @@ def article_detail(public_id: str) -> Response:
         )
     # ResponseCache stores JSON values; cache the rendered HTML as text rather
     # than the bytes returned by Response.get_data().
-    cache.set(cache_key, resp.get_data(as_text=True), ttl=300)
+    cache.set(cache_key, _stamp_csrf_placeholder(resp.get_data(as_text=True)), ttl=300)
     return resp
 
 

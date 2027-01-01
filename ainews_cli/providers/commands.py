@@ -132,7 +132,15 @@ def _probe_single(pid: str, pval: dict[str, Any]) -> dict[str, Any]:
     except KeyError:
         return {"id": pid, "success": False, "error": f"Unknown provider type: {ptype}"}
 
-    definition = adapter.build_definition({"id": pid, **pval})
+    try:
+        definition = adapter.build_definition({"id": pid, **pval})
+    except ValueError as exc:
+        return {
+            "id": pid,
+            "type": ptype,
+            "success": False,
+            "error": f"Invalid provider configuration: {exc}",
+        }
     probe_result = adapter.probe(definition, pval.get("config", {}))
     return {
         "id": pid,
@@ -363,7 +371,13 @@ def register_commands(  # noqa: C901
         values = _collect_fields_interactive(adapter, out)
         values["type"] = provider_type
 
-        definition = adapter.build_definition(values)
+        try:
+            definition = adapter.build_definition(values)
+        except ValueError as exc:
+            out.error(
+                f"Invalid provider configuration: {exc}",
+                exit_codes.VALIDATION_ERROR,
+            )
 
         if skip_probe:
             out.warning(
@@ -465,7 +479,13 @@ def register_commands(  # noqa: C901
         ptype = pval.get("type", "unknown")
         adapter = _get_adapter_or_exit(ptype, out)
 
-        definition = adapter.build_definition({"id": provider_id, **pval})
+        try:
+            definition = adapter.build_definition({"id": provider_id, **pval})
+        except ValueError as exc:
+            out.error(
+                f"Invalid provider configuration: {exc}",
+                exit_codes.VALIDATION_ERROR,
+            )
         result = adapter.discover_models(definition, pval.get("config", {}))
 
         if json_mode:

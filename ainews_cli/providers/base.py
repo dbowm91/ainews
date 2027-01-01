@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import re
 import time
-from urllib.parse import urlparse
+from urllib.parse import ParseResult, urlparse
 
 import requests
 
@@ -14,6 +14,25 @@ from ainews_cli.providers.protocol import (
     ProviderInputField,
     ProviderProbeResult,
 )
+
+def parse_endpoint_url(
+    url: object, *, field_name: str = "endpoint"
+) -> tuple[str, ParseResult]:
+    """Validate an HTTP(S) provider endpoint URL and return its parsed parts."""
+    if not isinstance(url, str) or not url.strip():
+        raise ValueError(f"{field_name} must be a non-empty URL")
+    raw = url.strip()
+    try:
+        parsed = urlparse(raw)
+        _ = parsed.port
+    except ValueError as exc:
+        raise ValueError(f"Invalid {field_name} URL: {exc}") from exc
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError(
+            f"{field_name} must be an http:// or https:// URL with a hostname"
+        )
+    return raw.rstrip("/"), parsed
+
 
 TIMEOUT_DEFAULTS: dict[str, float] = {
     "connect": 3,

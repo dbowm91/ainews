@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-from urllib.parse import urlparse
-
 import requests
 
-from ainews_cli.providers.base import BaseProviderAdapter
+from ainews_cli.providers.base import BaseProviderAdapter, parse_endpoint_url
 from ainews_cli.providers.protocol import (
     ModelDiscoveryResult,
     ModelInfo,
@@ -43,8 +41,7 @@ class OllamaProviderAdapter(BaseProviderAdapter):
         ]
 
     def normalize_endpoint(self, context: dict) -> ProviderEndpoint:
-        url = context.get("endpoint", _DEFAULT_ENDPOINT).rstrip("/")
-        parsed = urlparse(url)
+        url, parsed = parse_endpoint_url(context.get("endpoint", _DEFAULT_ENDPOINT))
         display = f"{parsed.scheme}://{parsed.hostname}:{parsed.port or 11434}"
         return ProviderEndpoint(
             base_url=url,

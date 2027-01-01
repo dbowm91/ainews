@@ -15,6 +15,8 @@ import urllib3.connectionpool
 import urllib3.poolmanager
 import urllib3.util.connection
 
+from utils.url import UnsafeURLError
+
 
 class PinnedHTTPConnection(urllib3.connection.HTTPConnection):
     """HTTPConnection that TCP-connects to a pre-validated IP instead of resolving DNS."""
@@ -317,8 +319,12 @@ class PinnedSSRFSessionMixin:
             if not location:
                 break
 
-            redirect_url = urljoin(request.url, location)
-            prepared = prepare_redirect_request(request, resp, redirect_url)
+            try:
+                redirect_url = urljoin(request.url, location)
+                prepared = prepare_redirect_request(request, resp, redirect_url)
+            except (ValueError, requests.exceptions.RequestException) as exc:
+                resp.close()
+                raise UnsafeURLError(f"Invalid redirect location: {exc}") from exc
             try:
                 next_ip = self._resolve_pinned_ip(redirect_url, allow_private)
             except Exception:

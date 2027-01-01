@@ -4,7 +4,11 @@ import time
 
 import requests
 
-from ainews_cli.providers.base import TIMEOUT_DEFAULTS, BaseProviderAdapter
+from ainews_cli.providers.base import (
+    TIMEOUT_DEFAULTS,
+    BaseProviderAdapter,
+    parse_endpoint_url,
+)
 from ainews_cli.providers.protocol import (
     ModelDiscoveryResult,
     ModelInfo,
@@ -52,7 +56,9 @@ class OpenAIProviderAdapter(BaseProviderAdapter):
         ]
 
     def normalize_endpoint(self, context: dict) -> ProviderEndpoint:
-        url = context.get("base_url", _DEFAULT_BASE_URL).rstrip("/")
+        url, _ = parse_endpoint_url(
+            context.get("base_url", _DEFAULT_BASE_URL), field_name="base_url"
+        )
         return ProviderEndpoint(
             base_url=url,
             display_url=url,

@@ -63,7 +63,10 @@ def normalize_url(url: str) -> str:
     if not url:
         return ""
 
-    parsed = urlparse(url)
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return ""
 
     scheme = parsed.scheme.lower() if parsed.scheme else ""
     netloc = parsed.netloc.lower() if parsed.netloc else ""

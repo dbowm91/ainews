@@ -97,7 +97,9 @@ class BaseSourceAdapter(abc.ABC):
     @staticmethod
     def _hash_ext_id(url: str | None = None, title: str | None = None) -> str:
         """Generate a stable external ID from URL or title."""
-        source = normalize_url(url) if url else (title or "")
+        source = normalize_url(url) if url else ""
+        if not source:
+            source = title or ""
         return hashlib.sha256(source.encode()).hexdigest()[:16]
 
     @staticmethod

@@ -4,6 +4,7 @@ from typing import cast
 
 import json
 import logging
+import math
 
 logger = logging.getLogger(__name__)
 
@@ -47,10 +48,24 @@ def serialize_embedding(embedding: list[float]) -> str:
 
 
 def deserialize_embedding(embedding_str: str) -> list[float] | None:
-    """Return None for empty or malformed JSON."""
+    """Return None for empty, malformed, or non-numeric embeddings."""
     if not embedding_str:
         return None
     try:
-        return cast(list[float], json.loads(embedding_str))
-    except (json.JSONDecodeError, TypeError):
+        parsed = json.loads(embedding_str)
+    except (ValueError, TypeError):
         return None
+    if not isinstance(parsed, list):
+        return None
+    values: list[float] = []
+    for item in parsed:
+        if isinstance(item, bool) or not isinstance(item, (int, float)):
+            return None
+        try:
+            number = float(item)
+        except (OverflowError, ValueError):
+            return None
+        if not math.isfinite(number):
+            return None
+        values.append(number)
+    return values

@@ -50,17 +50,17 @@ def replay_article_stage(article_id: int) -> tuple[Response, int]:
     if not stage:
         return api_response(error="stage is required", status=400)
 
-    reason = data.get("reason", "manual_replay")
-    provider_id = data.get("provider_id")
-    model = data.get("model")
-
     from services.pipeline_replay import replay_article_stage, VALID_REPLAY_STAGES
 
-    if stage not in VALID_REPLAY_STAGES:
+    if not isinstance(stage, str) or stage not in VALID_REPLAY_STAGES:
         return api_response(
             error=f"Invalid stage: {stage}. Must be one of: {', '.join(VALID_REPLAY_STAGES)}",
             status=400,
         )
+
+    reason = data.get("reason", "manual_replay")
+    provider_id = data.get("provider_id")
+    model = data.get("model")
 
     from services.audit import log_admin_action
 

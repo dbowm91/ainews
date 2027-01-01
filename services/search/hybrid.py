@@ -92,6 +92,10 @@ class HybridSearchProvider(SearchProvider):
         """Search using FTS5 only; use ``hybrid_search()`` for vector blending."""
         return list(self._fts_provider.search(query, limit=limit, **kwargs))
 
+    def count(self, query: str, **kwargs) -> int:
+        """Return the total FTS match count for the query."""
+        return self._fts_provider.count(query, **kwargs)
+
     @circuit_protected("search_hybrid")
     def hybrid_search(
         self, query: str, limit: int = 10, vector_weight: float = 0.5, **kwargs
@@ -101,6 +105,23 @@ class HybridSearchProvider(SearchProvider):
         Raises ValueError for an out-of-range weight. Result dicts carry
         'id', 'fts_rank', 'vector_score' and 'combined_score'.
         """
+        items, _total = self._hybrid_page(
+            query, limit=limit, vector_weight=vector_weight, **kwargs
+        )
+        return items
+
+    @circuit_protected("search_hybrid")
+    def hybrid_search_page(
+        self, query: str, limit: int = 10, vector_weight: float = 0.5, **kwargs
+    ) -> tuple[list[dict], int]:
+        """Return one ranked page and the total combined candidate count."""
+        return self._hybrid_page(
+            query, limit=limit, vector_weight=vector_weight, **kwargs
+        )
+
+    def _hybrid_page(
+        self, query: str, limit: int, vector_weight: float, **kwargs
+    ) -> tuple[list[dict], int]:
         if not 0 <= vector_weight <= 1:
             raise ValueError("vector_weight must be between 0 and 1")
 
@@ -124,7 +145,7 @@ class HybridSearchProvider(SearchProvider):
         )
 
         offset = (page - 1) * per_page
-        return combined[offset : offset + per_page]
+        return combined[offset : offset + per_page], len(combined)
 
     def _get_fts_results(
         self, query: str, limit: int, category: Optional[str] = None
@@ -306,7 +327,7 @@ def search_articles(
 
     if mode == "hybrid":
         vector_available = SENTENCE_TRANSFORMERS_AVAILABLE
-        results = provider.hybrid_search(
+        results, total = provider.hybrid_search_page(
             query,
             limit=per_page * 3,
             category=category,
@@ -326,13 +347,14 @@ def search_articles(
         ]
         return SearchPage(
             items=items,
-            total=len(items),
+            total=total,
             page=page,
             per_page=per_page,
             vector_available=vector_available,
         )
     else:
         fts_results = provider.search(query, limit=per_page, category=category, page=page, per_page=per_page)
+        total = provider.count(query, category=category)
         items = [
             SearchResultItem(
                 id=r["id"],
@@ -344,7 +366,7 @@ def search_articles(
         ]
         return SearchPage(
             items=items,
-            total=len(items),
+            total=total,
             page=page,
             per_page=per_page,
             vector_available=False,

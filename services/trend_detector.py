@@ -49,7 +49,7 @@ _FALLBACK_PATTERNS = {
         r"\bgolang\b",
         r"\bjavascript\b",
         r"\btypescript\b",
-        r"\bc\+\+\b",
+        r"(?<!\w)c\+\+(?!\+)",
         r"\bopen.?source\b",
         r"\bgithub\b",
     ],

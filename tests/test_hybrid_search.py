@@ -152,6 +152,7 @@ class TestSearchArticlesFunction:
 
         mock_provider = MagicMock()
         mock_provider.search.return_value = [{"id": 1, "rank": 0.9}]
+        mock_provider.count.return_value = 1
         mock_get_provider.return_value = mock_provider
 
         result = search_articles("test", mode="fts")
@@ -168,9 +169,10 @@ class TestSearchArticlesFunction:
         mock_gen_emb.return_value = [0.1] * 384
 
         mock_provider = MagicMock()
-        mock_provider.hybrid_search.return_value = [
-            {"id": 1, "fts_rank": 0.8, "vector_score": 0.7, "combined_score": 0.75},
-        ]
+        mock_provider.hybrid_search_page.return_value = (
+            [{"id": 1, "fts_rank": 0.8, "vector_score": 0.7, "combined_score": 0.75}],
+            1,
+        )
         mock_get_provider.return_value = mock_provider
 
         result = search_articles("test", mode="hybrid")
@@ -184,7 +186,10 @@ class TestSearchArticlesFunction:
         from services.search.hybrid import search_articles, SearchPage
 
         mock_provider = MagicMock()
-        mock_provider.hybrid_search.return_value = [{"id": 1, "fts_rank": 0.9, "vector_score": 0.0, "combined_score": 0.45}]
+        mock_provider.hybrid_search_page.return_value = (
+            [{"id": 1, "fts_rank": 0.9, "vector_score": 0.0, "combined_score": 0.45}],
+            1,
+        )
         mock_get_provider.return_value = mock_provider
 
         result = search_articles("test", mode="hybrid")
@@ -198,6 +203,7 @@ class TestSearchArticlesFunction:
 
         mock_provider = MagicMock()
         mock_provider.search.return_value = []
+        mock_provider.count.return_value = 0
         mock_get_provider.return_value = mock_provider
 
         result = search_articles("test", mode="fts", per_page=500)

@@ -32,13 +32,15 @@ document.addEventListener("DOMContentLoaded", function () {
   /* HTMX error handling - show toast with retry on failed requests */
   document.addEventListener("htmx:responseError", function (e) {
     var detail = e.detail;
-    var status = detail ? detail.status : 0;
-    var statusText = detail ? detail.statusText : "";
+    var xhr = detail ? detail.xhr : null;
+    var requestConfig = detail ? detail.requestConfig : null;
+    var status = xhr ? xhr.status : 0;
+    var statusText = xhr ? xhr.statusText : "";
     var errorMsg = "Request failed. Please try again.";
 
-    if (detail && detail.xhr && detail.xhr.responseText) {
+    if (xhr && xhr.responseText) {
       try {
-        var resp = JSON.parse(detail.xhr.responseText);
+        var resp = JSON.parse(xhr.responseText);
         if (resp && resp.error) {
           errorMsg = resp.error;
         }
@@ -54,29 +56,24 @@ document.addEventListener("DOMContentLoaded", function () {
     msgSpan.textContent = (status ? "[" + status + "] " : "") + errorMsg;
     toast.appendChild(msgSpan);
 
-    if (detail && detail.requestConfig && detail.requestConfig.requestBody) {
+    var retryPath = detail && detail.pathInfo ? detail.pathInfo.requestPath : "";
+    if (requestConfig && xhr && retryPath) {
       var retryBtn = document.createElement("button");
       retryBtn.className = "toast-retry-btn";
       retryBtn.textContent = "retry";
-      retryBtn.setAttribute("data-hx", "true");
       retryBtn.addEventListener("click", function () {
-        var target = detail.target;
-        var verb = detail.requestConfig.verb || "get";
-        var path = detail.path;
-        if (detail.requestConfig.requestBody && verb === "get") {
-          path = path + (path.includes("?") ? "&" : "?") + detail.requestConfig.requestBody;
+        if (typeof htmx !== "undefined" && typeof htmx.ajax === "function") {
+          var options = {
+            target: detail.target,
+            swap: "innerHTML",
+          };
+          var values = requestConfig.formData || requestConfig.parameters;
+          if (values) {
+            options.values = values;
+          }
+          htmx.ajax(requestConfig.verb || "get", retryPath, options);
         }
-        var hxAttrs = {
-          "hx-get": path,
-          "hx-target": target,
-          "hx-swap": "innerHTML",
-          "hx-indicator": ".htmx-indicator",
-        };
-        for (var attr in hxAttrs) {
-          toast.setAttribute(attr, hxAttrs[attr]);
-        }
-        htmx.process(toast);
-        htmx.trigger(toast, "click");
+        clearTimeout(dismissTimer);
         toast.remove();
       });
       toast.appendChild(retryBtn);

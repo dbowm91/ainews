@@ -158,6 +158,66 @@ def _drop_header(headers: dict[str, str], name: str) -> None:
             headers.pop(key, None)
 
 
+_SENSITIVE_HEADER_MARKERS = (
+    "auth",
+    "key",
+    "token",
+    "secret",
+    "cookie",
+    "credential",
+    "session",
+    "signature",
+    "password",
+)
+_AUTH_VALUE_SCHEMES = frozenset(
+    {
+        "bearer",
+        "basic",
+        "digest",
+        "token",
+        "negotiate",
+        "oauth",
+        "aws4-hmac-sha256",
+    }
+)
+
+
+def _header_is_sensitive(name: str, value: object) -> bool:
+    """Return whether a header carries credentials or host-scoped state."""
+    if any(marker in name.lower() for marker in _SENSITIVE_HEADER_MARKERS):
+        return True
+    raw = value.decode("latin-1") if isinstance(value, bytes) else str(value)
+    first = raw.strip().split(None, 1)[0].lower() if raw.strip() else ""
+    return first in _AUTH_VALUE_SCHEMES
+
+
+def _get_header(headers: dict[str, str], name: str) -> str | None:
+    """Return a header value case-insensitively."""
+    for key, value in headers.items():
+        if key.lower() == name.lower():
+            return value
+    return None
+
+
+def _merge_cookie_headers(old: str, new: str) -> str:
+    """Merge cookie pairs with new values overriding same-name old values."""
+    pairs: dict[str, str] = {}
+    order: list[str] = []
+    for raw in (old, new):
+        for part in raw.split(";"):
+            part = part.strip()
+            if not part:
+                continue
+            name, sep, value = part.partition("=")
+            name = name.strip()
+            if not name:
+                continue
+            if name not in pairs:
+                order.append(name)
+            pairs[name] = f"{name}={value}" if sep else name
+    return "; ".join(pairs[name] for name in order)
+
+
 def prepare_redirect_request(
     request: requests.PreparedRequest,
     response: requests.Response,
@@ -186,9 +246,14 @@ def prepare_redirect_request(
         )
     except ValueError:
         scope_changed = True
+    old_cookie_header = ""
     if scope_changed:
-        for name in ("Authorization", "Cookie", "Proxy-Authorization"):
-            _drop_header(headers, name)
+        for name, value in list(headers.items()):
+            if _header_is_sensitive(name, value):
+                headers.pop(name, None)
+    else:
+        old_cookie_header = _get_header(headers, "Cookie") or ""
+        _drop_header(headers, "Cookie")
 
     data = request.body if method != "GET" else None
     prepared = requests.Request(
@@ -196,6 +261,10 @@ def prepare_redirect_request(
     ).prepare()
     if not scope_changed:
         prepared.prepare_cookies(response.cookies)
+        new_cookie_header = prepared.headers.get("Cookie") or ""
+        merged_cookies = _merge_cookie_headers(old_cookie_header, new_cookie_header)
+        if merged_cookies:
+            prepared.headers["Cookie"] = merged_cookies
     return prepared
 
 

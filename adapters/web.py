@@ -157,12 +157,12 @@ class WebAdapter(BaseSourceAdapter):
                 continue
             href = link_el.get(link_attr)
             if href:
-                urls.append(urljoin(cfg.base_url, href))
+                urls.append(urljoin(url, href))
 
         if pag.enabled and pag.next_link_selector and depth < pag.max_pages and len(urls) < cfg.max_items:
             next_el = soup.select_one(pag.next_link_selector)
             if next_el and next_el.get("href"):
-                next_url = urljoin(cfg.base_url, next_el["href"])
+                next_url = urljoin(url, next_el["href"])
                 remaining = cfg.max_items - len(urls)
                 next_urls = self._scrape_listing(next_url, depth + 1)
                 urls.extend(next_urls[:remaining])

@@ -222,9 +222,9 @@ class TestClassify:
         from services.trend_detector import classify
         assert classify("AILING health system") == ["other"]
 
-    def test_classify_programming_cpp_no_match_due_to_pattern(self):
+    def test_classify_programming_cpp(self):
         from services.trend_detector import classify
-        assert classify("C++ performance tips") == ["other"]
+        assert "programming" in classify("C++ performance tips")
 
     def test_classify_empty_title_text_matches(self):
         from services.trend_detector import classify

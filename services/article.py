@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from flask import current_app, has_app_context
 from sqlalchemy import Column, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import joinedload
@@ -49,15 +50,24 @@ _search_logger = ThreadPoolExecutor(
 
 def _log_search_query(query: str, results_count: int) -> None:
     """Log a search query to the SearchQuery table (async fire-and-forget)."""
+    if not has_app_context():
+        logger.warning("Cannot log search query without an application context")
+        return
+    app = current_app._get_current_object()  # type: ignore[attr-defined]
+
     def _async_log():
         try:
-            from extensions import db
-            from models import SearchQuery
+            with app.app_context():
+                from models import SearchQuery
 
-            sq = SearchQuery(query=query[:256], results_count=results_count)
-            db.session.add(sq)
-            db.session.commit()
-        except (ImportError, SQLAlchemyError) as e:
+                try:
+                    sq = SearchQuery(query=query[:256], results_count=results_count)
+                    db.session.add(sq)
+                    db.session.commit()
+                except SQLAlchemyError:
+                    db.session.rollback()
+                    raise
+        except Exception as e:  # noqa: BLE001 - background logging must not crash
             logger.warning("Failed to log search query '%s': %s", query[:50], e)
 
     _search_logger.submit(_async_log)

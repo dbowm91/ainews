@@ -354,13 +354,13 @@ def _process_edit_form(article, form_data, original_fa):
         if original_fa.get(preserve_key):
             fa[preserve_key] = original_fa[preserve_key]
 
-    new_category = form_data.get("category", article.category).strip()
+    new_category = form_data.get("category", article.category or "").strip()
     valid_categories = set(_admin_categories())
     if new_category in valid_categories:
         article.category = new_category
 
     new_status = form_data.get(
-        "pipeline_status", article.pipeline_status,
+        "pipeline_status", article.pipeline_status or "",
     ).strip()
     if new_status in VALID_PIPELINE_STATUSES:
         article.pipeline_status = new_status

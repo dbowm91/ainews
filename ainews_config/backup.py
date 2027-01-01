@@ -1074,7 +1074,7 @@ def _prune_by_total_bytes(
         if name not in kept_names:
             total_size += _get_backup_size(path)
 
-    candidates.sort(key=lambda x: x[2])
+    candidates.sort(key=lambda x: x[2], reverse=True)
     still_keep: list[tuple[str, Path, float]] = []
     newly_delete: list[tuple[str, Path, float]] = []
     for entry in candidates:
@@ -1151,8 +1151,8 @@ def prune_backups(
             len(backup_dirs) - 1
         )
         candidates_for_deletion.sort(key=lambda x: x[2])
-        still_keep = candidates_for_deletion[:excess]
-        newly_delete = candidates_for_deletion[excess:]
+        still_keep = candidates_for_deletion[-excess:]
+        newly_delete = candidates_for_deletion[:-excess]
         kept.extend(name for name, _, _ in still_keep)
         candidates_for_deletion = newly_delete
 
@@ -1833,6 +1833,15 @@ def _start_services(lifecycle: LifecycleOperations | None) -> bool:
     return started
 
 
+def _restart_services_after_failure(lifecycle: LifecycleOperations | None) -> None:
+    if lifecycle is None:
+        return
+    try:
+        _start_services(lifecycle)
+    except Exception as e:  # noqa: BLE001 - recovery must not mask restore failure
+        logger.error("Failed to restart services after restore failure: %s", e)
+
+
 def _verify_post_restore_health(
     lifecycle: LifecycleOperations | None,
 ) -> bool:
@@ -1877,6 +1886,25 @@ def _apply_restore_migrations(plan: RestorePlan, staging_dir: Path) -> None:
         )
 
 
+def _apply_restore_plan(
+    backup_dir: Path,
+    plan: RestorePlan,
+    staging_dir: Path,
+    paths: ResolvedPaths,
+) -> None:
+    """Stage, validate, migrate, and apply the restore sections."""
+    staging_dir.mkdir(parents=True, exist_ok=True)
+    _stage_sections(backup_dir, plan, staging_dir)
+    _validate_staged_files(staging_dir, plan)
+    _apply_restore_migrations(plan, staging_dir)
+    if _CONFIG_SECTION_NAME in plan.sections:
+        _apply_config_restore(staging_dir, paths)
+    if _DATABASE_SECTION_NAME in plan.sections:
+        _apply_database_restore(staging_dir, paths)
+    if _INSTALL_METADATA_SECTION_NAME in plan.sections:
+        _apply_metadata_restore(staging_dir, paths)
+
+
 def restore_backup(
     paths: ResolvedPaths,
     backup_id: str,
@@ -1897,14 +1925,15 @@ def restore_backup(
     backup_base = paths.backup_dir.path
     backup_dir = backup_base / backup_id
 
-    _stop_services(lifecycle)
-
     safety_backup_id: str | None = None
     lock_fd: int | None = None
     staging_dir = backup_base / f".restore-staging-{backup_id}"
+    services_stopped = False
 
     try:
         lock_fd = _acquire_lock(paths.state_dir.path / _RESTORE_LOCK)
+        services_stopped = lifecycle is not None
+        _stop_services(lifecycle)
 
         try:
             safety_backup = create_backup(paths)
@@ -1913,36 +1942,27 @@ def restore_backup(
         except (BackupError, OSError) as e:
             logger.warning("Could not create safety backup: %s", e)
 
-        staging_dir.mkdir(parents=True, exist_ok=True)
-        _stage_sections(backup_dir, plan, staging_dir)
-
-        _validate_staged_files(staging_dir, plan)
-
-        _apply_restore_migrations(plan, staging_dir)
-
-        if _CONFIG_SECTION_NAME in plan.sections:
-            _apply_config_restore(staging_dir, paths)
-
-        if _DATABASE_SECTION_NAME in plan.sections:
-            _apply_database_restore(staging_dir, paths)
-
-        if _INSTALL_METADATA_SECTION_NAME in plan.sections:
-            _apply_metadata_restore(staging_dir, paths)
+        _apply_restore_plan(backup_dir, plan, staging_dir, paths)
 
         restore_id = f"restore-{_make_backup_id(_get_application_version())}"
         _record_restore(backup_base, backup_id, restore_id)
 
         started = _start_services(lifecycle)
+        services_stopped = not started and lifecycle is not None
         healthy = _verify_post_restore_health(lifecycle)
         if not started or not healthy:
             logger.error("Post-restore health check failed — initiating rollback")
             if safety_backup_id is not None:
-                _rollback_restore(paths, safety_backup_id, lifecycle)
+                if _rollback_restore(paths, safety_backup_id, lifecycle):
+                    services_stopped = False
+                else:
+                    services_stopped = lifecycle is not None
             raise RestoreError(
                 message="Restore failed health check",
                 code="HEALTH_CHECK_FAILED",
             )
 
+        services_stopped = False
         logger.info("Restore completed from backup: %s", backup_id)
         return replace(plan, safety_backup_id=safety_backup_id)
 
@@ -1951,15 +1971,20 @@ def restore_backup(
     except Exception as e:
         if safety_backup_id is not None:
             logger.error("Restore failed (%s) — initiating rollback", e)
-            _rollback_restore(paths, safety_backup_id, lifecycle)
+            if _rollback_restore(paths, safety_backup_id, lifecycle):
+                services_stopped = False
+            else:
+                services_stopped = lifecycle is not None
         raise RestoreError(
             message=f"Restore failed: {e}",
             code="RESTORE_FAILED",
         ) from e
     finally:
-        if staging_dir.exists():
-            shutil.rmtree(staging_dir, ignore_errors=True)
+        if services_stopped:
+            _restart_services_after_failure(lifecycle)
         if lock_fd is not None:
+            if staging_dir.exists():
+                shutil.rmtree(staging_dir, ignore_errors=True)
             _release_lock(lock_fd)
 
 
@@ -1967,16 +1992,18 @@ def _rollback_restore(
     paths: ResolvedPaths,
     safety_backup_id: str,
     lifecycle: LifecycleOperations | None = None,
-) -> None:
+) -> bool:
     logger.info("Rolling back to safety backup: %s", safety_backup_id)
     try:
         if lifecycle is not None:
             lifecycle.stop_services()
 
-        restore_backup_inner(paths, safety_backup_id, lifecycle=lifecycle)
+        restarted = restore_backup_inner(paths, safety_backup_id, lifecycle=lifecycle)
         logger.info("Rollback completed successfully")
+        return restarted
     except Exception as e:  # noqa: BLE001 — rollback must not propagate
         logger.error("Rollback also failed: %s", e)
+        return False
 
 
 def restore_backup_inner(
@@ -1984,37 +2011,25 @@ def restore_backup_inner(
     backup_id: str,
     *,
     lifecycle: LifecycleOperations | None = None,
-) -> None:
+) -> bool:
     """Restore without lock acquisition or safety backup (for rollback use)."""
     plan = plan_restore(paths, backup_id, dry_run=False)
 
     backup_base = paths.backup_dir.path
     backup_dir = backup_base / backup_id
     staging_dir = backup_base / f".restore-staging-{backup_id}"
+    restarted = True
 
     try:
-        staging_dir.mkdir(parents=True, exist_ok=True)
-        _stage_sections(backup_dir, plan, staging_dir)
-
-        _validate_staged_files(staging_dir, plan)
-
-        _apply_restore_migrations(plan, staging_dir)
-
-        if _CONFIG_SECTION_NAME in plan.sections:
-            _apply_config_restore(staging_dir, paths)
-
-        if _DATABASE_SECTION_NAME in plan.sections:
-            _apply_database_restore(staging_dir, paths)
-
-        if _INSTALL_METADATA_SECTION_NAME in plan.sections:
-            _apply_metadata_restore(staging_dir, paths)
+        _apply_restore_plan(backup_dir, plan, staging_dir, paths)
 
         if lifecycle is not None:
-            lifecycle.start_services(timeout=120)
+            restarted = bool(lifecycle.start_services(timeout=120))
 
     finally:
         if staging_dir.exists():
             shutil.rmtree(staging_dir, ignore_errors=True)
+    return restarted
 
 
 def pin_backup(backup_base: Path, backup_id: str) -> None:

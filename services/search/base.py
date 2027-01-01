@@ -50,6 +50,11 @@ class SearchProvider(abc.ABC):
         ...
 
     @abc.abstractmethod
+    def count(self, query: str, **kwargs) -> int:
+        """Return the total number of matching articles for the query."""
+        ...
+
+    @abc.abstractmethod
     def index_article(self, article) -> None:
         """Index or update an article in the search index."""
         ...
@@ -74,6 +79,15 @@ class SearchProvider(abc.ABC):
         Defaults to ``search()``; subclasses override for true hybrid ranking.
         """
         return self.search(query, limit=limit, **kwargs)
+
+    def hybrid_search_page(
+        self, query: str, limit: int = 10, vector_weight: float = 0.5, **kwargs
+    ) -> tuple[list[dict], int]:
+        """Return one hybrid result page and the total candidate count."""
+        results = self.hybrid_search(
+            query, limit=limit, vector_weight=vector_weight, **kwargs
+        )
+        return results, len(results)
 
 
 class SearchProviderManager:

@@ -290,6 +290,8 @@ def memory_item_action(memory_id: int):  # noqa: C901 - lifecycle mutation and a
         return jsonify({"error": "not_found"}), 404
     payload = request_json_object() or {}
     action = payload.get("action")
+    if not isinstance(action, str):
+        return jsonify({"error": "unsupported_action"}), 400
     reason = str(payload.get("reason") or "").strip()
     if action in {"archive", "supersede"} and len(reason) < 10:
         return jsonify({"error": "reason_required", "minimum_length": 10}), 400
@@ -303,7 +305,11 @@ def memory_item_action(memory_id: int):  # noqa: C901 - lifecycle mutation and a
         successor = None
         if action == "supersede":
             successor_id = payload.get("successor_id")
-            successor = db.session.get(MemoryItem, successor_id) if isinstance(successor_id, int) else None
+            successor = (
+                db.session.get(MemoryItem, successor_id)
+                if isinstance(successor_id, int) and not isinstance(successor_id, bool)
+                else None
+            )
             if successor is None or successor.id == item.id or successor.owner_category != item.owner_category:
                 return jsonify({"error": "valid_same_category_successor_required"}), 400
             db.session.add(MemoryLineage(
@@ -362,9 +368,18 @@ def memory_backfill_preview():
     from services.memory.lifecycle import backfill_legacy_memories
 
     payload = request_json_object() or {}
+    batch_size = payload.get("batch_size", 100)
+    offset = payload.get("offset", 0)
+    if (
+        isinstance(batch_size, bool)
+        or not isinstance(batch_size, int)
+        or isinstance(offset, bool)
+        or not isinstance(offset, int)
+    ):
+        return jsonify({"error": "invalid_pagination"}), 400
     result = backfill_legacy_memories(
-        batch_size=payload.get("batch_size", 100),
-        offset=payload.get("offset", 0),
+        batch_size=batch_size,
+        offset=offset,
         dry_run=True,
     )
     return jsonify(result)

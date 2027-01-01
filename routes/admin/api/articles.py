@@ -567,6 +567,11 @@ def trigger_article_pipeline(article_id: int) -> tuple[Response, int] | Response
         "edit": ("tasks.edit", "edit_article"),
     }
 
+    if stage is not None and not isinstance(stage, str):
+        return api_response(
+            error=f"Invalid stage. Must be one of: {', '.join(stage_to_task.keys())}",
+            status=400,
+        )
     if stage and stage not in stage_to_task:
         return api_response(
             error=f"Invalid stage. Must be one of: {', '.join(stage_to_task.keys())}",

@@ -61,7 +61,7 @@ class BaseSourceAdapter(abc.ABC):
                 item = self.parse_item(raw)
                 if item is not None:
                     parsed.append(item)
-            except (ValueError, KeyError, AttributeError) as e:
+            except (ValueError, KeyError, AttributeError, OverflowError) as e:
                 logger.warning("[%s] Parse error: %s", self.source_id, e)
         logger.info(
             f"[{self.source_id}] Fetched {len(raw_items)}, parsed {len(parsed)}"
@@ -133,7 +133,7 @@ def _classify_topics(text: str) -> list[str]:
         ],
         "programming": [
             r"\brust\b", r"\bpython\b", r"\bgolang\b", r"\bjavascript\b",
-            r"\btypescript\b", r"\bc\+\+\b", r"\bopen.?source\b", r"\bgithub\b",
+            r"\btypescript\b", r"(?<!\w)c\+\+(?!\+)", r"\bopen.?source\b", r"\bgithub\b",
         ],
         "hardware": [
             r"\bgpu\b", r"\bchip\b", r"\bsemiconductor\b", r"\bnvidia\b",

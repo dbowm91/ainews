@@ -2,7 +2,7 @@ import hashlib
 import logging
 from datetime import datetime, timezone
 from typing import Any, Optional
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 import requests
 
@@ -12,6 +12,22 @@ from schemas.source import APIConfig
 from utils.url import UnsafeURLError, validate_url_safe
 
 logger = logging.getLogger(__name__)
+
+
+def _url_origin(url: str) -> tuple[str, str, int | None] | None:
+    """Return a normalized (scheme, host, port) tuple, or None if malformed."""
+    try:
+        parsed = urlparse(url)
+        port = parsed.port
+    except ValueError:
+        return None
+    scheme = (parsed.scheme or "").lower()
+    if port is None:
+        if scheme == "https":
+            port = 443
+        elif scheme == "http":
+            port = 80
+    return scheme, (parsed.hostname or "").lower(), port
 
 
 @register_adapter("api")
@@ -43,6 +59,7 @@ class APIAdapter(BaseSourceAdapter):
 
         all_items: list[Any] = []
         next_url = cfg.list_url
+        base_origin = _url_origin(cfg.list_url)
         pages_fetched = 0
 
         while next_url and pages_fetched < cfg.pagination.max_pages:
@@ -79,6 +96,14 @@ class APIAdapter(BaseSourceAdapter):
                 except UnsafeURLError as e:
                     logger.warning(
                         "[%s] Stopping API pagination at unsafe URL: %s", self.source_id, e,
+                    )
+                    break
+                next_origin = _url_origin(next_url)
+                if next_origin is None or next_origin != base_origin:
+                    logger.warning(
+                        "[%s] Stopping API pagination at cross-origin URL: %s",
+                        self.source_id,
+                        next_url,
                     )
                     break
 
@@ -122,7 +147,7 @@ class APIAdapter(BaseSourceAdapter):
         return None
 
     def _increment_query_param(self, page: int) -> str:
-        from urllib.parse import parse_qs, urlencode, urlparse
+        from urllib.parse import parse_qs, urlencode
 
         parsed = urlparse(self._current_url)
         qs = parse_qs(parsed.query)
@@ -155,7 +180,7 @@ class APIAdapter(BaseSourceAdapter):
             if fmt == "unix":
                 try:
                     published = datetime.fromtimestamp(float(pub_raw), tz=timezone.utc)
-                except (ValueError, TypeError, OSError):
+                except (ValueError, TypeError, OSError, OverflowError):
                     pass
             elif fmt == "iso":
                 try:

@@ -112,6 +112,36 @@ class SQLiteFTSProvider(SearchProvider):
         result = db.session.execute(sql, params)
         return [{"id": r[0], "rank": r[1]} for r in result.fetchall()]
 
+    def count(self, query: str, **kwargs) -> int:
+        """Return the total number of published articles matching the query."""
+        category = kwargs.get("category")
+        fts_query = _build_fts_query(query)
+        if not fts_query:
+            return 0
+
+        if category:
+            sql = text(f"""
+                SELECT COUNT(*)
+                FROM articles_fts fts
+                JOIN articles a ON a.id = fts.rowid
+                WHERE articles_fts MATCH :query
+                  AND {published_sql_predicate('a')}
+                  AND a.category = :category
+            """)
+            params = {"query": fts_query, "category": category}
+        else:
+            sql = text(f"""
+                SELECT COUNT(*)
+                FROM articles_fts fts
+                JOIN articles a ON a.id = fts.rowid
+                WHERE articles_fts MATCH :query
+                  AND {published_sql_predicate('a')}
+            """)
+            params = {"query": fts_query}
+
+        total = db.session.execute(sql, params).scalar()
+        return int(total or 0)
+
     def index_article(self, article) -> None:
         """Index or update an article in the FTS5 search index."""
         try:

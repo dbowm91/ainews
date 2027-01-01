@@ -92,6 +92,7 @@ def crawl_source(self, source_config: dict, run_id: int, _signature: str | None 
         logger.debug("Acquired new crawl lock for source %s", source_id)
 
     adapter = None
+    source = None
     try:
         source = Source.query.filter_by(source_key=source_id).first()
 

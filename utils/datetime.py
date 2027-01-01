@@ -13,6 +13,19 @@ def parse_date(date_str: str) -> datetime | None:
         return None
 
     date_str = date_str.strip()
+    if not date_str:
+        return None
+
+    iso_candidate = date_str
+    if iso_candidate.endswith(("Z", "z")):
+        iso_candidate = iso_candidate[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(iso_candidate)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt
+    except ValueError:
+        pass
 
     formats = [
         "%Y-%m-%dT%H:%M:%S.%fZ",
@@ -41,9 +54,15 @@ def parse_date(date_str: str) -> datetime | None:
 
     try:
         from email.utils import parsedate_to_datetime
-        return parsedate_to_datetime(date_str)
-    except (ValueError, TypeError):
+
+        dt = parsedate_to_datetime(date_str)
+    except (ValueError, TypeError, IndexError):
         return None
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
 
 
 def format_date(dt: datetime) -> str:

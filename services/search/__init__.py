@@ -101,18 +101,27 @@ def _run_provider_attempt(candidate_id: str, query: str, max_results: int, remai
     try:
         future = _SEARCH_EXECUTOR.submit(_provider_call, provider, query, max_results, remaining)
     except BaseException:
+        breaker.record_failure()
         _SEARCH_SLOTS.release()
         raise
     future.add_done_callback(lambda _: _SEARCH_SLOTS.release())
     try:
-        return future.result(timeout=max(0.001, remaining))
+        outcome = future.result(timeout=max(0.001, remaining))
     except FutureTimeout:
         future.cancel()  # best effort; a running legacy request may continue
+        breaker.record_failure()
         return _make_failure(candidate_id, TimeoutError("search deadline exceeded"), deadline=True)
     except _TRANSIENT_EXCEPTIONS as exc:
+        breaker.record_failure()
         return _make_failure(candidate_id, exc)
     except (ValueError, TypeError, AttributeError, RuntimeError) as exc:
+        breaker.record_failure()
         return _make_failure(candidate_id, exc)
+    if outcome.status is SearchStatus.FAILED:
+        breaker.record_failure()
+    else:
+        breaker.record_success()
+    return outcome
 
 
 def search_web_detailed(

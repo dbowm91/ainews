@@ -15,7 +15,7 @@ from constants import (
 )
 from extensions import db
 from models import Article
-from services.circuit_breaker import CircuitOpenError, get_breaker
+from services.circuit_breaker import CircuitOpenError, State, get_breaker
 from services.config_utils import get_config_with_default
 from services.llm import (
     get_provider_chain,
@@ -267,7 +267,7 @@ def _try_stage_work(stage: str, work_fn, article, providers=None, rc=None):
                 )
                 continue
             try:
-                return work_fn(article, provider, model, max_tokens), provider_id, model
+                result = work_fn(article, provider, model, max_tokens)
             except AuthError as auth_err:
                 logger.error(
                     "Provider %s non-retryable authentication error (%s), abandoning stage",
@@ -283,6 +283,18 @@ def _try_stage_work(stage: str, work_fn, article, providers=None, rc=None):
                 )
                 last_error = transient_err
                 continue
+            except Exception as exc:  # Record failures the dispatcher did not classify
+                breaker.record_failure()
+                logger.warning(
+                    "Provider %s/%s failed with %s, recording breaker failure",
+                    provider_id,
+                    model,
+                    type(exc).__name__,
+                )
+                raise
+            if breaker.state is State.HALF_OPEN:
+                breaker.record_success()
+            return result, provider_id, model
         finally:
             if fallback_limiter is not None:
                 fallback_limiter.release(provider_id, model)

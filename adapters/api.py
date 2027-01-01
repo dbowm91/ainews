@@ -2,13 +2,14 @@ import hashlib
 import logging
 from datetime import datetime, timezone
 from typing import Any, Optional
+from urllib.parse import urljoin
 
 import requests
 
 from adapters.base import BaseSourceAdapter, RawItem, register_adapter
 from adapters.session import get_crawl_session
 from schemas.source import APIConfig
-from utils.url import validate_url_safe
+from utils.url import UnsafeURLError, validate_url_safe
 
 logger = logging.getLogger(__name__)
 
@@ -21,9 +22,20 @@ class APIAdapter(BaseSourceAdapter):
         super().__init__(*args, **kwargs)
         self._session = get_crawl_session()
         self._user_agent = self.adapter_config.user_agent
+        self._current_url = ""
 
     def close(self):
         pass
+
+    def _request_headers(self) -> dict[str, str]:
+        cfg = self.adapter_config
+        headers = {"User-Agent": self._user_agent}
+        if cfg.api_key:
+            if cfg.auth_header:
+                headers[cfg.auth_header] = f"Bearer {cfg.api_key}"
+            else:
+                headers["Authorization"] = f"Bearer {cfg.api_key}"
+        return headers
 
     def fetch(self) -> list[Any]:
         cfg = self.adapter_config
@@ -35,7 +47,7 @@ class APIAdapter(BaseSourceAdapter):
 
         while next_url and pages_fetched < cfg.pagination.max_pages:
             self._current_url = next_url
-            resp = self._session.get(next_url, headers={"User-Agent": self._user_agent}, timeout=cfg.request_timeout)
+            resp = self._session.get(next_url, headers=self._request_headers(), timeout=cfg.request_timeout)
             resp.raise_for_status()
             data = resp.json()
 
@@ -62,7 +74,13 @@ class APIAdapter(BaseSourceAdapter):
                 break
             next_url = self._get_next_url(data, cfg.pagination, pages_fetched)
             if next_url:
-                validate_url_safe(next_url)
+                try:
+                    validate_url_safe(next_url)
+                except UnsafeURLError as e:
+                    logger.warning(
+                        "[%s] Stopping API pagination at unsafe URL: %s", self.source_id, e,
+                    )
+                    break
 
         if cfg.item_url:
             ext_id_path = cfg.fields.get("external_id", "$.id")
@@ -96,7 +114,9 @@ class APIAdapter(BaseSourceAdapter):
     def _get_next_url(self, data: Any, pagination: Any, current_page: int) -> Optional[str]:
         if pagination.type == "next_link" and pagination.next_link_selector:
             result = self._resolve_path(data, pagination.next_link_selector)
-            return result if isinstance(result, str) else None
+            if not isinstance(result, str) or not result.strip():
+                return None
+            return urljoin(self._current_url, result)
         if pagination.type == "query_param":
             return self._increment_query_param(current_page)
         return None
@@ -139,8 +159,12 @@ class APIAdapter(BaseSourceAdapter):
                     pass
             elif fmt == "iso":
                 try:
-                    raw_str = str(pub_raw).strip().replace("Z", "+00:00")
+                    raw_str = str(pub_raw).strip()
+                    if raw_str.endswith(("Z", "z")):
+                        raw_str = raw_str[:-1] + "+00:00"
                     published = datetime.fromisoformat(raw_str)
+                    if published.tzinfo is None:
+                        published = published.replace(tzinfo=timezone.utc)
                 except (ValueError, TypeError):
                     pass
 
@@ -187,16 +211,12 @@ class APIAdapter(BaseSourceAdapter):
         try:
             url = cfg.item_url.format(id=item_id)
             validate_url_safe(url)
-            headers = {"User-Agent": self._user_agent}
-            if cfg.api_key:
-                if cfg.auth_header:
-                    headers[cfg.auth_header] = f"Bearer {cfg.api_key}"
-                else:
-                    headers["Authorization"] = f"Bearer {cfg.api_key}"
-            resp = self._session.get(url, headers=headers, timeout=cfg.request_timeout)
+            resp = self._session.get(url, headers=self._request_headers(), timeout=cfg.request_timeout)
             if resp.ok:
                 result = resp.json()
                 return result if isinstance(result, dict) else None
+        except UnsafeURLError as e:
+            logger.warning("[%s] Blocked unsafe API item URL: %s", self.source_id, e)
         except requests.RequestException as e:
             logger.warning("Failed to fetch item from API: %s", type(e).__name__)
         return None

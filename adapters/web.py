@@ -136,7 +136,11 @@ class WebAdapter(BaseSourceAdapter):
         if pag.enabled and depth >= pag.max_pages:
             return []
 
-        soup = self._polite_get(url)
+        try:
+            soup = self._polite_get(url)
+        except UnsafeURLError as e:
+            logger.warning("[%s] Blocked unsafe listing URL %s: %s", self.source_id, url, e)
+            return []
         if not soup:
             return []
 

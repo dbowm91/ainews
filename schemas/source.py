@@ -4,7 +4,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from schemas.common import (
     BASE_DIR,
@@ -97,10 +97,16 @@ class WebConfig(BaseModel):
     listing: ListingConfig
     article: ArticleSelectors
     max_items: int = Field(default=50, ge=1, le=200, description="Maximum number of articles to collect per listing page")
-    request_delay_min: float = Field(default=1.5, description="Minimum delay between HTTP requests in seconds")
-    request_delay_max: float = Field(default=4.0, description="Maximum delay between HTTP requests in seconds")
+    request_delay_min: float = Field(default=1.5, ge=0.0, description="Minimum delay between HTTP requests in seconds")
+    request_delay_max: float = Field(default=4.0, ge=0.0, description="Maximum delay between HTTP requests in seconds")
     max_retries: int = 3
     user_agent: str = "AINewsBot/1.0"
+
+    @model_validator(mode="after")
+    def validate_request_delays(self) -> "WebConfig":
+        if self.request_delay_min > self.request_delay_max:
+            raise ValueError("request_delay_min must not exceed request_delay_max")
+        return self
 
 
 ADAPTER_CONFIGS: dict[str, type[BaseModel]] = {

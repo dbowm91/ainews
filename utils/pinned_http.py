@@ -118,10 +118,13 @@ class PinnedIPAdapter(requests.adapters.HTTPAdapter):
 
     def _host_header(self) -> str:
         """Return the Host header value, including port for non-default ports."""
+        host = self.original_host
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
         default_port = 443 if self.scheme == "https" else 80
         if self.original_port is not None and self.original_port != default_port:
-            return f"{self.original_host}:{self.original_port}"
-        return self.original_host
+            return f"{host}:{self.original_port}"
+        return host
 
     def init_poolmanager(self, *args, **kwargs):
         self.poolmanager = PinnedPoolManager(
@@ -134,6 +137,16 @@ class PinnedIPAdapter(requests.adapters.HTTPAdapter):
     ) -> requests.Response:
         request.headers["Host"] = self._host_header()
         return super().send(request, **kwargs)
+
+
+def _default_port(scheme: str | bytes) -> int | None:
+    raw = scheme.decode() if isinstance(scheme, bytes) else scheme
+    normalized = (raw or "").lower()
+    if normalized == "https":
+        return 443
+    if normalized == "http":
+        return 80
+    return None
 
 
 def _drop_header(headers: dict[str, str], name: str) -> None:
@@ -162,10 +175,16 @@ def prepare_redirect_request(
     try:
         orig = urlparse(request.url)
         new = urlparse(redirect_url)
-        host_changed = (orig.hostname or "").lower() != (new.hostname or "").lower()
+        orig_port = orig.port if orig.port is not None else _default_port(orig.scheme)
+        new_port = new.port if new.port is not None else _default_port(new.scheme)
+        scope_changed = (
+            (orig.scheme or "").lower() != (new.scheme or "").lower()
+            or (orig.hostname or "").lower() != (new.hostname or "").lower()
+            or orig_port != new_port
+        )
     except ValueError:
-        host_changed = True
-    if host_changed:
+        scope_changed = True
+    if scope_changed:
         for name in ("Authorization", "Cookie", "Proxy-Authorization"):
             _drop_header(headers, name)
 
@@ -173,7 +192,7 @@ def prepare_redirect_request(
     prepared = requests.Request(
         method=method, url=redirect_url, headers=headers, data=data,
     ).prepare()
-    if not host_changed:
+    if not scope_changed:
         prepared.prepare_cookies(response.cookies)
     return prepared
 

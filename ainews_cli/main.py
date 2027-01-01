@@ -892,6 +892,7 @@ def onboard(  # noqa: C901 - JSON and interactive flows share one command
                     "error": failed.message,
                     "error_code": failed.error_code,
                 })
+                raise typer.Exit(code=exit_codes.CONFIG_ERROR)
             else:
                 _out.error(
                     f"Onboarding failed at stage '{failed.stage}': {failed.message}",
@@ -924,6 +925,7 @@ def onboard(  # noqa: C901 - JSON and interactive flows share one command
                     "failed_stage": failed.stage,
                     "error": failed.message,
                 })
+                raise typer.Exit(code=exit_codes.CONFIG_ERROR)
             else:
                 _out.error(
                     f"Onboarding failed at stage '{failed.stage}': {failed.message}",

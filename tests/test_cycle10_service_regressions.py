@@ -308,8 +308,9 @@ class TestSearchAttemptCapacity:
         second = search._run_provider_attempt("cand", "query", 3, 5.0)
         assert second.status is SearchStatus.OK
         assert provider.calls == 1
-        assert breaker._state is State.HALF_OPEN
-        assert breaker.can_execute() is False
+        assert breaker._state is State.CLOSED
+        assert breaker._half_open_calls == 0
+        assert breaker.can_execute() is True
 
         deadline = time.monotonic() + 2.0
         while time.monotonic() < deadline:

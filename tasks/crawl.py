@@ -91,6 +91,7 @@ def crawl_source(self, source_config: dict, run_id: int, _signature: str | None 
     else:
         logger.debug("Acquired new crawl lock for source %s", source_id)
 
+    adapter = None
     try:
         source = Source.query.filter_by(source_key=source_id).first()
 
@@ -225,6 +226,11 @@ def crawl_source(self, source_config: dict, run_id: int, _signature: str | None 
         # run in "running" indefinitely.
         return {"source_id": source_id, "error": str(e)}
     finally:
+        if adapter is not None:
+            try:
+                adapter.close()
+            except Exception as e:  # noqa: BLE001 - cleanup failures must not mask crawl outcome
+                logger.warning("Failed to close adapter for %s: %s", source_id, e)
         try:
             from services.redis_utils import release_lock
 

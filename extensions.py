@@ -8,6 +8,8 @@ from flask_migrate import Migrate
 from flask_sqlalchemy import SQLAlchemy
 from flask_wtf.csrf import CSRFProtect
 
+from utils.redis_url import with_redis_password, with_redis_ssl
+
 logger = logging.getLogger(__name__)
 
 db = SQLAlchemy()
@@ -23,11 +25,15 @@ def _get_limiter_storage_uri() -> str:
     from urllib.parse import urlparse, urlunparse
 
     broker_url = os.environ.get("CELERY_BROKER_URL", "redis://localhost:6379/0")
-    if "://" in broker_url:
-        parsed = urlparse(broker_url)
-        new_parsed = parsed._replace(path="/15")
-        return urlunparse(new_parsed)
-    return "memory://"
+    if "://" not in broker_url:
+        return "memory://"
+    parsed = urlparse(broker_url)
+    url = urlunparse(parsed._replace(path="/15"))
+    password = os.environ.get("REDIS_PASSWORD")
+    if password and not parsed.password:
+        url = with_redis_password(url, password)
+    ssl_env = os.environ.get("REDIS_SSL", "").lower()
+    return with_redis_ssl(url, ssl_env == "true")
 
 
 _limiter: Limiter | None = None
@@ -77,48 +83,30 @@ def get_redis():
         if _redis_client is not None:
             return _redis_client
 
-        from urllib.parse import urlparse, urlunparse
+        from urllib.parse import urlparse
 
         import redis
 
         url = os.environ.get("CELERY_BROKER_URL", "redis://localhost:6379/0")
+        if not url:
+            url = "redis://localhost:6379/0"
 
         redis_password = os.environ.get("REDIS_PASSWORD")
         if redis_password:
             parsed = urlparse(url)
             if not parsed.password:
-                netloc = f":{redis_password}@{parsed.hostname}"
-                if parsed.port:
-                    netloc += f":{parsed.port}"
-                url = urlunparse((
-                    parsed.scheme,
-                    netloc,
-                    parsed.path,
-                    parsed.params,
-                    parsed.query,
-                    parsed.fragment,
-                ))
+                url = with_redis_password(url, redis_password)
 
-        redis_max_conn = int(os.environ.get("REDIS_MAX_CONNECTIONS", "100"))
         ssl_env = os.environ.get("REDIS_SSL", "").lower()
-        use_ssl = ssl_env == "true" or url.startswith("rediss://")
-        if use_ssl:
-            _redis_pool = redis.ConnectionPool.from_url(
-                url,
-                max_connections=redis_max_conn,
-                socket_timeout=5,
-                socket_connect_timeout=3,
-                socket_keepalive=True,
-                ssl=True,
-            )
-        else:
-            _redis_pool = redis.ConnectionPool.from_url(
-                url,
-                max_connections=redis_max_conn,
-                socket_timeout=5,
-                socket_connect_timeout=3,
-                socket_keepalive=True,
-            )
+        url = with_redis_ssl(url, ssl_env == "true")
+        redis_max_conn = int(os.environ.get("REDIS_MAX_CONNECTIONS", "100"))
+        _redis_pool = redis.ConnectionPool.from_url(
+            url,
+            max_connections=redis_max_conn,
+            socket_timeout=5,
+            socket_connect_timeout=3,
+            socket_keepalive=True,
+        )
         _redis_client = redis.Redis(connection_pool=_redis_pool)
         return _redis_client
 

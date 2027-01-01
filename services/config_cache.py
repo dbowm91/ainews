@@ -9,6 +9,8 @@ from typing import Any, Callable, Optional
 import redis.exceptions
 from pydantic import BaseModel
 
+from utils.redis_url import with_redis_password, with_redis_ssl
+
 logger = logging.getLogger(__name__)
 
 _cache_instance: Optional["ConfigCache"] = None
@@ -271,23 +273,7 @@ class ConfigCache:
 
 def _with_redis_password(url: str, password: str) -> str:
     """Return a Redis URL with the password embedded and percent-encoded."""
-    from urllib.parse import quote, urlparse, urlunparse
-
-    parsed = urlparse(url)
-    host = parsed.hostname or ""
-    if not host:
-        return url
-    if ":" in host and not host.startswith("["):
-        host = f"[{host}]"
-    auth = f":{quote(password, safe='')}"
-    if parsed.username:
-        auth = f"{parsed.username}{auth}"
-    netloc = f"{auth}@{host}"
-    if parsed.port:
-        netloc += f":{parsed.port}"
-    return urlunparse(
-        (parsed.scheme, netloc, parsed.path, parsed.params, parsed.query, parsed.fragment),
-    )
+    return with_redis_password(url, password)
 
 
 def get_config_cache() -> ConfigCache:
@@ -302,32 +288,24 @@ def get_config_cache() -> ConfigCache:
 
         import redis
 
-        url = _os.environ.get(
-            "CONFIG_CACHE_REDIS_URL",
-            _os.environ.get(
-                "CELERY_BROKER_URL", "redis://localhost:6379/1",
-            ).replace("/0", "/1").replace("/2", "/1"),
-        )
+        configured_url = _os.environ.get("CONFIG_CACHE_REDIS_URL")
+        if configured_url:
+            url = configured_url
+        else:
+            broker_url = _os.environ.get("CELERY_BROKER_URL") or "redis://localhost:6379/1"
+            url = broker_url.replace("/0", "/1").replace("/2", "/1")
         password = _os.environ.get("REDIS_PASSWORD") or _os.environ.get("CONFIG_CACHE_REDIS_PASSWORD")
         if password:
             url = _with_redis_password(url, password)
 
         redis_max_conn = int(os.environ.get("REDIS_MAX_CONNECTIONS", "20"))
-        ssl_env = os.environ.get("REDIS_SSL", "").lower()
-        use_ssl = ssl_env == "true" or url.startswith("rediss://")
-        if use_ssl:
-            pool = redis.ConnectionPool.from_url(
-                url,
-                max_connections=redis_max_conn,
-                socket_timeout=5,
-                ssl=True,
-            )
-        else:
-            pool = redis.ConnectionPool.from_url(
-                url,
-                max_connections=redis_max_conn,
-                socket_timeout=5,
-            )
+        ssl_env = _os.environ.get("REDIS_SSL", "").lower()
+        url = with_redis_ssl(url, ssl_env == "true")
+        pool = redis.ConnectionPool.from_url(
+            url,
+            max_connections=redis_max_conn,
+            socket_timeout=5,
+        )
         client = redis.Redis(connection_pool=pool)
         _cache_instance = ConfigCache(client, prefix="ainews:config")
         return _cache_instance

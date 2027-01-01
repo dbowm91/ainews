@@ -103,3 +103,20 @@ class SearchOutcome:
             status=SearchStatus.OK if results else SearchStatus.EMPTY,
             provider_attempts=(provider_id,),
         )
+
+
+def provider_failure_outcome(
+    provider_id: str,
+    error_class: str,
+    *,
+    retryable: bool = False,
+    deadline_exceeded: bool = False,
+) -> SearchOutcome:
+    return SearchOutcome(
+        [], SearchStatus.FAILED, provider_attempts=(provider_id,),
+        provider_failures=(error_class,),
+        failure_details=(ProviderFailure(
+            provider_id=provider_id, error_class=error_class, retryable=retryable,
+        ),),
+        deadline_exceeded=deadline_exceeded, retryable=retryable,
+    )

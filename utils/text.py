@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from html import escape as html_escape
 from html.parser import HTMLParser
 from typing import Any
 
@@ -33,21 +34,21 @@ def esc_xml_attr(text: str) -> str:
     )
 
 
+def _escape_prompt_value(value: Any) -> Any:
+    if isinstance(value, str):
+        return esc_xml_text(value)
+    if isinstance(value, dict):
+        return escape_prompt_data(value)
+    if isinstance(value, list):
+        return [_escape_prompt_value(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_escape_prompt_value(item) for item in value)
+    return value
+
+
 def escape_prompt_data(data: dict[str, Any]) -> dict[str, Any]:
     """Escape all string values in prompt_data for safe XML embedding."""
-    result: dict[str, Any] = {}
-    for key, value in data.items():
-        if isinstance(value, str):
-            result[key] = esc_xml_text(value)
-        elif isinstance(value, dict):
-            result[key] = escape_prompt_data(value)
-        elif isinstance(value, list):
-            result[key] = [
-                escape_prompt_data(v) if isinstance(v, dict) else esc_xml_text(str(v)) if isinstance(v, str) else v for v in value
-            ]
-        else:
-            result[key] = value
-    return result
+    return {key: _escape_prompt_value(value) for key, value in data.items()}
 
 
 def truncate(text: str, length: int, suffix: str = "...") -> str:
@@ -71,13 +72,9 @@ _DANGEROUS_TAGS = frozenset({
     "script", "style", "iframe", "noscript", "object", "embed", "form",
 })
 
-_EVENT_HANDLER_ATTRS = frozenset({
-    "onerror", "onclick", "onload", "onmouseover", "onmouseout",
-    "onfocus", "onblur", "onchange", "onsubmit", "onreset",
-    "onkeydown", "onkeyup", "onkeypress", "ondblclick", "oncontextmenu",
-})
-
-_JAVASCRIPT_PATTERNS = frozenset(["javascript:", "vbscript:", "data:"])
+_DANGEROUS_SCHEMES = ("javascript:", "vbscript:", "data:")
+_CONTROL_WS_RE = re.compile(r"[\x00-\x20\x7f]+")
+_ATTR_NAME_RE = re.compile(r"^[a-zA-Z_:][a-zA-Z0-9_.:-]*$")
 
 
 class _TagStripper(HTMLParser):
@@ -90,7 +87,7 @@ class _TagStripper(HTMLParser):
     def handle_data(self, data: str) -> None:
         if self._skip_data:
             return
-        self.result.append(data)
+        self.result.append(html_escape(data, quote=False))
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in _DANGEROUS_TAGS:
@@ -98,34 +95,32 @@ class _TagStripper(HTMLParser):
             self._skip_stack.append(tag)
             return
 
-        has_dangerous_attrs = False
         filtered_attrs: list[tuple[str, str | None]] = []
         for name, value in attrs:
             name_lower = name.lower()
-            if name_lower in _EVENT_HANDLER_ATTRS:
-                has_dangerous_attrs = True
+            if not _ATTR_NAME_RE.match(name_lower):
+                continue
+            if name_lower.startswith("on") and len(name_lower) > 2:
                 continue
             if value:
-                value_lower = value.lower()
-                if any(pat in value_lower for pat in _JAVASCRIPT_PATTERNS):
-                    has_dangerous_attrs = True
+                normalized = _CONTROL_WS_RE.sub("", value.lower())
+                if any(pat in normalized for pat in _DANGEROUS_SCHEMES):
                     continue
-                if "expression(" in value_lower:
-                    has_dangerous_attrs = True
+                if "expression(" in normalized:
                     continue
-            filtered_attrs.append((name, value))
+            filtered_attrs.append((name_lower, value))
 
-        if has_dangerous_attrs:
-            self.result.append(f"<{tag}>")
+        if filtered_attrs:
+            rendered = []
+            for name, value in filtered_attrs:
+                if value is None:
+                    rendered.append(f" {name}")
+                else:
+                    escaped = html_escape(value, quote=True)
+                    rendered.append(f' {name}="{escaped}"')
+            self.result.append(f"<{tag}{''.join(rendered)}>")
         else:
-            if filtered_attrs:
-                attr_str = "".join(
-                    f' {name}="{value}"' if value else f' {name}'
-                    for name, value in filtered_attrs
-                )
-                self.result.append(f"<{tag}{attr_str}>")
-            else:
-                self.result.append(f"<{tag}>")
+            self.result.append(f"<{tag}>")
 
     def handle_endtag(self, tag: str) -> None:
         if tag in _DANGEROUS_TAGS:
@@ -146,9 +141,9 @@ class _TagStripper(HTMLParser):
 def sanitize_html(html: str) -> str:
     """Remove dangerous HTML tags and strip event handler attributes.
 
-    Strips: dangerous tags (script, style, iframe, etc.), event handler
-    attributes (onerror, onclick, etc.), javascript: and data: URIs.
-    Preserves: safe tags and non-event-handler attributes.
+    Strips dangerous tags, event handler attributes, and script/data URIs.
+    Preserves safe tags and attributes; malformed input fails closed as
+    escaped text instead of returning unsanitized markup.
     """
     if not html:
         return ""
@@ -156,14 +151,10 @@ def sanitize_html(html: str) -> str:
     parser = _TagStripper()
     try:
         parser.feed(html)
-    except ValueError:
-        return html
-    except (TypeError, AttributeError):
-        return html
-    result = "".join(parser.result)
-    for pat in _JAVASCRIPT_PATTERNS:
-        result = re.sub(rf'href\s*=\s*["\']?{re.escape(pat)}[^"\']*["\']?', 'href="#"', result, flags=re.IGNORECASE)
-    return result
+        parser.close()
+    except (ValueError, TypeError, AttributeError):
+        return html_escape(html, quote=False)
+    return "".join(parser.result)
 
 
 def extract_hashtags(text: str) -> list[str]:

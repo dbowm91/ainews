@@ -78,7 +78,7 @@ class ProcessItemTask(BaseModel):
     author: Optional[str] = Field(default=None, max_length=255, description="Article author")
     published_at: Optional[str] = Field(default=None, description="Publication date ISO string")
     text_content: Optional[str] = Field(default=None, description="Article text content")
-    raw_score: Optional[float] = Field(default=None, ge=0.0, le=1.0, description="Relevance score 0-1")
+    raw_score: Optional[float] = Field(default=None, description="Relevance score from source")
     raw_metadata: Optional[dict] = Field(default=None, description="Raw metadata dict")
     topics: Optional[list[str]] = Field(default_factory=list, description="Article topics")
     min_content_length: Optional[int] = Field(default=None, ge=0, le=10000, description="Min content length")

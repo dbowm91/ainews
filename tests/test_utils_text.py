@@ -244,29 +244,29 @@ class TestSanitizeHtml:
         assert "comment" not in result
         assert "text" in result
 
-    def test_parser_value_error_returns_original(self):
+    def test_parser_value_error_returns_escaped_fallback(self):
         with patch("utils.text._TagStripper") as MockParser:
             instance = MagicMock()
             instance.feed.side_effect = ValueError("bad html")
             MockParser.return_value = instance
             result = sanitize_html("<p>original</p>")
-            assert result == "<p>original</p>"
+            assert result == "&lt;p&gt;original&lt;/p&gt;"
 
-    def test_parser_type_error_returns_original(self):
+    def test_parser_type_error_returns_escaped_fallback(self):
         with patch("utils.text._TagStripper") as MockParser:
             instance = MagicMock()
             instance.feed.side_effect = TypeError("type error")
             MockParser.return_value = instance
             result = sanitize_html("<p>original</p>")
-            assert result == "<p>original</p>"
+            assert result == "&lt;p&gt;original&lt;/p&gt;"
 
-    def test_parser_attribute_error_returns_original(self):
+    def test_parser_attribute_error_returns_escaped_fallback(self):
         with patch("utils.text._TagStripper") as MockParser:
             instance = MagicMock()
             instance.feed.side_effect = AttributeError("attr error")
             MockParser.return_value = instance
             result = sanitize_html("<p>original</p>")
-            assert result == "<p>original</p>"
+            assert result == "&lt;p&gt;original&lt;/p&gt;"
 
 
 class TestExtractHashtags:

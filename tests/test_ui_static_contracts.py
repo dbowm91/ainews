@@ -447,6 +447,15 @@ class TestThemeSelectorLayout:
             css,
         )
 
+    def test_selector_reports_when_no_themes_match(self):
+        template = _read(TEMPLATE_DIR / "partials/theme_selector.html")
+        assert 'class="theme-selector-empty"' in template
+        assert 'aria-live="polite"' in template
+        assert "data-theme-name" in template
+        assert template.index("ns.bundled|sort") < template.index("ns.custom|sort")
+        theme_js = _read(ROOT / "static/js/theme.js")
+        assert "emptyState.hidden = !(q && visibleCount === 0);" in theme_js
+
     def test_long_names_ellipsize(self):
         body = _css_rule(_read(CSS_DIR / "components.css"), ".theme-selector-name")
         assert "overflow: hidden" in body
@@ -580,3 +589,27 @@ class TestMobileNavToggle:
     def test_toggle_is_right_aligned_on_mobile(self):
         critical = _read(CSS_DIR / "critical.css")
         assert re.search(r"\.nav-toggle-label\s*\{[^}]*margin-left:\s*auto", critical)
+
+
+class TestAdminFilterButtons:
+    def test_filter_handler_updates_inputs_before_htmx_reads_them(self):
+        app_js = _read(ROOT / "static/js/app.js")
+        start = app_js.index("Admin filter button groups")
+        end = app_js.index("Password visibility toggle", start)
+        handler = app_js[start:end]
+        assert 'document.addEventListener("click", function (e) {' in handler
+        assert "}, true);" in handler
+
+
+class TestStickyRailLayout:
+    def test_desktop_rail_sticks_within_the_viewport(self):
+        css = _strip_comments(_read(CSS_DIR / "pages.css"))
+        match = re.search(
+            r"@media \(min-width: 1024px\)\s*\{.*?\.page-rail\s*\{([^}]*)\}",
+            css,
+            re.DOTALL,
+        )
+        assert match, "the desktop .page-rail rule is missing"
+        body = match.group(1)
+        assert "position: sticky" in body
+        assert "overflow-y: auto" in body

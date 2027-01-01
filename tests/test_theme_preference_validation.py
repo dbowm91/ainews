@@ -312,6 +312,13 @@ class TestSelectorState:
                 "No data-theme-appearance attributes found"
             )
 
+    def test_selector_options_carry_display_names_and_empty_state(self, _client):
+        resp = _client.get("/")
+        html = resp.data.decode("utf-8")
+        assert 'data-theme-name="' in html
+        assert 'class="theme-selector-empty"' in html
+        assert 'aria-live="polite"' in html
+
 
 class TestCrossTabSyncContract:
     def test_v2_key_is_persisted(self, _client):

@@ -232,7 +232,7 @@
             <tr>
               <td>{{ source.name }}</td>
               <td><span class="source-type">{{ source.source_type }}</span></td>
-              <td>{{ source.last_crawled.strftime('%b %d %H:%M') if source.last_crawled else 'never' }}</td>
+              <td>{{ source.last_crawled or 'never' }}</td>
               <td>{{ article_counts.get(source.id, 0) }}</td>
             </tr>
           {% endfor %}

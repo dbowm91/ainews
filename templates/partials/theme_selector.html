@@ -1,3 +1,23 @@
+{% macro theme_option(tid, tinfo) %}
+<button type="button" class="theme-selector-option"
+        role="radio" aria-checked="false"
+        data-theme-id="{{ tid }}"
+        data-theme-name="{{ tinfo.name }}"
+        data-theme-appearance="{{ tinfo.appearance }}"
+        title="{{ tinfo.name }}">
+  <span class="theme-selector-name">{{ tinfo.name }}</span>
+  <span class="theme-selector-appearance">{{ tinfo.appearance }}</span>
+</button>
+{% endmacro %}
+{% set themes = theme_metadata.themes if theme_metadata is defined and theme_metadata and theme_metadata.themes else {} %}
+{% set ns = namespace(bundled=[], custom=[]) %}
+{% for tid, tinfo in themes.items() %}
+  {% if tinfo.origin == 'external' %}
+    {% set ns.custom = ns.custom + [(tid, tinfo)] %}
+  {% else %}
+    {% set ns.bundled = ns.bundled + [(tid, tinfo)] %}
+  {% endif %}
+{% endfor %}
 <div class="theme-selector" role="group" aria-label="Theme selection">
   <button type="button" class="theme-toggle theme-selector-trigger"
           aria-label="Select theme"
@@ -22,30 +42,19 @@
               data-theme-action="system">
         <span class="theme-selector-name">system</span>
       </button>
-      {% set ns = namespace(has_bundled=false, has_custom=false) %}
-      {% if theme_metadata is defined and theme_metadata and theme_metadata.themes %}
-        {% for tid, tinfo in theme_metadata.themes.items()|sort %}
-          {% if tinfo.origin == 'bundled' %}
-            {% if not ns.has_bundled %}
-              {% set ns.has_bundled = true %}
-              <div class="theme-selector-group-label" role="presentation">built-in</div>
-            {% endif %}
-          {% elif tinfo.origin == 'external' %}
-            {% if not ns.has_custom %}
-              {% set ns.has_custom = true %}
-              <div class="theme-selector-group-label" role="presentation">custom</div>
-            {% endif %}
-          {% endif %}
-          <button type="button" class="theme-selector-option"
-                  role="radio" aria-checked="false"
-                  data-theme-id="{{ tid }}"
-                  data-theme-appearance="{{ tinfo.appearance }}"
-                  title="{{ tinfo.name }}">
-            <span class="theme-selector-name">{{ tinfo.name }}</span>
-            <span class="theme-selector-appearance">{{ tinfo.appearance }}</span>
-          </button>
+      {% if ns.bundled %}
+        <div class="theme-selector-group-label" role="presentation">built-in</div>
+        {% for tid, tinfo in ns.bundled|sort %}
+          {{ theme_option(tid, tinfo) }}
+        {% endfor %}
+      {% endif %}
+      {% if ns.custom %}
+        <div class="theme-selector-group-label" role="presentation">custom</div>
+        {% for tid, tinfo in ns.custom|sort %}
+          {{ theme_option(tid, tinfo) }}
         {% endfor %}
       {% endif %}
     </div>
+    <div class="theme-selector-empty" role="status" aria-live="polite" hidden>no themes match</div>
   </div>
 </div>

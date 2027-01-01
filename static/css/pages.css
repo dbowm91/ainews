@@ -1564,6 +1564,15 @@
     grid-template-columns: var(--rail-width) minmax(0, 1fr);
     align-items: start;
   }
+
+  .page-rail {
+    position: sticky;
+    top: 4.5rem;
+    max-height: calc(100vh - 5.5rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
 }
 
 .page-rail {

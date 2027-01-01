@@ -477,8 +477,10 @@
     var panel = document.getElementById('theme-selector-panel');
     var searchInput = panel ? panel.querySelector('.theme-selector-search') : null;
     var options = panel ? panel.querySelectorAll('.theme-selector-option') : [];
+    var emptyState = panel ? panel.querySelector('.theme-selector-empty') : null;
 
     if (!trigger || !panel) return;
+    var labelEl = trigger.querySelector('.theme-selector-label');
 
     function openPanel() {
       panel.hidden = false;
@@ -507,12 +509,14 @@
 
     function filterOptions(query) {
       var q = (query || '').toLowerCase();
+      var visibleCount = 0;
       for (var i = 0; i < options.length; i++) {
         var opt = options[i];
         var text = (opt.textContent || '').toLowerCase();
         var id = opt.getAttribute('data-theme-id') || '';
         var match = !q || text.indexOf(q) !== -1 || id.indexOf(q) !== -1;
         opt.style.display = match ? '' : 'none';
+        if (match) visibleCount++;
       }
       var groups = panel.querySelectorAll('.theme-selector-group-label');
       for (var g = 0; g < groups.length; g++) {
@@ -525,11 +529,15 @@
         }
         group.style.display = hasVisible ? '' : 'none';
       }
+      if (emptyState) {
+        emptyState.hidden = !(q && visibleCount === 0);
+      }
     }
 
     function updateSelectorState() {
       var isSystem = !isExplicitPreference(_currentPreference);
       var activeId = isSystem ? null : preferenceThemeId(_currentPreference);
+      var activeName = 'system';
       for (var i = 0; i < options.length; i++) {
         var opt = options[i];
         var optId = opt.getAttribute('data-theme-id');
@@ -537,7 +545,13 @@
         var selected = isSystem ? isSystemOpt : (optId === activeId);
         opt.setAttribute('aria-checked', selected ? 'true' : 'false');
         opt.classList.toggle('theme-selector-option-active', selected);
+        if (selected && !isSystemOpt) {
+          activeName = opt.getAttribute('data-theme-name') || optId || activeName;
+        }
       }
+      if (labelEl) labelEl.textContent = activeName;
+      trigger.setAttribute('aria-label', 'Select theme (current: ' + activeName + ')');
+      trigger.title = 'Select theme: ' + activeName;
     }
 
     trigger.addEventListener('click', function (e) {

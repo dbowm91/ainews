@@ -260,7 +260,9 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   });
 
-  /* Admin filter button groups: update hidden inputs and active state */
+  /* Admin filter button groups: update hidden inputs and active state.
+     Capture phase: htmx reads the hidden inputs when the click reaches the
+     button, before the document bubble listener would run. */
   document.addEventListener("click", function (e) {
     var btn = e.target.closest("[data-filter-name]");
     if (!btn) return;
@@ -277,7 +279,7 @@ document.addEventListener("DOMContentLoaded", function () {
       b.classList.remove("active");
     });
     btn.classList.add("active");
-  });
+  }, true);
 
   /* Password visibility toggle (8.22) */
   var passwordToggle = document.querySelector(".password-toggle");

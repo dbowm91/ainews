@@ -277,3 +277,65 @@ class TestAdminDashboardRecentArticles:
         response = auth_client.get("/admin/")
         body = response.get_data(as_text=True)
         assert f"/admin/articles/{article.id}/audit" in body
+
+
+class TestAdminDashboardSources:
+    """The sources table reads source metadata selected by the dashboard."""
+
+    @staticmethod
+    def _source_rows(html: str) -> dict[str, list[str]]:
+        match = re.search(
+            r'<table class="dash-table" aria-label="Sources table">'
+            r".*?<tbody>(.*?)</tbody>",
+            html,
+            re.DOTALL,
+        )
+        assert match, "the sources table is missing"
+        rows = {}
+        for row_html in re.findall(r"<tr>(.*?)</tr>", match.group(1), re.DOTALL):
+            cells = [
+                re.sub(r"<[^>]+>", "", cell).strip()
+                for cell in re.findall(r"<td[^>]*>(.*?)</td>", row_html, re.DOTALL)
+            ]
+            if cells:
+                rows[cells[0]] = cells
+        return rows
+
+    def test_sources_table_renders_type_and_last_crawl(self, auth_client, create_source):
+        from datetime import datetime
+
+        from extensions import db
+
+        crawled = create_source(
+            source_key="crawled-feed",
+            name="Crawled Feed",
+            source_type="rss",
+        )
+        crawled.last_crawled = datetime(2026, 1, 15, 9, 30)
+        create_source(source_key="never-feed", name="Never Feed", source_type="web")
+        db.session.commit()
+
+        response = auth_client.get("/admin/")
+        assert response.status_code == 200
+        rows = self._source_rows(response.get_data(as_text=True))
+
+        assert rows["Crawled Feed"][1] == "rss"
+        assert rows["Crawled Feed"][2] == "Jan 15 09:30"
+        assert rows["Never Feed"][1] == "web"
+        assert rows["Never Feed"][2] == "never"
+
+    def test_sources_payload_is_json_safe(self, app, create_source):
+        import json
+        from datetime import datetime
+
+        from extensions import db
+        from routes.admin.dashboard import _compute_dashboard_stats
+
+        source = create_source(source_key="json-safe-source", name="JSON Safe Source")
+        source.last_crawled = datetime(2026, 1, 15, 9, 30)
+        db.session.commit()
+
+        stats = _compute_dashboard_stats()
+        json.dumps(stats)
+        entry = next(item for item in stats["sources"] if item["id"] == source.id)
+        assert entry["last_crawled"] == "Jan 15 09:30"

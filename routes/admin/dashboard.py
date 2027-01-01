@@ -200,14 +200,27 @@ def _compute_dashboard_stats():
     )
 
     sources_with_counts = (
-        db.session.query(Source.id, Source.name, Source.active, func.count(Article.id))
+        db.session.query(
+            Source.id,
+            Source.name,
+            Source.active,
+            Source.source_type,
+            Source.last_crawled,
+            func.count(Article.id),
+        )
         .outerjoin(Article, Article.source_id == Source.id)
-        .group_by(Source.id, Source.name, Source.active)
+        .group_by(
+            Source.id,
+            Source.name,
+            Source.active,
+            Source.source_type,
+            Source.last_crawled,
+        )
         .all()
     )
     source_count = len(sources_with_counts)
-    sources_query = [(s[0], s[1], s[2]) for s in sources_with_counts]
-    article_counts = {s[0]: s[3] for s in sources_with_counts}
+    sources_query = [(s[0], s[1], s[2], s[3], s[4]) for s in sources_with_counts]
+    article_counts = {s[0]: s[5] for s in sources_with_counts}
 
     # Every column the recent-articles table reads must be selected here:
     # a missing column renders as an empty cell instead of raising.
@@ -262,7 +275,17 @@ def _compute_dashboard_stats():
 
     stats = {
         "pipeline_stats": pipeline_stats,
-        "sources": [{"id": s[0], "name": s[1], "active": s[2]} for s in sources_query],
+        "sources": [
+            {
+                "id": s[0],
+                "name": s[1],
+                "active": s[2],
+                "source_type": s[3],
+                # The stats blob is cached as JSON; format the datetime here.
+                "last_crawled": s[4].strftime("%b %d %H:%M") if s[4] else None,
+            }
+            for s in sources_query
+        ],
         "article_counts": article_counts,
         "recent": [
             {

@@ -26,18 +26,27 @@ def load_installed_units(config_dir: Path) -> list[InstalledUnitRecord]:
         return []
     try:
         data = json.loads(state_path.read_text(encoding="utf-8"))
-        return [
-            InstalledUnitRecord(
-                unit_name=u["unit_name"],
-                unit_type=u["unit_type"],
-                install_path=Path(u["install_path"]),
-                content_hash=u["content_hash"],
-                installed_at=u["installed_at"],
-                scope=ServiceScope(u["scope"]),
+        if not isinstance(data, dict):
+            raise ValueError("state file must contain a JSON object")
+        units = data.get("units", [])
+        if not isinstance(units, list):
+            raise ValueError("units must be a list")
+        records = []
+        for u in units:
+            if not isinstance(u, dict):
+                raise ValueError("unit entries must be objects")
+            records.append(
+                InstalledUnitRecord(
+                    unit_name=u["unit_name"],
+                    unit_type=u["unit_type"],
+                    install_path=Path(u["install_path"]),
+                    content_hash=u["content_hash"],
+                    installed_at=u["installed_at"],
+                    scope=ServiceScope(u["scope"]),
+                )
             )
-            for u in data.get("units", [])
-        ]
-    except (json.JSONDecodeError, KeyError, OSError) as e:
+        return records
+    except (json.JSONDecodeError, KeyError, OSError, TypeError, ValueError) as e:
         logger.warning("Failed to load service state: %s", e)
         return []
 

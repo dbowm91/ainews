@@ -67,6 +67,8 @@ def load_install_metadata(path: Path) -> InstallMetadata | None:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError, OSError):
         return None
+    if not isinstance(data, dict):
+        return None
     return InstallMetadata(
         version=data.get("version", "0.0.0"),
         installed_at=data.get("installed_at", ""),

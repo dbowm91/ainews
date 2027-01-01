@@ -66,9 +66,15 @@ def _load_logrotate_state() -> dict:
     if not path.exists():
         return {"rules": []}
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
         return {"rules": []}
+    if not isinstance(data, dict):
+        return {"rules": []}
+    rules = data.get("rules", [])
+    if not isinstance(rules, list) or not all(isinstance(rule, dict) for rule in rules):
+        return {"rules": []}
+    return data
 
 
 def _save_logrotate_state(state: dict) -> None:

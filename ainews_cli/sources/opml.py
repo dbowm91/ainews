@@ -144,13 +144,6 @@ def import_opml(
 
     try:
         content = path.read_text(encoding="utf-8")
-        root = ET.fromstring(content)
-    except ET.ParseError as e:
-        return OPMLImportResult(
-            success=False,
-            dry_run=dry_run,
-            errors=[f"XML parse error: {e}"],
-        )
     except OSError as e:
         return OPMLImportResult(
             success=False,
@@ -158,12 +151,21 @@ def import_opml(
             errors=[f"Read error: {e}"],
         )
 
-    # Reject entity declarations to prevent XXE.
+    # Reject entity declarations before parsing to prevent XXE.
     if "<!ENTITY" in content or "<!DOCTYPE" in content.upper():
         return OPMLImportResult(
             success=False,
             dry_run=dry_run,
             errors=["OPML contains entity declarations (potential XXE). Rejected for safety."],
+        )
+
+    try:
+        root = ET.fromstring(content)
+    except ET.ParseError as e:
+        return OPMLImportResult(
+            success=False,
+            dry_run=dry_run,
+            errors=[f"XML parse error: {e}"],
         )
 
     outlines = _parse_opml_outlines(root)

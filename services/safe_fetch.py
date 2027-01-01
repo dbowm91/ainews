@@ -305,7 +305,12 @@ def _handle_hop_response(
                 f"Redirect {status} without Location header"
             )
 
-        next_url = urljoin(current_url, location)
+        try:
+            next_url = urljoin(current_url, location)
+        except ValueError as exc:
+            state.error_type = "ssrf"
+            _log_rejection(current_url, f"invalid redirect location: {exc}")
+            raise UnsafeFetchError(f"Invalid redirect location: {exc}") from exc
         try:
             validate_url_safe(next_url)
         except UnsafeURLError as exc:

@@ -36,7 +36,10 @@ def _safe_redirect_url(next_url: str) -> str:
         return url_for("admin.dashboard")
     if "\\" in next_url or any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in next_url):
         return url_for("admin.dashboard")
-    parsed = urlparse(next_url)
+    try:
+        parsed = urlparse(next_url)
+    except ValueError:
+        return url_for("admin.dashboard")
     if parsed.scheme or parsed.netloc:
         return url_for("admin.dashboard")
     if not next_url.startswith("/") or next_url.startswith("//"):

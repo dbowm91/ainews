@@ -50,7 +50,10 @@ def _query_looks_like_url(q_str):
         return False
     if q_str.startswith("http://") or q_str.startswith("https://"):
         return True
-    parsed = urlparse(q_str)
+    try:
+        parsed = urlparse(q_str)
+    except ValueError:
+        return False
     return bool(parsed.scheme and parsed.netloc)
 
 

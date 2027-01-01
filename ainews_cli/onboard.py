@@ -312,6 +312,8 @@ class OnboardingService:
             data = json.loads(state_path.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):
             return False
+        if not isinstance(data, dict):
+            return False
 
         if data.get("schema_version") != ONBOARDING_SCHEMA_VERSION:
             logger.warning("Onboarding state schema version mismatch.")

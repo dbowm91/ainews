@@ -240,6 +240,8 @@ def _transaction_paths():
 
 def _endpoint_of(provider: dict[str, Any]) -> str:
     config = provider.get("config") or {}
+    if not isinstance(config, dict):
+        return ""
     for key in ("base_url", "host", "endpoint", "url"):
         value = config.get(key)
         if isinstance(value, str) and value:

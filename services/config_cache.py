@@ -18,6 +18,7 @@ _cache_lock = threading.Lock()
 _MAX_MEMORY_ENTRIES = 500
 _CACHE_DECODE_ERRORS = (
     json.JSONDecodeError,
+    ImportError,
     TypeError,
     ValueError,
     AttributeError,

@@ -66,17 +66,36 @@ class CostSummary:
     period_end: str = ""
 
 
+def _validate_custom_rates(custom: object) -> dict[str, dict[str, float]]:
+    """Return validated custom rates or raise ValueError for malformed shapes."""
+    if not isinstance(custom, dict):
+        raise ValueError("COST_RATES must be a JSON object")
+    rates: dict[str, dict[str, float]] = {}
+    for model, entry in custom.items():
+        if not isinstance(model, str) or not isinstance(entry, dict):
+            raise ValueError(f"Invalid rate entry for {model!r}")
+        values: dict[str, float] = {}
+        for key in ("input", "output"):
+            value = entry.get(key)
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"Invalid {key} rate for {model!r}")
+            values[key] = float(value)
+        rates[model] = values
+    return rates
+
+
 def _load_rates() -> dict[str, dict[str, float]]:
     """Load cost rates from env var or use defaults."""
     raw = os.environ.get("COST_RATES", "")
     if raw:
         try:
-            custom = json.loads(raw)
+            custom = _validate_custom_rates(json.loads(raw))
+        except (json.JSONDecodeError, TypeError, ValueError) as e:
+            logger.warning("Failed to parse COST_RATES: %s, using defaults", e)
+        else:
             rates = dict(_DEFAULT_RATES)
             rates.update(custom)
             return rates
-        except (json.JSONDecodeError, TypeError) as e:
-            logger.warning("Failed to parse COST_RATES: %s, using defaults", e)
     return dict(_DEFAULT_RATES)
 
 

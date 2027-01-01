@@ -436,8 +436,11 @@ def _load_pinned_ids(backup_base: Path) -> set[str]:
         return set()
     try:
         data = json.loads(pins_path.read_text(encoding="utf-8"))
-        return set(data.get("pinned", []))
-    except (json.JSONDecodeError, OSError):
+        if not isinstance(data, dict):
+            return set()
+        pinned = data.get("pinned", [])
+        return set(pinned) if isinstance(pinned, list) else set()
+    except (json.JSONDecodeError, OSError, TypeError):
         return set()
 
 
@@ -538,13 +541,17 @@ def create_backup(
     install_meta_path = paths.install_metadata_file.path
     source_install: dict[str, str] = {}
     if install_meta_path.exists():
+        raw: object = None
         try:
             raw = json.loads(install_meta_path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            raw = None
+        if isinstance(raw, dict):
             source_install = {
                 "channel": raw.get("channel", "unknown"),
                 "commit": raw.get("commit", "unknown"),
             }
-        except (json.JSONDecodeError, OSError):
+        else:
             source_install = {"channel": "unknown", "commit": "unknown"}
 
     backup_id = _make_backup_id(app_version)
@@ -683,7 +690,7 @@ def _verify_manifest(
 
     try:
         manifest = BackupManifest.from_dict(manifest_data)
-    except (KeyError, TypeError) as e:
+    except (KeyError, TypeError, AttributeError) as e:
         return VerifyResult(
             valid=False,
             reason_code="manifest_invalid",
@@ -1046,9 +1053,13 @@ def _get_backup_size(path: Path) -> int:
     try:
         manifest_path = path / "manifest.json"
         data = json.loads(manifest_path.read_text(encoding="utf-8"))
-        return data.get("total_size", 0)
+        if isinstance(data, dict):
+            total = data.get("total_size", 0)
+            if isinstance(total, int) and not isinstance(total, bool):
+                return total
     except (json.JSONDecodeError, OSError):
-        return sum(f.stat().st_size for f in path.iterdir() if f.is_file())
+        pass
+    return sum(f.stat().st_size for f in path.iterdir() if f.is_file())
 
 
 def _prune_by_total_bytes(
@@ -1195,7 +1206,7 @@ def list_backups(
             if entry.name in pinned_ids:
                 manifest = replace(manifest, pinned=True)
             manifests.append(replace(manifest, directory=str(entry)))
-        except (json.JSONDecodeError, KeyError):
+        except (json.JSONDecodeError, KeyError, TypeError, AttributeError):
             continue
 
     return manifests
@@ -1475,8 +1486,11 @@ def _load_migration_history(history_path: Path) -> set[str]:
         return set()
     try:
         data = json.loads(history_path.read_text(encoding="utf-8"))
-        return set(data.get("applied", []))
-    except (json.JSONDecodeError, OSError):
+        if not isinstance(data, dict):
+            return set()
+        applied = data.get("applied", [])
+        return set(applied) if isinstance(applied, list) else set()
+    except (json.JSONDecodeError, OSError, TypeError):
         return set()
 
 

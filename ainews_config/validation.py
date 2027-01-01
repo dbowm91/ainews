@@ -722,8 +722,28 @@ def _validate_redis(config: dict[str, Any], result: ValidationResult) -> None:
     elif broker_is_redis and backend_is_redis:
         from urllib.parse import urlparse
 
-        broker_parsed = urlparse(broker)
-        backend_parsed = urlparse(backend)
+        parsed: dict[str, Any] = {}
+        for key, url in (
+            ("CELERY_BROKER_URL", broker),
+            ("CELERY_RESULT_BACKEND", backend),
+        ):
+            try:
+                candidate = urlparse(url)
+                _ = candidate.port
+            except ValueError as exc:
+                result.add_error(
+                    code="REDIS_URL_INVALID",
+                    file=".env",
+                    key=key,
+                    message=f"{key} is not a valid Redis URL: {exc}",
+                    remediation=f"Set {key} to a valid Redis URL, e.g. redis://localhost:6379/0.",
+                )
+            else:
+                parsed[key] = candidate
+        if len(parsed) != 2:
+            return
+        broker_parsed = parsed["CELERY_BROKER_URL"]
+        backend_parsed = parsed["CELERY_RESULT_BACKEND"]
 
         if broker_parsed.port == backend_parsed.port and broker_parsed.hostname == backend_parsed.hostname:
             broker_db = broker_parsed.path.lstrip("/") or "0"

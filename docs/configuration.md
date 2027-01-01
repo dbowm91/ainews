@@ -188,6 +188,7 @@ The configuration system emits structured diagnostics during loading and validat
 | `DOTENV_MALFORMED_LINE` | error | `.env` line missing `=` separator | Use `KEY=value` format |
 | `YAML_PARSE_ERROR` | error | YAML syntax error | Fix YAML syntax |
 | `ENV_VAR_UNRESOLVED` | warning | `${VAR}` in YAML not found in environment | Set the variable in `.env` or environment |
+| `REDIS_URL_INVALID` | error | Redis broker or result backend URL cannot be parsed | Fix the URL syntax, host, or port |
 | `REDIS_URL_MISMATCH` | warning | Broker and backend Redis URLs mismatched | Use consistent Redis URLs |
 
 **Interpreting `config check` output:**

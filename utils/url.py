@@ -292,11 +292,14 @@ def validate_url_safe(url: str, *, allow_private: bool = False) -> str:
     if not url:
         raise UnsafeURLError("Empty URL")
 
-    parsed = urlparse(url)
+    try:
+        parsed = urlparse(url)
+        hostname = parsed.hostname
+        _ = parsed.port
+    except ValueError as exc:
+        raise UnsafeURLError(f"Invalid URL: {exc}") from exc
     if parsed.scheme not in ("http", "https"):
         raise UnsafeURLError(f"Unsupported URL scheme: {parsed.scheme!r}")
-
-    hostname = parsed.hostname
     if not hostname:
         raise UnsafeURLError("URL has no hostname")
 

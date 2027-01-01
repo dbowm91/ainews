@@ -119,6 +119,9 @@ def load_update_state(state_dir: Path) -> UpdateOperation | None:
     except (json.JSONDecodeError, OSError):
         logger.warning("Failed to read update state from %s", path)
         return None
+    if not isinstance(data, dict):
+        logger.warning("Update state must be a JSON object")
+        return None
 
     try:
         phase = UpdatePhase(data["phase"])

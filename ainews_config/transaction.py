@@ -410,6 +410,8 @@ def list_rollbacks(backup_dir: Path) -> list[TransactionManifest]:
             continue
         try:
             data = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                continue
             manifests.append(TransactionManifest(
                 transaction_id=data["transaction_id"],
                 files_changed=data["files_changed"],
@@ -417,7 +419,7 @@ def list_rollbacks(backup_dir: Path) -> list[TransactionManifest]:
                 created_at=data["created_at"],
                 created_files=data.get("created_files", []),
             ))
-        except (json.JSONDecodeError, KeyError):
+        except (json.JSONDecodeError, KeyError, TypeError, AttributeError):
             continue
 
     manifests.sort(key=lambda m: m.created_at)

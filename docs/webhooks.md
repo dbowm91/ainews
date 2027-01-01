@@ -13,6 +13,7 @@ Webhooks notify external systems when events occur in the pipeline.
 | article.failed | Article failed permanently | article_id, error |
 | newsletter.sent | Newsletter delivered | newsletter_id, recipients |
 | newsletter.failed | Newsletter send failed | newsletter_id, error |
+| alert.critical | Critical alert detected | alert_count, critical_count, alerts |
 
 ## API Endpoints
 

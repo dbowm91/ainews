@@ -19,6 +19,7 @@ KNOWN_WEBHOOK_EVENTS = frozenset({
     "article.failed",
     "newsletter.sent",
     "newsletter.failed",
+    "alert.critical",
 })
 
 

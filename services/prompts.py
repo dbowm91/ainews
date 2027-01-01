@@ -145,6 +145,8 @@ def sliding_window_truncate(
     """
     if not text:
         return text
+    if max_chars <= 0:
+        return ""
 
     if model:
         try:
@@ -160,7 +162,11 @@ def sliding_window_truncate(
 
     if len(text) <= max_chars:
         return text
+    if max_chars <= len(ellipsis):
+        return text[:max_chars]
     half = (max_chars - len(ellipsis)) // 2
+    if half <= 0:
+        return ellipsis
     return text[:half] + ellipsis + text[-half:]
 
 
@@ -235,14 +241,15 @@ def _budget_tokens(text: str, model: str, max_output_tokens: int = 512) -> str:
 def summarize_context(text: str, llm_provider=None, max_tokens: int = 512, temperature: float = 0.0) -> str:
     """Summarize ``text`` through the editor LLM provider, or return "" on failure.
 
-    Results are cached for 10 minutes by content prefix and sampling parameters.
+    Results are cached for 10 minutes by full content digest and sampling parameters.
     """
     global _summarize_cache
 
     if not text:
         return ""
 
-    cache_key = hashlib.sha256(f"{text[:500]}:{max_tokens}:{temperature}".encode()).hexdigest()
+    key_payload = json.dumps([text, max_tokens, temperature])
+    cache_key = hashlib.sha256(key_payload.encode()).hexdigest()
     now = time.monotonic()
     if cache_key in _summarize_cache:
         expires_at, result = _summarize_cache[cache_key]

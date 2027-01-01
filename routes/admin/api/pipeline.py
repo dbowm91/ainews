@@ -253,7 +253,7 @@ def pipeline_sla() -> tuple[Response, int]:
             func.row_number().over(order_by=duration_expr).label('rn'),
         ).filter(*base_filters).subquery()
 
-        p50_offset = (total // 2) + 1
+        p50_offset = max(1, math.ceil(total * 0.5))
         p95_offset = max(1, min(total, math.ceil(total * 0.95)))
 
         p50 = session.query(p50_subq.c.duration).filter(p50_subq.c.rn == p50_offset).scalar()

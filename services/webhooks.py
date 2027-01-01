@@ -87,7 +87,7 @@ def _encrypt_secret(plaintext: str) -> str:
 
 def _decrypt_secret(ciphertext: str) -> str:
     """Decrypt a stored webhook secret. Handles versioned and legacy formats."""
-    from cryptography.fernet import Fernet
+    from cryptography.fernet import Fernet, InvalidToken
 
     key = _get_encryption_key()
     f = Fernet(key)
@@ -102,7 +102,7 @@ def _decrypt_secret(ciphertext: str) -> str:
             try:
                 decrypted_v1: str = fallback.decrypt(actual_cipher.encode("utf-8")).decode("utf-8")
                 return decrypted_v1
-            except (ValueError, TypeError):
+            except (InvalidToken, ValueError, TypeError):
                 continue
         raise ValueError("Failed to decrypt v1 ciphertext with fallback keys")
 

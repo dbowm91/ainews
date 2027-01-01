@@ -1,4 +1,6 @@
 import logging
+from datetime import datetime, timezone
+from typing import TYPE_CHECKING
 
 from flask import Response
 from pydantic import ValidationError
@@ -12,7 +14,25 @@ from services.audit import log_admin_action
 from services.publication import invalidate_publication_cache
 from services.url import UnsafeURLError
 
+if TYPE_CHECKING:
+    from models import Source
+
 logger = logging.getLogger(__name__)
+
+
+def _apply_source_active_state(source: "Source", active: bool) -> None:
+    """Mirror HTML enable/disable lifecycle metadata for API updates."""
+    if active:
+        was_inactive = not source.active or source.disabled_at is not None
+        source.active = True
+        if was_inactive:
+            source.disabled_at = None
+            source.consecutive_failures = 0
+            source.last_error = None
+        return
+    source.active = False
+    if source.disabled_at is None:
+        source.disabled_at = datetime.now(timezone.utc)
 
 
 def _validate_source_urls(*values: str | None) -> tuple[Response, int] | None:
@@ -199,7 +219,7 @@ def update_source(source_id: int) -> tuple[Response, int] | Response:
     if validated.source_type is not None:
         source.source_type = validated.source_type
     if validated.active is not None:
-        source.active = validated.active
+        _apply_source_active_state(source, validated.active)
 
     error = commit(db, "Failed to update source")
     if error:
@@ -270,7 +290,7 @@ def update_source_partial(source_id: int) -> tuple[Response, int] | Response:
         source.source_type = validated.source_type
 
     if validated.active is not None:
-        source.active = validated.active
+        _apply_source_active_state(source, validated.active)
 
     error = commit(db, "Failed to update source via PATCH")
     if error:

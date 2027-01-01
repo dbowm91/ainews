@@ -152,6 +152,12 @@ def api_newsletter(public_id: str):
 
 @public_bp.route("/api/public/openapi.json")
 def public_openapi():
+    if not get_policy()["api_enabled"]:
+        return _json_response(
+            {"error": {"code": "disabled", "message": "Public API is disabled"}},
+            404,
+        )
+
     def operation(summary: str) -> dict:
         return {"summary": summary, "security": [{"AgentReader": []}], "responses": {
             "200": {"description": "Published public content"},

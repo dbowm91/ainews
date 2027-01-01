@@ -1,4 +1,3 @@
-import html
 import logging
 from datetime import datetime, timezone
 from xml.etree.ElementTree import Element, SubElement, indent, tostring
@@ -26,14 +25,13 @@ def generate_rss_feed(
 
         headline, tldr = _parse_final_article(article)
 
-        title_text = html.escape(headline or article.original_title or "Untitled")
-        SubElement(item, "title").text = title_text
+        SubElement(item, "title").text = headline or article.original_title or "Untitled"
 
         link = f"{site_url}/article/{article.public_id}"
         SubElement(item, "link").text = link
         SubElement(item, "guid").text = link
 
-        SubElement(item, "description").text = html.escape(tldr or "")
+        SubElement(item, "description").text = tldr or ""
 
         if article.original_published_at:
             SubElement(item, "pubDate").text = _format_date(
@@ -78,7 +76,6 @@ def generate_sitemap(articles: list, site_url: str = "") -> str:
             SubElement(url_el, "lastmod").text = article.created_at.strftime("%Y-%m-%d")
         SubElement(url_el, "changefreq").text = "weekly"
         SubElement(url_el, "priority").text = "0.6"
-        SubElement(url_el, "ttl").text = "5"
 
     indent(urlset, space="  ")
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + tostring(
@@ -95,4 +92,6 @@ def _parse_final_article(article) -> tuple[str, str]:
 def _format_date(dt: datetime) -> str:
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
+    else:
+        dt = dt.astimezone(timezone.utc)
     return dt.strftime("%a, %d %b %Y %H:%M:%S") + " GMT"

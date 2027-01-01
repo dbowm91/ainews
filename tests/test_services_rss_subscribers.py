@@ -62,7 +62,7 @@ class TestFormatDate:
         est = timezone(timedelta(hours=-5))
         dt = datetime(2025, 12, 25, 8, 0, 0, tzinfo=est)
         result = _format_date(dt)
-        assert result == "Thu, 25 Dec 2025 08:00:00 GMT"
+        assert result == "Thu, 25 Dec 2025 13:00:00 GMT"
 
     def test_format_date_midnight(self):
         dt = datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
@@ -143,15 +143,17 @@ class TestGenerateRssFeed:
     def test_html_escaping_in_title(self, _mock_parse):
         art = _make_article(id=8, original_title="<b>Bold</b> & \"quoted\"")
         result = generate_rss_feed([art], title="T", description="D")
-        # ElementTree double-escapes: html.escape() first, then tostring() escapes again
-        assert "&amp;lt;b&amp;gt;Bold&amp;lt;/b&amp;gt;" in result
+        # ElementTree escapes text nodes; escaping beforehand would double-encode.
+        assert "&lt;b&gt;Bold&lt;/b&gt;" in result
+        assert "&amp;lt;" not in result
 
     @patch("services.rss._parse_final_article", return_value=("Head", "<script>alert(1)</script>"))
     def test_html_escaping_in_description(self, _mock_parse):
         art = _make_article(id=9)
         result = generate_rss_feed([art], title="T", description="D")
-        # ElementTree double-escapes: html.escape() first, then tostring() escapes again
-        assert "&amp;lt;script&amp;gt;" in result
+        # ElementTree escapes text nodes; escaping beforehand would double-encode.
+        assert "&lt;script&gt;alert(1)&lt;/script&gt;" in result
+        assert "&amp;lt;" not in result
 
     @patch("services.rss._parse_final_article", return_value=("H", "S"))
     def test_multiple_articles_all_present(self, _mock_parse):
@@ -202,7 +204,7 @@ class TestGenerateSitemap:
         assert "<lastmod>2025-05-01</lastmod>" in result
         assert "<changefreq>weekly</changefreq>" in result
         assert "<priority>0.6</priority>" in result
-        assert "<ttl>5</ttl>" in result
+        assert "<ttl>" not in result
 
     @patch("schemas.topic.load_topics")
     def test_article_without_created_at_omits_lastmod(self, mock_topics):

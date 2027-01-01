@@ -143,6 +143,8 @@ def serialize_public_article(article: Article) -> dict[str, Any]:
         content = json.loads(article.final_article or "{}")
     except (TypeError, json.JSONDecodeError):
         content = {}
+    if not isinstance(content, dict):
+        content = {}
     tags = sorted({tag.name for tag in cast(list[Tag], article.tags) if tag.name})
     citations = [
         {"url": c.url, "title": c.title, "author": c.author}

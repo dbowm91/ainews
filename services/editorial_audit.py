@@ -35,6 +35,8 @@ def audit_final_artifact(article) -> dict:
         final = json.loads(article.final_article or "")
     except (json.JSONDecodeError, TypeError):
         return {"passed": False, "findings": ["FINAL_ARTICLE_INVALID"]}
+    if not isinstance(final, dict):
+        return {"passed": False, "findings": ["FINAL_ARTICLE_INVALID"]}
     row = getattr(article, "editorial_dossier", None)
     if row is None or row.status != "verified":
         return {"passed": False, "findings": ["EVIDENCE_DOSSIER_UNVERIFIED"]}

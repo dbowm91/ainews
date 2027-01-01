@@ -36,7 +36,7 @@ def sanitize_final_article(content: str) -> str:
     Dangerous elements are removed together with their content.
     """
     parsed = json.loads(content) if isinstance(content, str) else content
-    if "body" in parsed and parsed["body"]:
+    if isinstance(parsed, dict) and "body" in parsed and parsed["body"]:
         parsed["body"] = sanitize_html(str(parsed["body"]))
     return json.dumps(parsed)
 
@@ -175,7 +175,16 @@ def get_articles_paginated(
                 articles_list: list[Article] = list(articles_result)
                 articles_list.sort(key=lambda a: id_order.get(a.id, 999))
                 parse_articles(articles_list)
-                has_next = results_page.total >= per_page
+                has_next = False
+                if len(results_page.items) >= per_page:
+                    next_results = search_articles(
+                        query,
+                        mode=search_mode,
+                        category=category,
+                        page=page + 1,
+                        per_page=per_page,
+                    )
+                    has_next = bool(next_results.items)
                 return articles_list, has_next, page + 1
         except SQLAlchemyError:
             # FTS5 table may not exist yet (e.g., tests, fresh install)

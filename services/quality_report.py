@@ -84,11 +84,13 @@ def _parse_final_article(final_article: str | None) -> tuple[dict | None, list[Q
             parsed = json.loads(final_article)
         except json.JSONDecodeError:
             parsed = None
+        if not isinstance(parsed, dict):
+            parsed = None
         return parsed, findings
 
     try:
         parsed = json.loads(final_article)
-        return parsed, findings
+        return (parsed if isinstance(parsed, dict) else None), findings
     except json.JSONDecodeError as e:
         findings.append(
             QualityFinding(
@@ -110,9 +112,11 @@ def _parse_research_brief(research_brief: str | None) -> tuple[ResearchBrief | N
 
     try:
         parsed = json.loads(research_brief)
+        if not isinstance(parsed, dict):
+            raise TypeError("research_brief must be a JSON object")
         rb = ResearchBrief(**parsed)
         return rb, findings
-    except (json.JSONDecodeError, PydanticValidationError) as e:
+    except (json.JSONDecodeError, TypeError, PydanticValidationError) as e:
         findings.append(
             QualityFinding(
                 severity="warning",

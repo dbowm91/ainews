@@ -91,7 +91,10 @@ def list_agent_credentials():
 @csrf_for_session_auth
 def create_agent_credential():
     data = request_json_object() or {}
-    label = str(data.get("label", "")).strip()
+    raw_label = data.get("label", "")
+    if not isinstance(raw_label, str):
+        return jsonify({"error": "label must be a string"}), 400
+    label = raw_label.strip()
     if not label or len(label) > 120:
         return jsonify({"error": "label must be 1–120 characters"}), 400
     days = data.get("expires_in_days")

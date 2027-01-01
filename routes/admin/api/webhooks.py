@@ -413,8 +413,9 @@ def resend_webhook_event(event_id: int) -> tuple[Response, int] | Response:
     if event.payload:
         try:
             stored = json.loads(event.payload)
-            event_data = stored.get("data", {})
-        except json.JSONDecodeError as e:
+            if isinstance(stored, dict):
+                event_data = stored.get("data", {})
+        except (json.JSONDecodeError, TypeError) as e:
             logger.debug("Failed to parse webhook event payload: %s", e)
 
     dispatch_webhook_task.delay(

@@ -658,6 +658,8 @@ def audit_final_claims(article, provider, model: str, *, max_tokens: int = 2400)
         data = json.loads(article.final_article or "")
     except (TypeError, json.JSONDecodeError):
         return {"status": "unverified", "reason": "FINAL_ARTICLE_INVALID"}
+    if not isinstance(data, dict):
+        return {"status": "unverified", "reason": "FINAL_ARTICLE_INVALID"}
     fields = {
         "headline": data.get("headline", ""),
         "tldr": data.get("tldr", ""),

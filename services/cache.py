@@ -140,22 +140,39 @@ class ResponseCache:
 
         mem_entry = self._memory.get(full_key)
         if mem_entry is not None:
-            expires_at, access_time, raw = mem_entry
+            expires_at, _, raw = mem_entry
             if time.monotonic() < expires_at:
+                try:
+                    value = json.loads(raw)
+                except (json.JSONDecodeError, TypeError, ValueError):
+                    with self._memory_lock:
+                        self._memory.pop(full_key, None)
+                    logger.warning("Discarding corrupt cache entry for %s", key)
+                else:
+                    with self._memory_lock:
+                        self._memory[full_key] = (expires_at, time.monotonic(), raw)
+                        self._memory.move_to_end(full_key)
+                    self.record_hit()
+                    return value
+            else:
                 with self._memory_lock:
-                    self._memory[full_key] = (expires_at, time.monotonic(), raw)
-                    self._memory.move_to_end(full_key)
-                self.record_hit()
-                return json.loads(raw)
-            with self._memory_lock:
-                self._memory.pop(full_key, None)
+                    self._memory.pop(full_key, None)
 
         try:
             cached = self._redis.get(full_key)
             if cached is not None:
                 raw = cached.decode("utf-8") if isinstance(cached, bytes) else cached
-                self.record_hit()
-                return json.loads(raw)
+                try:
+                    value = json.loads(raw)
+                except (json.JSONDecodeError, TypeError, ValueError):
+                    logger.warning("Discarding corrupt cache entry for %s", key)
+                    try:
+                        self._redis.delete(full_key)
+                    except redis.exceptions.RedisError:
+                        pass
+                else:
+                    self.record_hit()
+                    return value
         except redis.exceptions.RedisError as e:
             logger.warning("Cache read failed for %s: %s", key, e)
 

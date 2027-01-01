@@ -26,6 +26,7 @@ from schemas.pipeline import MemoryConfig
 from services.embeddings import deserialize_embedding, generate_embedding, serialize_embedding
 from services.llm import get_provider_for_role
 from services.metrics import get_metrics
+from services.pagination import _escape_like_pattern
 from utils.text import esc_xml_text
 
 
@@ -883,7 +884,17 @@ def semantic_search_trends(query: str, limit: int = 10) -> list[dict]:
             .order_by(TrendMemory.importance.desc(), TrendMemory.created_at.desc())
     )
     if tokens:
-        stmt = stmt.where(or_(*(TrendMemory.signal.ilike(f"%{token}%") for token in tokens)))
+        stmt = stmt.where(
+            or_(
+                *(
+                    TrendMemory.signal.ilike(
+                        f"%{_escape_like_pattern(token)}%",
+                        escape="\\",
+                    )
+                    for token in tokens
+                )
+            )
+        )
     memories = (
         db.session.execute(stmt.limit(_SEMANTIC_SEARCH_LIMIT))
         .scalars()

@@ -36,6 +36,8 @@ def _editorial_text(article: Article) -> tuple[str, str, str]:
         parsed = json.loads(article.final_article or "{}")
     except (TypeError, json.JSONDecodeError):
         parsed = {}
+    if not isinstance(parsed, dict):
+        parsed = {}
     headline = str(parsed.get("headline") or article.original_title or "Untitled")[:512]
     why_raw = re.sub(r"\s+", " ", str(parsed.get("why_it_matters") or parsed.get("tldr") or article.summary or "")).strip()
     why_match = re.match(r"(.{1,240}?[.!?])(?:\s|$)", why_raw)

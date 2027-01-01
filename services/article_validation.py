@@ -39,19 +39,18 @@ def validate_final_article(
             errors.append(f"Required field '{field}' is missing")
         elif not parsed[field]:
             errors.append(f"Required field '{field}' is empty")
+        elif not isinstance(parsed[field], str):
+            errors.append(f"{field} must be a string")
 
     headline = parsed.get("headline", "")
-    if headline and len(headline) > 120:
+    if isinstance(headline, str) and headline and len(headline) > 120:
         errors.append(f"headline exceeds 120 characters ({len(headline)})")
 
     body = parsed.get("body", "")
-    if body:
-        if not isinstance(body, str):
-            errors.append("body must be a string")
-        else:
-            paragraphs = [p.strip() for p in body.split("\n\n") if p.strip()]
-            if len(paragraphs) < 1:
-                errors.append("body must contain at least one non-empty paragraph")
+    if isinstance(body, str) and body:
+        paragraphs = [p.strip() for p in body.split("\n\n") if p.strip()]
+        if len(paragraphs) < 1:
+            errors.append("body must contain at least one non-empty paragraph")
 
     is_valid = len(errors) == 0
     return is_valid, errors

@@ -16,6 +16,13 @@ logger = logging.getLogger(__name__)
 _cache_instance: Optional["ConfigCache"] = None
 _cache_lock = threading.Lock()
 _MAX_MEMORY_ENTRIES = 500
+_CACHE_DECODE_ERRORS = (
+    json.JSONDecodeError,
+    TypeError,
+    ValueError,
+    AttributeError,
+    KeyError,
+)
 
 
 def _serialize(value: Any) -> str:
@@ -43,6 +50,8 @@ def _serialize(value: Any) -> str:
 def _deserialize(raw: str) -> Any:
     """Deserialize JSON to a config value. Reconstructs Pydantic models when possible."""
     wrapper = json.loads(raw)
+    if not isinstance(wrapper, dict) or "data" not in wrapper:
+        raise ValueError("Invalid config cache payload")
     data_type = wrapper.get("_type", "plain")
     data = wrapper["data"]
 
@@ -118,15 +127,21 @@ class ConfigCache:
                 return value
         except redis.exceptions.RedisError as e:
             logger.warning("Config cache read failed for %s: %s", full_key, e)
+        except _CACHE_DECODE_ERRORS as e:
+            logger.warning("Ignoring corrupt config cache entry for %s: %s", full_key, e)
         return None
 
     def _poll_for_cache(self, full_key, ttl):
         for _ in range(10):
             cached = self._redis.get(full_key)
             if cached is not None:
-                if isinstance(cached, bytes):
-                    cached = cached.decode("utf-8")
-                value = _deserialize(cached)
+                try:
+                    if isinstance(cached, bytes):
+                        cached = cached.decode("utf-8")
+                    value = _deserialize(cached)
+                except _CACHE_DECODE_ERRORS as e:
+                    logger.warning("Ignoring corrupt config cache entry for %s: %s", full_key, e)
+                    return None
                 with self._lock:
                     self._memory[full_key] = (time.monotonic() + ttl, value)
                 return value
@@ -143,12 +158,16 @@ class ConfigCache:
                     # Double-check Redis after lock
                     cached = self._redis.get(full_key)
                     if cached is not None:
-                        if isinstance(cached, bytes):
-                            cached = cached.decode("utf-8")
-                        value = _deserialize(cached)
-                        with self._lock:
-                            self._memory[full_key] = (time.monotonic() + ttl, value)
-                        return value
+                        try:
+                            if isinstance(cached, bytes):
+                                cached = cached.decode("utf-8")
+                            value = _deserialize(cached)
+                        except _CACHE_DECODE_ERRORS as e:
+                            logger.warning("Ignoring corrupt config cache entry for %s: %s", full_key, e)
+                        else:
+                            with self._lock:
+                                self._memory[full_key] = (time.monotonic() + ttl, value)
+                            return value
 
                     value = loader_fn()
                     try:

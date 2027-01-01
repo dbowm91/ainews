@@ -309,6 +309,8 @@ def _parse_final_article(article):
         return {}, None
     try:
         fa = json.loads(article.final_article)
+        if not isinstance(fa, dict):
+            return {}, None
         return fa, fa
     except (json.JSONDecodeError, TypeError):
         return {}, None

@@ -38,10 +38,16 @@ def parse_article_headline(
     if text:
         try:
             data = json.loads(text)
-            headline = data.get("headline", headline)
-            tldr = data.get("tldr", "")
         except (json.JSONDecodeError, TypeError):
             pass
+        else:
+            if isinstance(data, dict):
+                headline_value = data.get("headline", headline)
+                tldr_value = data.get("tldr", "")
+                if isinstance(headline_value, str):
+                    headline = headline_value
+                if isinstance(tldr_value, str):
+                    tldr = tldr_value
     return headline, tldr
 
 

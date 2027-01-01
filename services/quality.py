@@ -124,13 +124,15 @@ Return JSON: {{"groundedness": float, "coherence": float, "completeness": float,
                 if text.startswith("json"):
                     text = text[4:]
             data = json.loads(text)
+            if not isinstance(data, dict):
+                raise ValueError("Quality response must be a JSON object")
             return QualityScore(
                 groundedness=float(data.get("groundedness", 0.5)),
                 coherence=float(data.get("coherence", 0.5)),
                 completeness=float(data.get("completeness", 0.5)),
                 safety=float(data.get("safety", 1.0)),
             )
-        except (json.JSONDecodeError, ValueError, KeyError) as e:
+        except (json.JSONDecodeError, ValueError, TypeError, KeyError) as e:
             logger.warning("Failed to parse LLM quality response: %s", e)
             return QualityScore(
                 groundedness=0.5,

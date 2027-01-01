@@ -14,6 +14,20 @@ from services.url import UnsafeURLError
 logger = logging.getLogger(__name__)
 
 
+def _validate_source_urls(*values: str | None) -> tuple[Response, int] | None:
+    for value in values:
+        if not value:
+            continue
+        try:
+            from services.url import validate_url_safe
+
+            validate_url_safe(value)
+        except (UnsafeURLError, ValueError) as e:
+            logger.debug("Invalid source URL: %s", e)
+            return api_response(error=f"Invalid URL: {e}", status=400)
+    return None
+
+
 @admin_api_bp.route("/sources", methods=["GET"])
 @require_auth
 def list_sources() -> tuple[Response, int]:
@@ -65,14 +79,9 @@ def create_source() -> tuple[Response, int] | Response:
     if existing:
         return api_response(error=f"source_key '{validated.source_key}' already exists", status=409)
 
-    if validated.url:
-        try:
-            from services.url import validate_url_safe
-
-            validate_url_safe(validated.url)
-        except (UnsafeURLError, ValueError) as e:
-            logger.debug("Invalid source URL: %s", e)
-            return api_response(error=f"Invalid URL: {e}", status=400)
+    url_error = _validate_source_urls(validated.url, validated.feed_url)
+    if url_error:
+        return url_error
 
     source = Source(
         source_key=validated.source_key,
@@ -165,6 +174,10 @@ def update_source(source_id: int) -> tuple[Response, int] | Response:
     except ValidationError as e:
         return api_response(error=str(e), status=400)
 
+    url_error = _validate_source_urls(validated.url, validated.feed_url)
+    if url_error:
+        return url_error
+
     if validated.source_key is not None:
         new_key = validated.source_key
         existing = Source.query.filter(
@@ -178,14 +191,6 @@ def update_source(source_id: int) -> tuple[Response, int] | Response:
     if validated.name is not None:
         source.name = validated.name
     if validated.url is not None:
-        if validated.url:
-            try:
-                from services.url import validate_url_safe
-
-                validate_url_safe(validated.url)
-            except (UnsafeURLError, ValueError) as e:
-                logger.debug("Invalid source URL update: %s", e)
-                return api_response(error=f"Invalid URL: {e}", status=400)
         source.url = validated.url or None
     if validated.feed_url is not None:
         source.feed_url = validated.feed_url or None
@@ -235,6 +240,10 @@ def update_source_partial(source_id: int) -> tuple[Response, int] | Response:
     except ValidationError as e:
         return api_response(error=str(e), status=400)
 
+    url_error = _validate_source_urls(validated.url, validated.feed_url)
+    if url_error:
+        return url_error
+
     if validated.source_key is not None:
         new_key = validated.source_key
         existing = Source.query.filter(
@@ -249,13 +258,6 @@ def update_source_partial(source_id: int) -> tuple[Response, int] | Response:
         source.name = validated.name
 
     if validated.url is not None:
-        if validated.url:
-            try:
-                from services.url import validate_url_safe
-                validate_url_safe(validated.url)
-            except (UnsafeURLError, ValueError) as e:
-                logger.debug("Invalid source URL in PATCH: %s", e)
-                return api_response(error=f"Invalid URL: {e}", status=400)
         source.url = validated.url or None
 
     if validated.feed_url is not None:

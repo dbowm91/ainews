@@ -15,14 +15,21 @@ def test_repair_feedback_contains_only_unverified_final_statements():
 
 
 def test_repair_feedback_is_bounded():
-    assert _final_claim_repair_context({"claims": [
+    many_claims = _final_claim_repair_context({"claims": [
         {"claim": f"claim {index}", "status": "unverified"}
         for index in range(25)
-    ]}) is None
-    assert _final_claim_repair_context({"claims": [
+    ]})
+    assert many_claims is not None
+    assert len(many_claims) == 24
+    assert sum(map(len, many_claims)) <= 4000
+
+    long_claims = _final_claim_repair_context({"claims": [
         {"claim": "x" * 500, "status": "unverified"}
         for _ in range(9)
-    ]}) is None
+    ]})
+    assert long_claims is not None
+    assert len(long_claims) < 9
+    assert sum(map(len, long_claims)) <= 4000
 
 
 def test_repair_feedback_includes_deterministic_audit_categories():

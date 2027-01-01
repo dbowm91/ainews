@@ -4,6 +4,17 @@ import json
 from unittest.mock import MagicMock, patch
 
 
+def _valid_draft():
+    return json.dumps({
+        "headline": "Draft Title",
+        "tldr": "Draft summary.",
+        "body": "Draft body with enough detail.",
+        "key_points": [],
+        "citations": [],
+        "original_attribution": {"source": "Test Source"},
+    })
+
+
 class TestEditStage:
     def _make_edited_article_json(self):
         return json.dumps(
@@ -46,8 +57,8 @@ class TestEditStage:
             assert result == work_result
             work_fn.assert_called_once()
 
-    def test_edit_degrades_to_unpublished_done_article(self, app, create_article):
-        """An invalid fallback completes processing without being published."""
+    def test_edit_degrades_invalid_fallback_to_review(self, app, create_article):
+        """An ineligible fallback waits in review instead of stranding as done."""
         with app.app_context():
             draft = json.dumps({"headline": "Draft Title", "body": "Draft body"})
             article = create_article(pipeline_status="editing")
@@ -58,15 +69,17 @@ class TestEditStage:
             with patch("extensions.db"):
                 _degrade_and_advance(article, "edit")
 
-            assert article.pipeline_status == "done"
+            assert article.pipeline_status == "review"
             assert article.publicly_visible is False
             assert article.final_article == draft
             assert article.original_ai_article == draft
+            assert article.last_error.startswith("Cannot publish final content:")
+            assert article.raw_metadata["review_hold"]["stage"] == "edit"
 
     def test_edit_resets_retry_state_on_degrade(self, app, create_article):
         with app.app_context():
             article = create_article(pipeline_status="editing")
-            article.draft_article = '{"headline": "Test"}'
+            article.draft_article = _valid_draft()
             article.retry_count = 5
             article.last_error = "edit: some error"
 
@@ -81,7 +94,7 @@ class TestEditStage:
     def test_edit_degrade_accepts_status_name(self, app, create_article):
         with app.app_context():
             article = create_article(pipeline_status="editing")
-            article.draft_article = '{"headline": "Test"}'
+            article.draft_article = _valid_draft()
 
             from services.pipeline_degradation import degrade_stage as _degrade_and_advance
 
@@ -169,7 +182,7 @@ class TestEditStage:
             article = create_article(
                 pipeline_status="editing", original_title="Published degraded title",
             )
-            article.draft_article = '{"headline": "Draft"}'
+            article.draft_article = _valid_draft()
             db.session.add(run)
             db.session.commit()
 

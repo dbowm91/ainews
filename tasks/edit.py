@@ -309,34 +309,111 @@ def _post_finalize_article(article, run_id: int | None = None) -> bool:
     return True
 
 
+def _draft_trim_candidates(parsed: dict) -> list[tuple[int, str, int | str]]:
+    """Return shrinkable draft fields ordered by current length."""
+    candidates: list[tuple[int, str, int | str]] = []
+    for key in ("body", "tldr", "why_it_matters", "what_to_watch", "headline"):
+        value = parsed.get(key)
+        if isinstance(value, str) and len(value) > 24:
+            candidates.append((len(value), "top", key))
+    key_points = parsed.get("key_points")
+    if isinstance(key_points, list):
+        for index, value in enumerate(key_points):
+            if isinstance(value, str) and len(value) > 24:
+                candidates.append((len(value), "key_point", index))
+    citations = parsed.get("citations")
+    if isinstance(citations, list):
+        for index, citation in enumerate(citations):
+            if isinstance(citation, dict):
+                title = citation.get("title")
+                if isinstance(title, str) and len(title) > 24:
+                    candidates.append((len(title), "citation_title", index))
+    return candidates
+
+
+def _trim_draft_field(parsed: dict, kind: str, location: int | str, keep: int) -> None:
+    """Shrink one draft field in place, keeping attribution metadata intact."""
+    if kind == "top":
+        original = str(parsed.get(str(location)) or "")
+        parsed[str(location)] = original[:keep].rstrip() + "…"
+    elif kind == "key_point":
+        key_points = parsed["key_points"]
+        original = str(key_points[int(location)] or "")
+        key_points[int(location)] = original[:keep].rstrip() + "…"
+    else:
+        citation = parsed["citations"][int(location)]
+        original = str(citation.get("title") or "")
+        citation["title"] = original[:keep].rstrip() + "…"
+
+
+def _truncate_draft_for_prompt(draft: str, *, max_chars: int, model: str) -> str:
+    """Preserve draft JSON structure when shrinking an oversized editor prompt."""
+    import json
+
+    from services.prompts import sliding_window_truncate
+
+    if not draft:
+        return ""
+    try:
+        parsed = json.loads(draft)
+    except (TypeError, ValueError):
+        return sliding_window_truncate(draft, max_chars=max_chars, model=model)
+    if not isinstance(parsed, dict):
+        return sliding_window_truncate(draft, max_chars=max_chars, model=model)
+    if len(draft) <= max_chars:
+        return draft
+    encoded = json.dumps(parsed, ensure_ascii=False, separators=(",", ":"))
+    while len(encoded) > max_chars:
+        candidates = _draft_trim_candidates(parsed)
+        if not candidates:
+            break
+        length, kind, location = max(candidates, key=lambda item: item[0])
+        overage = max(1, len(encoded) - max_chars)
+        keep = max(16, length - overage - 8)
+        _trim_draft_field(parsed, kind, location, keep)
+        encoded = json.dumps(parsed, ensure_ascii=False, separators=(",", ":"))
+    if len(encoded) > max_chars:
+        return sliding_window_truncate(draft, max_chars=max_chars, model=model)
+    return encoded
+
+
 def _final_claim_repair_context(
     claim_audit: dict, artifact_audit: dict | None = None,
 ) -> list[str] | None:
     """Return bounded claim and deterministic-audit feedback for one repair."""
     claims = claim_audit.get("claims")
-    context = [
-        "Unverified final statement: " + str(claim.get("claim", ""))[:500]
-        for claim in claims or []
-        if isinstance(claim, dict)
-        and claim.get("status") not in {
-            "corroborated", "primary_supported", "single_source_supported",
-        }
-        and str(claim.get("claim", "")).strip()
-    ] if isinstance(claims, list) else []
     finding_guidance = {
         "UNSUPPORTED_NUMBER": "Remove numbers that are not directly supported by the evidence packet.",
         "LONG_VERBATIM_OVERLAP": "Rewrite overlapping prose in original language without adding unsupported facts.",
         "QUOTE_NOT_VERBATIM": "Remove the quote or present it as an attributed paraphrase.",
         "CITATION_NOT_IN_DOSSIER": "Use only exact citation URLs supplied in the evidence packet.",
     }
+    candidates: list[str] = []
     for finding in (artifact_audit or {}).get("findings", []):
         code = finding.get("code") if isinstance(finding, dict) else finding
         guidance = finding_guidance.get(str(code))
-        if guidance and guidance not in context:
-            context.append(guidance)
-    if not context or len(context) > 24 or sum(map(len, context)) > 4000:
-        return None
-    return context
+        if guidance and guidance not in candidates:
+            candidates.append(guidance)
+    if isinstance(claims, list):
+        for claim in claims:
+            if (
+                isinstance(claim, dict)
+                and claim.get("status") not in {
+                    "corroborated", "primary_supported", "single_source_supported",
+                }
+                and str(claim.get("claim", "")).strip()
+            ):
+                item = "Unverified final statement: " + str(claim.get("claim", ""))[:500]
+                if item not in candidates:
+                    candidates.append(item)
+    context: list[str] = []
+    total = 0
+    for item in candidates:
+        if len(context) >= 24 or total + len(item) > 4000:
+            break
+        context.append(item)
+        total += len(item)
+    return context or None
 
 
 def _execute_editor_work(article, provider, model, max_tokens, article_id: int, run_id: int | None = None):  # noqa: C901
@@ -359,8 +436,7 @@ def _execute_editor_work(article, provider, model, max_tokens, article_id: int, 
     # corroborating evidence for this article's factual claims.
     contextualization = ""
 
-    from services.prompts import sliding_window_truncate
-    draft_truncated = sliding_window_truncate(
+    draft_truncated = _truncate_draft_for_prompt(
         article.draft_article or "", max_chars=8000, model=model,
     )
 

@@ -15,7 +15,7 @@ _STAGE_TASKS = {
     "writing": ("tasks.write", "write_article"),
     "written": ("tasks.edit", "edit_article"),
     "editing": ("tasks.edit", "edit_article"),
-    "review": ("tasks.edit", "edit_article"),
+    # Review is an operator queue; automatic review-to-edit dispatch is disabled.
 }
 
 _task_fn_cache: dict[str, tuple] = {}

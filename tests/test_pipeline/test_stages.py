@@ -2,6 +2,17 @@ import json
 from unittest.mock import MagicMock, patch
 
 
+def _valid_draft():
+    return json.dumps({
+        "headline": "Test",
+        "tldr": "Summary.",
+        "body": "Body text with enough detail.",
+        "key_points": [],
+        "citations": [],
+        "original_attribution": {"source": "Test"},
+    })
+
+
 class TestDegradeAndAdvance:
     def test_select_degrades_to_research(self, app):
         from models import Article
@@ -63,12 +74,13 @@ class TestDegradeAndAdvance:
         assert draft["headline"] == "Test Article"
         mock_dispatch.assert_called_once_with(1, run_id=None, next_status="editing")
 
-    def test_edit_degrades_to_unpublished_done_article(self, app):
+    def test_edit_degrades_invalid_fallback_to_review(self, app):
         from models import Article
         from services.pipeline_degradation import degrade_stage as _degrade_and_advance
 
         article = MagicMock(spec=Article)
         article.id = 1
+        article.pipeline_status = "editing"
         article.draft_article = '{"headline": "Test"}'
         article.retry_count = 3
         article.degradation_count = 0
@@ -76,10 +88,11 @@ class TestDegradeAndAdvance:
         with app.app_context():
             _degrade_and_advance(article, "edit")
 
-        assert article.pipeline_status == "done"
+        assert article.pipeline_status == "review"
         assert article.final_article == article.draft_article
         assert article.publicly_visible is False
-        assert article.last_error is None
+        assert article.last_error.startswith("Cannot publish final content:")
+        assert article.raw_metadata["review_hold"]["stage"] == "edit"
 
     def test_normalizes_status_name_researching(self, app):
         """retry_stuck passes 'researching' but _degrade_and_advance checks 'research'."""
@@ -128,14 +141,17 @@ class TestDegradeAndAdvance:
 
         article = MagicMock(spec=Article)
         article.id = 1
-        article.draft_article = '{"headline": "Test"}'
+        article.draft_article = _valid_draft()
         article.retry_count = 3
         article.degradation_count = 0
 
-        with app.app_context():
+        with app.app_context(), patch(
+            "services.pipeline_degradation.post_finalize_article", return_value=True,
+        ):
             _degrade_and_advance(article, "editing")
 
         assert article.pipeline_status == "done"
+        assert article.publicly_visible is False
 
     def test_resets_retry_state_on_degrade(self, app):
         from models import Article
@@ -143,12 +159,14 @@ class TestDegradeAndAdvance:
 
         article = MagicMock(spec=Article)
         article.id = 1
-        article.draft_article = '{"headline": "Test"}'
+        article.draft_article = _valid_draft()
         article.retry_count = 5
         article.last_error = "write: some error"
         article.degradation_count = 0
 
-        with app.app_context():
+        with app.app_context(), patch(
+            "services.pipeline_degradation.post_finalize_article", return_value=True,
+        ):
             _degrade_and_advance(article, "edit")
 
         assert article.retry_count == 0

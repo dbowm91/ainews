@@ -186,10 +186,39 @@ def _degrade_edit_stage(article, run_id):
             )
         return
 
-    article.pipeline_status = PipelineStatus.DONE
-    article.publicly_visible = False
+    from services.editorial_eligibility import require_eligible
     from services.publication import invalidate_publication_cache_after_commit
 
+    verdict = require_eligible(article)
+    if not verdict.eligible:
+        article.last_error = "Cannot publish final content: " + ", ".join(verdict.reason_codes)
+        from services.auto_review import route_to_review
+
+        article.publicly_visible = False
+        route_to_review(article)
+        invalidate_publication_cache_after_commit()
+        try:
+            db.session.commit()
+        except SQLAlchemyError:
+            db.session.rollback()
+            raise
+        if run_id:
+            _log_pipeline(
+                run_id,
+                "edit",
+                "warning",
+                "Degraded draft held for editorial review: %s",
+                truncate_for_log(article.original_title),
+                article_id=article.id,
+            )
+        logger.warning(
+            "Article %s held for editorial review with degraded content",
+            article.id,
+        )
+        return
+
+    article.pipeline_status = PipelineStatus.DONE
+    article.publicly_visible = False
     invalidate_publication_cache_after_commit()
     try:
         db.session.commit()
@@ -294,6 +323,9 @@ def post_finalize_article(article, run_id=None, published_at=None):
         db.session.rollback()
         logger.info("Publication effects already claimed for article %s", article.id)
         return False
+    from services.auto_review import clear_review_hold
+
+    clear_review_hold(article)
     article.published_at = claimed_at
     article.publicly_visible = True
 
@@ -415,6 +447,26 @@ def _finalize(article_id: int):
                 invalidate_publication_cache_after_commit()
                 db.session.commit()
                 logger.info("Article %s queued for review (finalize)", article_id)
+                return
+
+            from services.editorial_eligibility import require_eligible
+
+            verdict = require_eligible(article)
+            if not verdict.eligible:
+                article.last_error = (
+                    "Cannot publish final content: " + ", ".join(verdict.reason_codes)
+                )
+                from services.auto_review import route_to_review
+                from services.publication import invalidate_publication_cache_after_commit
+
+                article.publicly_visible = False
+                route_to_review(article)
+                invalidate_publication_cache_after_commit()
+                db.session.commit()
+                logger.info(
+                    "Article %s queued for review (ineligible final content)",
+                    article_id,
+                )
                 return
 
             article.pipeline_status = PipelineStatus.DONE

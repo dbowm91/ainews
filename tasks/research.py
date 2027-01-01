@@ -284,6 +284,30 @@ def _generate_research_brief(
     return brief
 
 
+def _unresolved_claim_texts(brief, ledger: dict) -> list[str]:
+    """Return unresolved claim text for the single gap-directed search round."""
+    accepted = {"corroborated", "primary_supported", "single_source_supported"}
+    unresolved: list[str] = []
+    claims = ledger.get("claims") if isinstance(ledger, dict) else None
+    has_ledger_claims = False
+    if isinstance(claims, list):
+        for item in claims:
+            if not isinstance(item, dict):
+                continue
+            has_ledger_claims = True
+            if item.get("status") in accepted:
+                continue
+            text = str(item.get("claim") or "").strip()
+            if text and text not in unresolved:
+                unresolved.append(text)
+    if not has_ledger_claims:
+        for claim in getattr(brief, "key_claims", None) or []:
+            text = str(getattr(claim, "claim", "") or "").strip()
+            if text and text not in unresolved:
+                unresolved.append(text)
+    return unresolved
+
+
 def _perform_quality_assessment(article, brief):
     try:
         from services.quality import lightweight_quality_signals
@@ -414,13 +438,24 @@ def research_article(self, article_id: int, run_id=None, _signature=None, task_n
             allow_partial=True,
         )
         if ledger["status"] != "verified":
+            try:
+                db.session.commit()
+            except SQLAlchemyError:
+                db.session.rollback()
+                raise
             from services.editorial_evidence import follow_up_research
 
             follow_up_research(
                 article,
-                [claim.claim for claim in brief.key_claims],
+                _unresolved_claim_texts(brief, ledger),
                 provider_id=rc.web_search_provider,
             )
+            # Release the dossier/cache write lock before the verification model call.
+            try:
+                db.session.commit()
+            except SQLAlchemyError:
+                db.session.rollback()
+                raise
             ledger = verify_claims(
                 article,
                 [claim.claim for claim in brief.key_claims],

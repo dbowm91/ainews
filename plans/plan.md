@@ -1,5 +1,16 @@
 # Master Implementation Plan (Consolidated)
 
+## Active Plan Registry — Pipeline Production Review (2026-12-30)
+
+**Status:** Implemented — P01–P04 complete and locally verified (2026-12-30); working-tree changes uncommitted.
+**Baseline:** `18c3ae6` on `feat/auto-20261230-7fb307dd`.
+**Overview:** [Pipeline production review](pipeline_production_review_20261230.md).
+
+1. **P01 (P0, implemented):** [Review queue integrity and loop closure](pipeline_production_review_p01_review_queue_20261230.md) — remove automatic review→editor dispatch, mark deliberate holds, prevent auto-review bypass.
+2. **P02 (P0, implemented):** [Evidence transaction boundaries and gap-directed research](pipeline_production_review_p02_evidence_research_20261230.md) — defer cache writes until after fetches, commit around follow-up research/verification, query unresolved claims.
+3. **P03 (P1, implemented):** [Quality report alignment with verified evidence](pipeline_production_review_p03_quality_report_20261230.md) — use verified dossier packet for citations/titles/claims/quotes with legacy fallback.
+4. **P04 (P0, implemented):** [Finalization eligibility and editor prompt resilience](pipeline_production_review_p04_finalization_editor_20261230.md) — route ineligible degraded/finalized output to review, preserve JSON draft for editor, bound repair feedback.
+
 ## Active Plan Registry — Optional Eggsearch Retrieval (2026-10-28)
 
 **Status:** Adapter, typed outcomes, optional packaging, fallback controls, and focused tests are integrated; Eggsearch remains disabled and DuckDuckGo remains the default. Linux wheel CI, full PR CI, broader comparison, and canary/rollback qualification remain open.

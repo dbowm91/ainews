@@ -674,6 +674,7 @@ def retry_article(article_id):
         "pipeline_timeout_retries",
         "incomplete_review_retries",
         "writer_evidence_research_retries",
+        "review_hold",
     ):
         metadata.pop(key, None)
     article.raw_metadata = metadata

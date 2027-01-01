@@ -27,11 +27,11 @@ These error dicts are returned directly without proper error handling - callers 
 - **`_degrade_and_advance` location:** `_degrade_and_advance` is defined ONLY in `services/pipeline_degradation.py:183`. It does NOT exist in `tasks/pipeline.py`. When degrading select stage, ensure `selector_result` dict is set: `{"selected": True, "score": 6, "reason": "auto-selected after failure"}`
 - **`tasks/__init__.py` re-exports it:** Line 13 imports `from services.pipeline_degradation import degrade_stage as _degrade_and_advance`
 - **`retry.py` import:** Line 46 imports `from services.pipeline_degradation import degrade_stage as _degrade_and_advance`
-- **Edit stage degradation:** Uses separate `_degrade_edit_stage()` in `services/pipeline_degradation.py` which bypasses `_STAGE_DEGRADE_MAP`. Routes to `review` when `degradation_count >= 2`.
+- **Edit stage degradation:** Uses separate `_degrade_edit_stage()` in `services/pipeline_degradation.py` which bypasses `_STAGE_DEGRADE_MAP`. Routes to `review` when `degradation_count >= 2`, and holds an ineligible degraded fallback in review instead of marking it done.
 - **Write stage degradation:** Sets `article.draft_article` but should also set `article.writer_model = "fallback"`.
 
 ## Known Issues
-- **`_STAGE_TASKS`:** Contains `review` status mapping to `tasks/edit.edit_article` - verified present as of 2026-05-07.
+- **`_STAGE_TASKS`:** Does not map `review` to a task; review is an operator queue and automatic review-to-edit dispatch is disabled. `_dispatch_next` still honors an explicitly registered review task in `_task_fn_cache`.
 - **PipelineLog meta field:** The model uses `meta` (not `metadata`) for JSON field due to SQLAlchemy reserved name restriction.
 - **`publish_scheduled_articles` now has `autoretry_for`:** The task at `tasks/scheduler.py:17-18` now has `autoretry_for=(ConnectionError, TimeoutError)` and `max_retries=CELERY_TASK_MAX_RETRIES`.
 

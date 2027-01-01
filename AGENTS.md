@@ -265,7 +265,7 @@ Not the documented `run_subagent(task, context, tools, model)`.
 The shared admin inspection route is `GET /api/v1/admin/articles/<id>/editorial-status`. Holds use `review` workflow status plus stable `raw_metadata.editorial_eligibility.reason_codes`. Any content or evidence revision invalidates the former verdict. See `docs/evidence-first-operations.md` for reprocessing and correction handling.
 
 ### Pipeline Stage Status Values
-Pipeline stages use these statuses in `_STAGE_TASKS`: `pending`, `selecting`, `selected`, `researching`, `writing`, `written`, `editing`, `review`. The `review` status is handled by `tasks/edit.py`.
+Pipeline stages use these statuses in `_STAGE_TASKS`: `pending`, `selecting`, `selected`, `researching`, `writing`, `written`, `editing`. `review` is an operator queue with no automatic task mapping; `route_to_review` records `raw_metadata.review_hold` so auto-review recovery cannot bypass a stage hold. The edit stage still calls `_dispatch_next(..., next_status=REVIEW)` when routing to review.
 
 ### Model Field Naming
 - `Source.type` is actually `source_type` in the model

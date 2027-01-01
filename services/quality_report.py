@@ -29,7 +29,7 @@ class QualityFinding:
 
     severity: str  # error|warning|info
     # Stable codes: schema_error, stale_date, unsafe_content, missing_citation,
-    # unknown_citation_url, quote_mismatch, unsupported_claim.
+    # unknown_citation_url, citation_title_mismatch, quote_mismatch, unsupported_claim.
     code: str
     message: str
     field: str  # body|citations|key_points|headline|research_brief
@@ -183,18 +183,89 @@ def _normalize_url(url: str) -> str:
     return url
 
 
+def _normalize_title(title: str) -> str:
+    """Normalize a citation title for whitespace and case comparison."""
+    return " ".join(str(title or "").split()).casefold()
+
+
+def _normalize_quote_text(text: str) -> str:
+    """Normalize typographic quotes and whitespace for verbatim comparison."""
+    translations = str.maketrans({
+        "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"',
+    })
+    return " ".join(str(text or "").translate(translations).casefold().split())
+
+
+def _verified_evidence_context(article: "Article") -> dict[str, Any] | None:
+    """Build verified packet context, or None when only the legacy brief exists."""
+    try:
+        from services.editorial_evidence import build_verified_packet
+
+        packet = build_verified_packet(article)
+    except Exception:  # noqa: BLE001 - quality reports keep the legacy brief fallback
+        return None
+    sources = [
+        source for source in packet.get("sources", [])
+        if isinstance(source, dict) and source.get("url")
+    ]
+    if not sources:
+        return None
+    evidence_parts: list[str] = []
+    quotes: list[str] = []
+    for claim in packet.get("claims", []):
+        if not isinstance(claim, dict):
+            continue
+        claim_text = str(claim.get("claim") or "").strip()
+        if claim_text:
+            evidence_parts.append(claim_text)
+        for support in claim.get("supports", []):
+            if not isinstance(support, dict):
+                continue
+            span = str(support.get("span") or "").strip()
+            if span:
+                evidence_parts.append(span)
+                quotes.append(span)
+    for source in sources:
+        title = str(source.get("title") or "").strip()
+        if title:
+            evidence_parts.append(title)
+    return {
+        "sources": sources,
+        "evidence_text": " ".join(evidence_parts),
+        "quotes": quotes,
+    }
+
+
+def _build_verified_citation_index(sources: list[dict]) -> dict[str, str]:
+    """Map normalized verified source URLs to their expected citation title."""
+    index: dict[str, str] = {}
+    for source in sources:
+        title = str(source.get("title") or "").strip()
+        for key in ("url", "canonical_url"):
+            raw_url = source.get(key)
+            if raw_url:
+                index[_normalize_url(str(raw_url))] = title
+    return index
+
+
 def _verify_citations(
     parsed_article: dict,
     research_brief: ResearchBrief | dict | None,
     original_url: str | None,
     existing_citations: list[dict],
+    *,
+    verified_sources: list[dict] | None = None,
 ) -> list[QualityFinding]:
-    """Verify citation URLs appear in research sources, original URL, or existing citations."""
+    """Verify citation URLs against verified packet sources or legacy citations."""
     findings = []
     citations = parsed_article.get("citations", [])
-    known_urls = _build_known_url_set(research_brief, original_url, existing_citations)
-
-    normalized_known = {_normalize_url(u) for u in known_urls}
+    if verified_sources is not None:
+        verified_index = _build_verified_citation_index(verified_sources)
+        normalized_known = set(verified_index)
+    else:
+        verified_index = {}
+        known_urls = _build_known_url_set(research_brief, original_url, existing_citations)
+        normalized_known = {_normalize_url(u) for u in known_urls}
 
     for i, cit in enumerate(citations):
         url = cit.get("url", "").strip() if isinstance(cit, dict) else ""
@@ -221,6 +292,32 @@ def _verify_citations(
                     evidence={"url": url, "index": i},
                 )
             )
+            continue
+        if verified_sources is not None:
+            citation_title = str(cit.get("title") or "").strip() if isinstance(cit, dict) else ""
+            expected_title = verified_index.get(normalized_url, "")
+            if (
+                citation_title
+                and expected_title
+                and _normalize_title(citation_title) != _normalize_title(expected_title)
+            ):
+                findings.append(
+                    QualityFinding(
+                        severity="warning",
+                        code="citation_title_mismatch",
+                        message=(
+                            "Citation title does not match the verified source: "
+                            f"{citation_title}"
+                        ),
+                        field="citations",
+                        evidence={
+                            "url": url,
+                            "index": i,
+                            "title": citation_title,
+                            "expected_title": expected_title,
+                        },
+                    )
+                )
 
     return findings
 
@@ -262,6 +359,8 @@ def _claim_overlaps_source(claim_text: str, source_text: str) -> bool:
 def _check_unsupported_claims(
     article_text: str,
     research_brief: ResearchBrief | None,
+    *,
+    verified_evidence_text: str | None = None,
 ) -> list[QualityFinding]:
     """Flag sentences with numeric, date, or entity claims lacking source overlap."""
     findings = []
@@ -279,7 +378,9 @@ def _check_unsupported_claims(
     )
 
     source_text = ""
-    if research_brief:
+    if verified_evidence_text is not None:
+        source_text = verified_evidence_text
+    elif research_brief:
         for claim in research_brief.key_claims:
             source_text += claim.claim + " " + claim.source + " "
         for src in research_brief.external_sources:
@@ -326,23 +427,34 @@ def _check_unsupported_claims(
 def _check_direct_quotes(
     parsed_article: dict,
     research_brief: ResearchBrief | None,
+    *,
+    verified_quotes: list[str] | None = None,
 ) -> list[QualityFinding]:
-    """Flag quoted body text that does not appear in ResearchBrief.direct_quotes."""
+    """Flag quoted body text absent from verified spans or brief direct quotes."""
     findings: list[QualityFinding] = []
-    if not research_brief:
+    if verified_quotes is None and not research_brief:
         return findings
 
-    direct_quote_texts = {q.quote.lower() for q in research_brief.direct_quotes}
+    raw_quotes = (
+        list(verified_quotes)
+        if verified_quotes is not None
+        else [q.quote for q in research_brief.direct_quotes]
+    )
+    normalized_quotes = [
+        _normalize_quote_text(quote) for quote in raw_quotes
+    ]
+    normalized_quotes = [quote for quote in normalized_quotes if quote]
 
     body = parsed_article.get("body", "")
     if not body or not isinstance(body, str):
         return findings
 
-    quoted_matches = re.findall(r'"([^"]{20,})"', body)
+    quoted_matches = re.findall(r'[“"]([^”"]{20,})[”"]', body)
     for quote in quoted_matches:
-        quote_lower = quote.lower().strip()
-        if quote_lower and not any(
-            quote_lower in dq or dq in quote_lower for dq in direct_quote_texts
+        quote_normalized = _normalize_quote_text(quote)
+        if quote_normalized and not any(
+            quote_normalized in allowed or allowed in quote_normalized
+            for allowed in normalized_quotes
         ):
             findings.append(
                 QualityFinding(
@@ -431,25 +543,42 @@ def build_quality_report(article: "Article") -> QualityReportResult:
             meta={},
         )
 
-    existing_citations = [
-        {"url": c.url}
-        for c in article.citations  # type: ignore[attr-defined]
-        if hasattr(c, "url")
-    ]
-
-    citation_findings = _verify_citations(
-        parsed_article,
-        research_brief,
-        article.original_url,
-        existing_citations,
-    )
-    findings.extend(citation_findings)
-
     article_text = _extract_text_fields(parsed_article)
-    claim_findings = _check_unsupported_claims(article_text, research_brief)
+    verified_context = _verified_evidence_context(article)
+    if verified_context is not None:
+        citation_findings = _verify_citations(
+            parsed_article,
+            None,
+            None,
+            [],
+            verified_sources=verified_context["sources"],
+        )
+        claim_findings = _check_unsupported_claims(
+            article_text,
+            None,
+            verified_evidence_text=verified_context["evidence_text"],
+        )
+        quote_findings = _check_direct_quotes(
+            parsed_article,
+            None,
+            verified_quotes=verified_context["quotes"],
+        )
+    else:
+        existing_citations = [
+            {"url": c.url}
+            for c in article.citations  # type: ignore[attr-defined]
+            if hasattr(c, "url")
+        ]
+        citation_findings = _verify_citations(
+            parsed_article,
+            research_brief,
+            article.original_url,
+            existing_citations,
+        )
+        claim_findings = _check_unsupported_claims(article_text, research_brief)
+        quote_findings = _check_direct_quotes(parsed_article, research_brief)
+    findings.extend(citation_findings)
     findings.extend(claim_findings)
-
-    quote_findings = _check_direct_quotes(parsed_article, research_brief)
     findings.extend(quote_findings)
 
     quality_signals = lightweight_quality_signals(article_text)
@@ -474,6 +603,9 @@ def build_quality_report(article: "Article") -> QualityReportResult:
         "claim_findings_count": len(claim_findings),
         "quote_findings_count": len(quote_findings),
         "schema_findings_count": len(schema_findings),
+        "evidence_basis": (
+            "verified_dossier" if verified_context is not None else "legacy_research_brief"
+        ),
     }
 
     return QualityReportResult(

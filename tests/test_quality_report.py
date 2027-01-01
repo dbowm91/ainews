@@ -307,6 +307,223 @@ class TestBuildQualityReport:
             assert result.citation_score < 1.0
 
 
+
+def _attach_verified_dossier(
+    article,
+    *,
+    url="https://evidence.example/source",
+    title="Verified Report",
+    claim="Acme Research Lab reported 42 percent growth in its annual review.",
+    span="Acme Research Lab reported 42 percent growth in its annual review.",
+):
+    from extensions import db
+    from models import EditorialDossier
+
+    dossier = EditorialDossier(
+        article_id=article.id,
+        revision=1,
+        policy_version="evidence-first-v1",
+        status="verified",
+        payload={
+            "sources": [{
+                "evidence_source_id": "ev_verified",
+                "canonical_url": url,
+                "url": url,
+                "title": title,
+                "publisher": "evidence.example",
+                "source_family": "primary:evidence_example",
+                "source_family_confidence": "registry",
+                "source_type": "primary_document",
+                "retrieval_status": "retrieved",
+                "acquired_at": "2026-12-30T00:00:00+00:00",
+                "published_at": None,
+                "content_digest": "a" * 64,
+                "excerpt": span + " Additional context.",
+            }],
+            "claims": [{
+                "claim": claim,
+                "claim_id": "claim_verified",
+                "status": "primary_supported",
+                "supports": [{
+                    "evidence_source_id": "ev_verified",
+                    "span": span,
+                    "rationale": "Direct support.",
+                }],
+                "contradicts": [],
+                "independent_origin_count": 1,
+                "is_material": True,
+                "publish_allowed": True,
+            }],
+        },
+        content_digest="b" * 64,
+    )
+    db.session.add(dossier)
+    db.session.commit()
+    return dossier
+
+
+def _final_article_payload(*, citation_url="https://evidence.example/source", citation_title="Verified Report", body=None):
+    return json.dumps({
+        "headline": "Verified article",
+        "tldr": "Verified summary.",
+        "body": body or "Acme Research Lab reported 42 percent growth in its annual review.",
+        "key_points": ["Verified point."],
+        "what_to_watch": "Next update.",
+        "citations": [{
+            "title": citation_title,
+            "url": citation_url,
+            "type": "article",
+        }],
+        "original_attribution": {
+            "source": "Discovery Source",
+            "url": "https://feed.example/item",
+            "author": "Author",
+        },
+    })
+
+
+class TestVerifiedDossierQualityReport:
+    def test_verified_dossier_uses_packet_sources_and_claims(self, app, create_article):
+        with app.app_context():
+            article = create_article(
+                final_article=_final_article_payload(),
+                original_url="https://feed.example/item",
+                research_brief=json.dumps({
+                    "source_summary": "Legacy summary",
+                    "key_claims": [{
+                        "claim": "Unrelated legacy claim.",
+                        "source": "https://legacy.example/source",
+                        "confidence": "high",
+                    }],
+                    "direct_quotes": [],
+                    "external_sources": [],
+                    "related_articles": [],
+                    "context_notes": "",
+                    "newsworthiness": "Significant",
+                    "impact_score": 50,
+                }),
+            )
+            _attach_verified_dossier(article)
+
+            result = build_quality_report(article)
+
+            assert result.meta["evidence_basis"] == "verified_dossier"
+            assert not any(f.code == "unknown_citation_url" for f in result.findings)
+            assert not any(f.code == "citation_title_mismatch" for f in result.findings)
+            assert not any(f.code == "unsupported_claim" for f in result.findings)
+
+    def test_verified_dossier_rejects_citations_outside_packet(self, app, create_article):
+        with app.app_context():
+            article = create_article(
+                final_article=_final_article_payload(
+                    citation_url="https://feed.example/item",
+                    citation_title="Discovery Source",
+                ),
+                original_url="https://feed.example/item",
+            )
+            _attach_verified_dossier(article)
+
+            result = build_quality_report(article)
+
+            unknown = [f for f in result.findings if f.code == "unknown_citation_url"]
+            assert len(unknown) == 1
+            assert result.meta["evidence_basis"] == "verified_dossier"
+
+    def test_verified_dossier_rejects_stale_article_citations(self, app, create_article):
+        from extensions import db
+        from models import Citation
+
+        with app.app_context():
+            article = create_article(
+                final_article=_final_article_payload(
+                    citation_url="https://stale.example/ref",
+                    citation_title="Old Citation",
+                ),
+                original_url="https://feed.example/item",
+            )
+            db.session.add(Citation(
+                article_id=article.id,
+                url="https://stale.example/ref",
+                title="Old Citation",
+                position=1,
+            ))
+            _attach_verified_dossier(article)
+
+            result = build_quality_report(article)
+
+            assert any(f.code == "unknown_citation_url" for f in result.findings)
+            assert result.meta["evidence_basis"] == "verified_dossier"
+
+    def test_verified_dossier_flags_unsupported_sentence_only(self, app, create_article):
+        body = (
+            "Acme Research Lab reported 42 percent growth in its annual review. "
+            "Globex Quantum Systems shipped 77 percent faster chips in 2031."
+        )
+        with app.app_context():
+            article = create_article(
+                final_article=_final_article_payload(body=body),
+                research_brief=json.dumps({
+                    "source_summary": "Legacy summary",
+                    "key_claims": [{
+                        "claim": "Unrelated legacy claim.",
+                        "source": "https://legacy.example/source",
+                        "confidence": "high",
+                    }],
+                    "direct_quotes": [],
+                    "external_sources": [],
+                    "related_articles": [],
+                    "context_notes": "",
+                    "newsworthiness": "Significant",
+                    "impact_score": 50,
+                }),
+            )
+            _attach_verified_dossier(article)
+
+            result = build_quality_report(article)
+
+            unsupported = [f for f in result.findings if f.code == "unsupported_claim"]
+            assert result.meta["evidence_basis"] == "verified_dossier"
+            assert len(unsupported) == 1
+            assert "Globex" in unsupported[0].message
+
+    def test_verified_dossier_flags_citation_title_mismatch(self, app, create_article):
+        with app.app_context():
+            article = create_article(
+                final_article=_final_article_payload(citation_title="Different Title"),
+            )
+            _attach_verified_dossier(article)
+
+            result = build_quality_report(article)
+
+            mismatches = [f for f in result.findings if f.code == "citation_title_mismatch"]
+            assert len(mismatches) == 1
+            assert mismatches[0].severity == "warning"
+
+    def test_verified_dossier_accepts_span_quote(self, app, create_article):
+        quote = "This verbatim quote appears in the verified span."
+        with app.app_context():
+            article = create_article(
+                final_article=_final_article_payload(
+                    body=f'The lead said "{quote}" during the review.',
+                ),
+            )
+            _attach_verified_dossier(article, claim=quote, span=quote)
+            result = build_quality_report(article)
+            assert not any(f.code == "quote_mismatch" for f in result.findings)
+
+    def test_verified_dossier_rejects_curly_fabricated_quote(self, app, create_article):
+        quote = "This verbatim quote appears in the verified span."
+        with app.app_context():
+            article = create_article(
+                final_article=_final_article_payload(
+                    body="The lead said “This fabricated sentence is not in the sources.”",
+                ),
+            )
+            _attach_verified_dossier(article, claim=quote, span=quote)
+            result = build_quality_report(article)
+            assert any(f.code == "quote_mismatch" for f in result.findings)
+
+
 class TestPersistQualityReport:
     def test_persists_quality_report_to_db(self, app, create_article):
         with app.app_context():

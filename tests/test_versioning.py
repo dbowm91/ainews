@@ -1,6 +1,7 @@
 """Tests for article versioning and related article finding."""
 
 import json
+from unittest.mock import patch
 
 
 class TestArticleVersioning:
@@ -52,7 +53,14 @@ class TestArticleVersioning:
         db.session.add(source)
         db.session.flush()
 
-        draft = json.dumps({"headline": "Draft", "tldr": "Draft TLDR"})
+        draft = json.dumps({
+            "headline": "Draft",
+            "tldr": "Draft TLDR",
+            "body": "Draft body.",
+            "key_points": [],
+            "citations": [],
+            "original_attribution": {"source": "Test"},
+        })
         article = Article(
             source_id=source.id,
             external_id="fin_1",
@@ -63,7 +71,8 @@ class TestArticleVersioning:
         db.session.add(article)
         db.session.commit()
 
-        _finalize(article.id)
+        with patch("services.pipeline_degradation.post_finalize_article", return_value=True):
+            _finalize(article.id)
 
         fresh = db.session.get(Article, article.id)
         assert fresh.final_article == draft

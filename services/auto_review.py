@@ -50,6 +50,27 @@ def _invalidate_public_cache_after_commit() -> None:
         logger.warning("Failed to schedule the article cache eviction: %s", e)
 
 
+def mark_review_hold(article, *, stage: str | None = None, reason: str | None = None) -> None:
+    """Record why an article is waiting in review so recovery cannot bypass it."""
+    from constants import STAGE_STATUS_MAP
+
+    metadata = dict(article.raw_metadata or {}) if isinstance(article.raw_metadata, dict) else {}
+    status = str(getattr(article, "pipeline_status", "") or "")
+    hold_stage = stage or STAGE_STATUS_MAP.get(status, status) or "review"
+    metadata["review_hold"] = {
+        "stage": hold_stage,
+        "reason": str(reason or getattr(article, "last_error", None) or "review_gate")[:500],
+    }
+    article.raw_metadata = metadata
+
+
+def clear_review_hold(article) -> None:
+    """Remove a prior review hold once the article leaves the review queue."""
+    metadata = dict(article.raw_metadata or {}) if isinstance(article.raw_metadata, dict) else {}
+    if metadata.pop("review_hold", None) is not None:
+        article.raw_metadata = metadata
+
+
 def approve_article(article, *, reason: str = "manual", published_at=None) -> bool:
     """Approve an article in review using the shared publication transition.
 
@@ -83,6 +104,7 @@ def publish_article(article, *, reason: str = "manual", published_at=None) -> bo
         )
         return False
 
+    clear_review_hold(article)
     article.pipeline_status = PipelineStatus.DONE
     article.retry_count = 0
     article.last_error = None
@@ -167,22 +189,33 @@ def route_to_review(article) -> bool:
         )
         return False
 
+    from constants import STAGE_STATUS_MAP
+
     from services.editorial_eligibility import require_eligible
 
+    prior_status = str(article.pipeline_status or "")
+    hold_stage = STAGE_STATUS_MAP.get(prior_status, prior_status or "review")
     verdict = require_eligible(article)
     if not verdict.eligible:
         article.last_error = "Cannot publish final content: " + ", ".join(verdict.reason_codes)
         article.pipeline_status = PipelineStatus.REVIEW
+        mark_review_hold(
+            article,
+            stage=hold_stage,
+            reason="eligibility:" + ",".join(verdict.reason_codes),
+        )
         return True
 
     if is_auto_approve_enabled():
         if publish_article(article, reason="auto_review"):
             return False
         article.pipeline_status = PipelineStatus.REVIEW
+        mark_review_hold(article, stage=hold_stage, reason=article.last_error or "auto_approval_failed")
         return True
 
     article.pipeline_status = PipelineStatus.REVIEW
     article.publicly_visible = False
+    mark_review_hold(article, stage=hold_stage, reason=article.last_error or "manual_review")
     _invalidate_public_cache_after_commit()
     return True
 
@@ -190,7 +223,9 @@ def route_to_review(article) -> bool:
 def auto_approve_queued(limit: int = 100) -> int:
     """Publish queued articles with a valid final artifact; return the count.
 
-    Articles without valid final content remain in review.
+    Articles without valid final content remain in review; deliberate stage
+    holds are not resumed, while unmarked incomplete articles keep the bounded
+    recovery path.
     """
     if not is_auto_approve_enabled():
         return 0
@@ -217,6 +252,13 @@ def auto_approve_queued(limit: int = 100) -> int:
     for article in queued:
         try:
             if not (article.final_article or "").strip():
+                metadata = (
+                    article.raw_metadata
+                    if isinstance(article.raw_metadata, dict)
+                    else {}
+                )
+                if isinstance(metadata.get("review_hold"), dict):
+                    continue
                 from services.editorial_eligibility import require_eligible
 
                 require_eligible(article)
@@ -245,6 +287,8 @@ def _resume_incomplete_review_article(article) -> bool:
     from extensions import db
 
     metadata = dict(article.raw_metadata or {}) if isinstance(article.raw_metadata, dict) else {}
+    if isinstance(metadata.get("review_hold"), dict):
+        return False
     attempts = int(metadata.get("incomplete_review_retries", 0) or 0)
     from services.pipeline_failure import _get_max_stage_retries
 

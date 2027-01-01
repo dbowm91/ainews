@@ -83,6 +83,7 @@ def retrieve_search_candidates(search_results: list, *, limit: int = MAX_CANDIDA
     from services.content_extractor import ExtractionStatus, extract_article
 
     accepted: list[EvidenceSource] = []
+    pending_cache: list[tuple[EvidenceSource, str]] = []
     seen: set[str] = set()
     seen_final_urls: set[str] = set()
     for result in search_results:
@@ -177,7 +178,7 @@ def retrieve_search_candidates(search_results: list, *, limit: int = MAX_CANDIDA
             excerpt=text,
         )
         accepted.append(evidence)
-        _store_cached_document(evidence, lookup_url=canonical)
+        pending_cache.append((evidence, canonical))
     families: list[tuple[str, set[tuple[str, ...]]]] = []
     normalized_sources: list[EvidenceSource] = []
     for source in accepted:
@@ -202,6 +203,15 @@ def retrieve_search_candidates(search_results: list, *, limit: int = MAX_CANDIDA
             source = replace(source, source_family=family)
         normalized_sources.append(source)
         _metric("editorial.evidence_retrieval", {"status": source.retrieval_status})
+    lookup_by_source = {
+        source.evidence_source_id: lookup_url for source, lookup_url in pending_cache
+    }
+    # Persist cache rows only after every source fetch has finished so retrieval
+    # never runs with an open SQLite write transaction.
+    for source in normalized_sources:
+        lookup_url = lookup_by_source.get(source.evidence_source_id)
+        if lookup_url is not None:
+            _store_cached_document(source, lookup_url=lookup_url)
     return normalized_sources
 
 
@@ -246,6 +256,11 @@ def _store_cached_document(source: EvidenceSource, *, lookup_url: str | None = N
         cache_urls = {source.canonical_url}
         if lookup_url:
             cache_urls.add(lookup_url)
+    except Exception:  # noqa: BLE001 - cache persistence is optional
+        return
+    savepoint = None
+    try:
+        savepoint = db.session.begin_nested()
         if dialect == "sqlite":
             from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
@@ -276,8 +291,10 @@ def _store_cached_document(source: EvidenceSource, *, lookup_url: str | None = N
                 else:
                     for key, value in values.items():
                         setattr(row, key, value)
+        savepoint.commit()
     except Exception:  # noqa: BLE001 - cache persistence is optional
-        return
+        if savepoint is not None:
+            savepoint.rollback()
 
 
 def _source_type(host: str) -> str:

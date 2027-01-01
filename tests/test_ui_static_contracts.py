@@ -456,6 +456,11 @@ class TestThemeSelectorLayout:
         theme_js = _read(ROOT / "static/js/theme.js")
         assert "emptyState.hidden = !(q && visibleCount === 0);" in theme_js
 
+    def test_cross_tab_preference_change_refreshes_the_selector(self):
+        theme_js = _read(ROOT / "static/js/theme.js")
+        assert "document.dispatchEvent(new CustomEvent(PREFERENCE_CHANGE_EVENT))" in theme_js
+        assert "document.addEventListener(PREFERENCE_CHANGE_EVENT, updateSelectorState)" in theme_js
+
     def test_long_names_ellipsize(self):
         body = _css_rule(_read(CSS_DIR / "components.css"), ".theme-selector-name")
         assert "overflow: hidden" in body
@@ -600,6 +605,33 @@ class TestAdminFilterButtons:
         assert 'document.addEventListener("click", function (e) {' in handler
         assert "}, true);" in handler
 
+    def test_spinner_survives_the_table_swap(self):
+        page_template = _read(TEMPLATE_DIR / "admin/articles.html")
+        partial = _read(TEMPLATE_DIR / "admin/partials/articles_table.html")
+        assert 'id="articles-table-spinner"' not in page_template
+        assert partial.count('id="articles-table-spinner"') == 1
+
+    def test_filter_controls_preserve_the_date_range(self):
+        template = _read(TEMPLATE_DIR / "admin/articles.html")
+        buttons = re.findall(
+            r"<button[^>]*data-filter-name[^>]*>",
+            template,
+            re.DOTALL,
+        )
+        assert buttons
+        for button in buttons:
+            assert "[name='date_from']" in button
+            assert "[name='date_to']" in button
+            assert "aria-pressed=" in button
+        tag_select = re.search(
+            r'<select[^>]*name="tag"[^>]*>',
+            template,
+            re.DOTALL,
+        )
+        assert tag_select
+        assert "[name='date_from']" in tag_select.group(0)
+        assert "[name='date_to']" in tag_select.group(0)
+
 
 class TestAdminSettingsNavigation:
     def test_settings_jump_nav_is_sticky(self):
@@ -608,6 +640,14 @@ class TestAdminSettingsNavigation:
         assert "position: sticky" in nav
         section = _css_rule(css, ".settings-section")
         assert "scroll-margin-top" in section
+
+    def test_settings_jump_nav_tracks_the_active_section(self):
+        css = _strip_comments(_read(CSS_DIR / "pages.css"))
+        active = _css_rule(css, ".settings-nav a.active")
+        assert "var(--accent)" in active
+        admin_js = _read(ROOT / "static/js/admin.js")
+        assert "IntersectionObserver" in admin_js
+        assert "aria-current" in admin_js
 
 
 class TestStickyRailLayout:

@@ -4418,6 +4418,11 @@ button.newsletter-preview-link:hover {
   background: var(--bg-hover);
 }
 
+.settings-nav a.active {
+  color: var(--accent);
+  background: var(--accent-alpha-10);
+}
+
 .settings-nav a:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;

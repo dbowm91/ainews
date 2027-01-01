@@ -277,8 +277,10 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!group) return;
     group.querySelectorAll(".filter-btn").forEach(function (b) {
       b.classList.remove("active");
+      b.setAttribute("aria-pressed", "false");
     });
     btn.classList.add("active");
+    btn.setAttribute("aria-pressed", "true");
   }, true);
 
   /* Password visibility toggle (8.22) */

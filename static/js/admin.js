@@ -12,6 +12,45 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   }
 
+  // settings.html - keep the sticky jump nav in step with the visible section
+  var settingsNav = document.querySelector(".settings-nav");
+  if (settingsNav && "IntersectionObserver" in window) {
+    var settingsLinks = Array.prototype.slice.call(
+      settingsNav.querySelectorAll('a[href^="#"]')
+    );
+    var settingsSections = settingsLinks
+      .map(function (link) {
+        return document.getElementById(link.getAttribute("href").slice(1));
+      })
+      .filter(function (section) {
+        return !!section;
+      });
+    var markActiveSection = function (id) {
+      settingsLinks.forEach(function (link) {
+        var active = link.getAttribute("href") === "#" + id;
+        link.classList.toggle("active", active);
+        if (active) link.setAttribute("aria-current", "location");
+        else link.removeAttribute("aria-current");
+      });
+    };
+    var sectionObserver = new IntersectionObserver(
+      function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) markActiveSection(entry.target.id);
+        });
+      },
+      { rootMargin: "-20% 0px -70% 0px" }
+    );
+    settingsSections.forEach(function (section) {
+      sectionObserver.observe(section);
+    });
+    settingsLinks.forEach(function (link) {
+      link.addEventListener("click", function () {
+        markActiveSection(link.getAttribute("href").slice(1));
+      });
+    });
+  }
+
   // settings.html - test that a provider works
   document.querySelectorAll(".settings-test-btn").forEach(function (btn) {
     btn.addEventListener("click", function () {

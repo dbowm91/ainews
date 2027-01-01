@@ -24,6 +24,7 @@
   var APP_STYLESHEET_ID = 'ainews-app-stylesheet';
   var PALETTE_STYLESHEET_ID = 'ainews-theme-stylesheet';
   var PREFERENCE_PREFIX = 'theme:';
+  var PREFERENCE_CHANGE_EVENT = 'ainews:theme-preference-change';
   var TRANSITION_DURATION_MS = 300;
 
   /* ------------------------------------------------------------------ */
@@ -421,6 +422,10 @@
       var themeId = resolveSystemTheme(_registry);
       if (themeId) activateTheme(themeId, _registry, { skipPersist: true });
     }
+
+    try {
+      document.dispatchEvent(new CustomEvent(PREFERENCE_CHANGE_EVENT));
+    } catch (e) { /* non-fatal */ }
   }
 
   function startStorageSync() {
@@ -647,6 +652,8 @@
         closePanel();
       }
     });
+
+    document.addEventListener(PREFERENCE_CHANGE_EVENT, updateSelectorState);
 
     var origActivate = controller.activate;
     var origSetSystem = controller.setSystem;

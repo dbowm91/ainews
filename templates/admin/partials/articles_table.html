@@ -1,5 +1,6 @@
 {% from "partials/pagination.html" import pagination_nav %}
 {% from "macros/badges.html" import pipeline_badge, impact_score %}
+<span id="articles-table-spinner" class="htmx-indicator">&nbsp;&nbsp;loading...</span>
 {% if articles %}
   <p class="result-count" id="result-count">
     Showing {{ articles|length }} of {{ total_count }} articles

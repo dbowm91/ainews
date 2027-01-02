@@ -283,7 +283,7 @@ Strict separation of concerns maintains modularity:
 | Encrypted Secrets | Webhook secrets at rest (Fernet) | `services/webhooks.py` |
 | Login Lockout | Redis Lua script with in-memory fallback | `routes/admin/__init__.py` |
 | Task Signing | HMAC task signature verification | `services/task_security.py` |
-| XSS Prevention | Template `\|e` filter, bleach HTML sanitization | `templates/`, `services/article.py` |
+| XSS Prevention | Template `\|e` filter, nh3 HTML sanitization | `templates/`, `services/article.py` |
 | CSP | Nonce-based script-src, strict directives | `app.py` |
 | Prompt Injection | XML escaping for LLM prompt data | `utils/text.py` (`esc_xml_text`, `esc_xml_attr`) |
 | URL Safety | `safe_href` Jinja2 filter validates URLs | `templates/` |

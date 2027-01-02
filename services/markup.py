@@ -10,13 +10,13 @@ from __future__ import annotations
 import logging
 import re
 
-import bleach  # type: ignore[import-untyped]
 import markdown as markdown_lib  # type: ignore[import-untyped]
+import nh3
 
 logger = logging.getLogger(__name__)
 
 #: Tags that survive sanitization; block elements preserve paragraph structure.
-ALLOWED_TAGS = [
+ALLOWED_TAGS = {
     "p",
     "br",
     "hr",
@@ -58,18 +58,18 @@ ALLOWED_TAGS = [
     "th",
     "td",
     "caption",
-]
-
-ALLOWED_ATTRIBUTES: dict[str, list[str]] = {
-    "a": ["href", "title"],
-    "td": ["colspan", "rowspan"],
-    "th": ["colspan", "rowspan", "scope"],
-    "code": ["class"],
-    "pre": ["class"],
-    "ol": ["start"],
 }
 
-ALLOWED_PROTOCOLS = ["http", "https", "mailto"]
+ALLOWED_ATTRIBUTES: dict[str, set[str]] = {
+    "a": {"href", "title"},
+    "td": {"colspan", "rowspan"},
+    "th": {"colspan", "rowspan", "scope"},
+    "code": {"class"},
+    "pre": {"class"},
+    "ol": {"start"},
+}
+
+ALLOWED_PROTOCOLS = {"http", "https", "mailto"}
 
 #: Elements whose content must be discarded, not just their tags.
 _DANGEROUS_BLOCKS = re.compile(
@@ -105,12 +105,12 @@ def sanitize_html(html: str) -> str:
     cleaned = _strip_dangerous_blocks(html)
     try:
         return str(
-            bleach.clean(
+            nh3.clean(
                 cleaned,
                 tags=ALLOWED_TAGS,
                 attributes=ALLOWED_ATTRIBUTES,
-                protocols=ALLOWED_PROTOCOLS,
-                strip=False,
+                url_schemes=ALLOWED_PROTOCOLS,
+                strip_comments=True,
             )
         )
     except Exception:
@@ -216,7 +216,7 @@ def strip_tags(html: str) -> str:
     if not html:
         return ""
     try:
-        return str(bleach.clean(html, tags=[], attributes={}, strip=True))
+        return str(nh3.clean(html, tags=set(), attributes={}, strip_comments=True))
     except Exception:
         logger.exception("Failed to strip tags from article markup")
         return ""
